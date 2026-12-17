@@ -24,6 +24,7 @@
 
 Что проверить на стоке, по опыту V851SE: libc (musl/glibc/uclibc) и syscall `statx` в стоковом ядре,
 вырезаны ли символы из `.so` (`mklibs`), пароль root и `/bin/login` на UART, кто держит watchdog.
+Сенсор: по стоку найти `libsns_*.so`, его I2C-адрес и `.ini`/IQ-файлы для VI/ISP.
 
 ## Структура
 
@@ -49,7 +50,7 @@ logs/              логи сборки и UART
 | SoC | HiSilicon Hi3516CV610 (Cortex-A7, семейство `hi3516cv6xx` в OpenIPC) |
 | RAM | ? — зависит от исполнения чипа (см. таблицу DDR ниже) |
 | Flash | ? — ждёт дампа |
-| Сенсор | ? |
+| Сенсор | предположительно SOI (Jingxiang) JX-F57, не подтверждено. В OpenIPC для cv6xx драйвера нет, нужен стоковый `libsns_*.so` из дампа |
 | Консоль | UART, 115200 8N1 |
 
 ## Сборка OpenIPC

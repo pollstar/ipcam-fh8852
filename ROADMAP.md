@@ -43,7 +43,11 @@
 
 ## Этап 2 — Точка входа без пересборки прошивки ◑
 
-- [ ] Проверить гипотезу: файл `debug` в разделе config (`/tmp/etc/config/debug`) останавливает `run.sh` до `ipcam`.
+- [x] Проверить гипотезу: файл `debug` в разделе config (`/tmp/etc/config/debug`) останавливает `run.sh` до `ipcam`.
+  Подтверждено статически на **стоковом** `run.sh` (взят из среза `appfs` в `full.bin`, SHA-256 сходится
+  с `mtd_appfs.bin`): блок `if [ -f ${configdir}/debug ] ; then exit; fi` — вендорский, стоит после
+  драйверов/сети/Wi-Fi и до `ipcam`. Файл только читается (`access()` в NVR-дискавери `ipcam`),
+  нигде не создаётся и не удаляется; в стоковом config его не было (README → «Файл `debug`»).
 - [x] Записать `debug` в JFFS2-раздел config, не трогая остальное: из rdinit-shell (`mount` mtdblock3 → `touch debug` → `sync` → `umount`); после перемонтирования файл на месте, `.tag` цел, занято 268K из 512K (README → «Файл debug»).
 - [ ] Убедиться, что после этого драйверы, сеть и Wi-Fi подняты, а приложение Tuya не стартует.
   Проверять загрузкой «rdinit-shell → правка inittab в RAM → `exec /sbin/init`» (README → «Штатная

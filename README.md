@@ -551,7 +551,37 @@ custom/            своё: config-init.sh, регистры сенсора cv2
   в тулчейне нет (`-print-multi-lib` → `.;`). Поэтому приложение собирается **soft-float
   целиком**, с musl из тулчейна OpenIPC, и от стокового rootfs не зависит.
   Тулчейны OpenIPC требуют GLIBC 2.38 — запускать в контейнере `openipc-build:24.04`
-  (на хосте 2.31, напрямую падают).
+  (на хосте 2.31, напрямую падают: `GLIBC_2.34 not found`).
+
+  **Как этим пользоваться** (проверено 2026-12-20):
+
+  ```sh
+  custom/tools/get_toolchain.sh     # скачать в toolchain/, сверить sha256, relocate-sdk.sh
+  custom/tools/build.sh core-info   # что включено этой платой
+  custom/tools/build.sh             # сборка в контейнере
+  ```
+
+  `relocate-sdk.sh` обязателен: в распакованном SDK прописаны пути сборочной машины
+  (`/home/runner/work/firmware/...`), без перенастройки gcc не найдёт свой sysroot.
+  `toolchain/` (~400 МБ) в git не идёт.
+
+  Состояние: собираются все 17 объектов конфигурации ST426 (10 общих + 7 HAL); на линковке
+  не разрешается только `main` — он в `vrec.c`, который ещё не отделён от MPP Allwinner
+  (ROADMAP 4.5). При `FEAT_RTSP=1` сборка останавливается на `rtsp.cpp`: нет live555 (4.7).
+
+  **Линковка с библиотеками SDK проверена:** пробный `FH_SYS_Init` + `libdsp.so` + `libvmm.so`
+  дают рабочий ARM-бинарник (soft-float, `ld-musl-arm.so.1`), ошибки `uses VFP register
+  arguments` нет. Что выяснилось попутно:
+
+  - символы разложены не по смыслу имён: `FH_SYS_Init` — в `libdsp.so`, `libvmm.so` даёт
+    только `FH_SYS_Vmm*`/`Mmap`, а `buffer_malloc_withname*` — снова в `libvmm.so`.
+    Искать символ по всем `.so` (`readelf --dyn-syms`), порядок `-l` задавать вручную:
+    `libdsp.so` своих зависимостей в `NEEDED` не объявляет;
+  - библиотеки требуют `libc.so.0` (uClibc), musl ставит `libc.so` — закрывается симлинком
+    `libc.so.0 → libc.so`, ровно как OpenIPC делает для Goke;
+  - пакет OpenIPC `uclibc-compat` (обёртки ABI поверх musl) для Fullhan **не нужен** — в
+    `fh8852v200_lite_defconfig` его нет. Если на живой камере полезут странности со
+    `stat`/`mmap` из библиотек — смотреть туда.
 - **SDK**: видеотракт — проприетарные модули Fullhan FH8852 (MPP Fullhan, не HiSilicon `ot_*`/`mpp`).
   API берётся из заголовков/библиотек Fullhan либо реверсом стоковых `.so` из `appfs`/initramfs.
 - **Точка входа без сборки прошивки**: файл `debug` в разделе config останавливает загрузку

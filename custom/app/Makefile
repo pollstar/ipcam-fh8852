@@ -5,14 +5,21 @@
 #
 # Общий код — ipcam-core (submodule). Платформенное — здесь, в src/hal и src/plat.
 #
-# Тулчейн: rootfs камеры на uClibc 0.9.33.2, armhf (VFPv4 + NEON), libstdc++ gcc 6.x.
-# Нужен arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0 (им собрано стоковое ядро) — см. README,
-# «Чем работать дальше». Пока тулчейна нет, цель `headers` проверяет только заголовки.
+# Тулчейн: arm-openipc-linux-musleabi- (gcc 13.3.0 + musl), готовый у OpenIPC ровно под эту
+# плату — releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz. Запускать в контейнере
+# openipc-build:24.04: тулчейну нужен GLIBC 2.38 (на хосте 2.31). См. README → «Чем работать
+# дальше». Без тулчейна работает только цель `headers` (проверка заголовков хостовым cc).
+#
+# SOFT-FLOAT, и это не выбор: все 19 библиотек SDK — soft-float, Tag_CPU_name "ARM v4T"
+# (сборка под младшую ревизию; на нашем Cortex-A7 исполняются). Смешать с hard-float нельзя —
+# линкер отвечает "uses VFP register arguments, <obj> does not", multilib в тулчейне нет.
+# Стоковый ipcam hard-float, но MPP в нём влинкован статически, так что API он не отдаёт.
+# Следствие: libc берём свою (musl из тулчейна), от стокового rootfs приложение не зависит.
 
 CORE  ?= $(abspath ../../../ipcam-core)
 BOARD_MK := $(abspath board.mk)
 
-CROSS ?= arm-fullhanv3-linux-uclibcgnueabi-
+CROSS ?= arm-openipc-linux-musleabi-
 CC    := $(CROSS)gcc
 CXX   := $(CROSS)g++
 STRIP := $(CROSS)strip
@@ -27,14 +34,22 @@ OUT   := $(APP)/out/sd/custom/app
 FH_SDK ?= $(APP)/sdk
 FH_INC ?= $(FH_SDK)/include
 
-ARCHFLAGS := -march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard
+# SoC — Cortex-A7 (ARMv7), поэтому -march/-mtune под него: инструкции ядра используем свои.
+# А вот float ABI обязан совпасть с библиотеками SDK — отсюда soft-float, см. шапку.
+# OpenIPC собирает эту плату как ARMv6 (ARM1176, ревизия V200); у нас V201 с A7, но
+# библиотеки от этого не меняются — они ARMv4T и совместимы вверх.
+ARCHFLAGS := -march=armv7-a -mtune=cortex-a7 -mfloat-abi=soft
 CFLAGS    := -Os -pipe $(ARCHFLAGS) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
 CXXFLAGS  := -Os -pipe $(ARCHFLAGS) -Wall -Wno-unused-parameter
 CPPFLAGS  := -I$(APP)/src -I$(FH_INC)
 LDFLAGS   := $(ARCHFLAGS) -Wl,--gc-sections -Wl,-rpath,/lib:/usr/lib
 
-# Весь MPP влинкован в стоковый ipcam, отдельных .so в appfs нет — линковаться пока не с чем.
-# Сюда пойдут библиотеки SDK, когда он найдётся.
+# Библиотеки SDK — из OpenIPC (general/package/fullhan-osdrv-fh8852v200/files/lib), 19 штук:
+# libvmm libisp libispcore libdsp libadvapi{,_isp,_md,_osd,_smartir} libacw_mpi libi2s_mpi
+# libmipi libivs libaf libdbi libdci libhd_rpc libaudio_codec libfh_crypto_api.
+# В стоковом appfs их нет: там весь MPP влинкован в ipcam статически.
+# FH_LIB задать, когда библиотеки будут разложены в sdk/lib, и добавить сюда нужные -l.
+FH_LIB ?= $(FH_SDK)/lib
 LDLIBS := -lpthread -ldl -lrt -lm
 
 # ---------- платформенное ----------

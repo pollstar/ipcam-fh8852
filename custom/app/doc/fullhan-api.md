@@ -119,10 +119,23 @@ isp/isp_sensor_if.h   таблица методов драйвера сенсо�
 
 ## Чего всё ещё не хватает
 
-- **Тулчейн** `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — им собрано стоковое ядро.
-- **Структуры VPSS и VENC** — в заголовках OpenIPC их нет (см. выше).
+- **Структуры VPSS и VENC** — в заголовках OpenIPC их нет (см. выше). Это главное.
 - **API NPU** (`FH_NNA_*`, 15 имён) — ни в библиотеках, ни в заголовках.
-- Решение по **float ABI**: soft-float своё приложение или hard-float со своими обёртками.
+
+Закрыто 2026-12-20:
+
+- **Тулчейн** — есть готовый у OpenIPC, ровно под эту плату, gcc 13.3.0 + musl, 97 МБ:
+  `https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz`
+  → `arm-openipc-linux-musleabi_sdk-buildroot/`. Вендорский
+  `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` нужен теперь только для модулей ядра.
+  Запускать в контейнере `openipc-build:24.04`: тулчейну нужен GLIBC 2.38.
+- **Float ABI** — выбора нет: все 19 библиотек `soft-float`, `Tag_CPU_name: "ARM v4T"`;
+  стоковый `ipcam` hard-float (VFPv4/NEON), но MPP в нём влинкован статически, так что
+  стоковые `.so` API всё равно не дают. Линкер смешение не допускает
+  (`uses VFP register arguments, <obj> does not`), multilib в тулчейне нет.
+  Значит: приложение собирается **soft-float целиком**, libc — musl из тулчейна, от стокового
+  rootfs оно не зависит. Отсюда вопрос «не ставить ли OpenIPC целиком» — решать до того,
+  как написан весь видеотракт.
 
 ## Порядок работы на том, что есть
 

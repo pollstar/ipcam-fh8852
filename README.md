@@ -525,12 +525,33 @@ custom/            своё: config-init.sh, регистры сенсора cv2
 
 ## Чем работать дальше (под Fullhan, не HiSilicon)
 
-- **Тулчейн**: rootfs на **uClibc 0.9.33.2** (классический, не uClibc-ng) (`/lib/libuClibc-0.9.33.2.so`,
-  `ld-uClibc.so.0`), `libstdc++.so.6.0.22` (gcc 6.x), `libgcc_s`, `libatomic`.
-  ABI — **ARMv7-A, hard-float (EABI5, VFPv4 + NEON)**, как у `ipcam`. Ядро собрано
-  `gcc 6.5.0 (arm_multilib_uclibc_20200924)`. Для динамической линковки со стоковыми `.so`
-  нужен arm-uclibc-gnueabihf тулчейн (gcc 6.x); для своих утилит (busybox, dropbear) проще
-  статика (musl armhf) — от libc стока она не зависит.
+- **Тулчейн.** Нужны два, под разные задачи (проверено 2026-12-20, подробности ниже):
+
+  | Задача | Чем собирать |
+  |---|---|
+  | Приложение (видеотракт, SDK Fullhan) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3.0 + musl — [готовый тулчейн OpenIPC](https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz), 97 МБ |
+  | Свои утилиты (busybox, dropbear, jsonfilter) | любой статический; годится уже собранный `arm-openipc-linux-musleabihf-` из `openipc_v851se/firmware/output/host/bin` |
+  | Модули ядра (если понадобятся) | только вендорский `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — vermagic должен совпадать |
+
+  Стоковое окружение: rootfs на **uClibc 0.9.33.2** (классический, не uClibc-ng)
+  (`/lib/libuClibc-0.9.33.2.so`, `ld-uClibc.so.0`), `libstdc++.so.6.0.22` (gcc 6.x),
+  `libgcc_s`, `libatomic`; ABI — **ARMv7-A, hard-float (EABI5, VFPv4 + NEON)**, как у `ipcam`.
+  Ядро собрано `gcc 6.5.0 (arm_multilib_uclibc_20200924)`.
+
+  **Но линковаться со стоком не нужно и нельзя.** `readelf` по файлам:
+
+  ```
+  ipcam (из bin/ipcam.lzma):  hard-float ABI, VFPv4, NEONv1, Tag_ABI_VFP_args: VFP registers
+                              NEEDED: libpthread libm libdl librt libstdc++ libresolv libgcc_s libc.so.0
+                              ← ни одной библиотеки MPP: SDK влинкован статически
+  19 библиотек OpenIPC:       soft-float ABI, Tag_CPU_name: "ARM v4T"
+  ```
+
+  Смешать не выйдет: линкер отвечает `uses VFP register arguments, <obj> does not`, а multilib
+  в тулчейне нет (`-print-multi-lib` → `.;`). Поэтому приложение собирается **soft-float
+  целиком**, с musl из тулчейна OpenIPC, и от стокового rootfs не зависит.
+  Тулчейны OpenIPC требуют GLIBC 2.38 — запускать в контейнере `openipc-build:24.04`
+  (на хосте 2.31, напрямую падают).
 - **SDK**: видеотракт — проприетарные модули Fullhan FH8852 (MPP Fullhan, не HiSilicon `ot_*`/`mpp`).
   API берётся из заголовков/библиотек Fullhan либо реверсом стоковых `.so` из `appfs`/initramfs.
 - **Точка входа без сборки прошивки**: файл `debug` в разделе config останавливает загрузку

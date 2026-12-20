@@ -131,18 +131,57 @@ local_late() {
     } > $CUSTOM/diag.txt 2>&1
     log "diag written to $CUSTOM/diag.txt"
 
-    # Раздела записей отдельным разделом пока нет: карта размечена одним FAT32
-    # (README → «Подготовка карты на ПК»), и записи лягут в <CUSTOM>/app/vrec на ту же
-    # ФС, что и само хозяйство. Приложение ждёт путь в /tmp/rec.ready — отдаём его сразу.
-    # Когда карта будет переразмечена под два раздела (как у V851SE: p1 система, p2 записи),
-    # сюда приедет fsck + mount p2 в фоне; busybox fsck.fat здесь не собран, поэтому
-    # проверка ФС пока не делается.
-    REC_DIR=$CUSTOM/app/vrec
-    if mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null; then
-        echo $REC_DIR > /tmp/rec.ready
-        log "rec: $REC_DIR (один раздел карты), free $(df -h $REC_DIR | awk 'NR==2{print $4}')"
+    # ---------- раздел записей: mmcblk0p2 → /mnt/rec ----------
+    # Карта размечена custom/tools/mksd.sh на два раздела FAT32: p1 (CAMSYS, 1 ГиБ) —
+    # система, её смонтировала точка входа; p2 (CAMREC, остаток) — видео и фото.
+    # Почему раздельно: запись идёт постоянно и рвёт ФС при пропаже питания, а чинить
+    # 116 ГБ долго — системное хозяйство на p1 этим не рискует.
+    #
+    # Монтируем в фоне: проверка ФС на такой карте идёт минутами, а держать из-за неё
+    # старт приложения незачем. Пока раздел не готов, /tmp/rec.ready нет — приложение
+    # (core.h: REC_READY) просто не пишет, а не пишет мимо, в корень rootfs.
+    # Без p2 (старая разметка одним разделом) — откат на каталог внутри p1, чтобы камера
+    # осталась рабочей; места там мало, поэтому об этом явно сказано в логе.
+    REC_DEV=/dev/mmcblk0p2
+    REC_DIR=/mnt/rec
+
+    rec_mount() {
+        rm -f /tmp/rec.ready
+        # fsck.fat в стоковом busybox нет, в своём он тоже не собран (сборка требует
+        # dosfstools, не applet). Поэтому ФС не чинится: монтируем как есть, а ядро
+        # при ошибках само перемонтирует в ro (errors=remount-ro). Если после аварийных
+        # отключений раздел начнёт уходить в ro — чинить на ПК (fsck.vfat -a) или
+        # добавить dosfstools в сборку.
+        mkdir -p $REC_DIR
+        if mount -t vfat -o noatime,nodiratime,errors=remount-ro $REC_DEV $REC_DIR; then
+            mkdir -p $REC_DIR/video $REC_DIR/photo
+            echo $REC_DIR > /tmp/rec.ready
+            logger -t rec "$REC_DEV mounted on $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')" 2>/dev/null
+            log "rec: $REC_DEV на $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')"
+        else
+            log "rec: mount $REC_DEV FAILED — записи писать некуда"
+        fi
+    }
+
+    if [ -b $REC_DEV ]; then
+        if grep -q "^$REC_DEV " /proc/mounts; then
+            # Уже смонтирован (повторный запуск start.sh) — только отдать путь.
+            mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null
+            echo $REC_DIR > /tmp/rec.ready
+            log "rec: $REC_DEV уже смонтирован на $REC_DIR"
+        else
+            rec_mount > /dev/null 2>&1 &
+            log "rec: монтирую $REC_DEV на $REC_DIR в фоне"
+        fi
     else
-        log "rec: не создать $REC_DIR — записи писать некуда"
+        # Карта с одним разделом: держим совместимость со старой разметкой.
+        REC_DIR=$CUSTOM/app/vrec
+        if mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null; then
+            echo $REC_DIR > /tmp/rec.ready
+            log "rec: нет $REC_DEV — пишем в $REC_DIR на системный раздел (мало места; разметьте карту custom/tools/mksd.sh)"
+        else
+            log "rec: не создать $REC_DIR — записи писать некуда"
+        fi
     fi
 
     return 0

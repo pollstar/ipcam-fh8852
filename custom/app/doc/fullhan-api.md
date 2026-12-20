@@ -2,9 +2,9 @@
 
 ## Положение дел
 
-Линковаться пока не с чем. В `appfs` **нет ни одной `.so`**: весь MPP статически влинкован
-в стоковый `ipcam` (5.9 МБ после распаковки `ipcam.lzma`). Имена функций в бинарнике
-сохранились в виде строк, поэтому **состав API известен, а сигнатуры и структуры — нет**.
+Своих `.so` у камеры нет: в `appfs` нет ни одной, весь MPP статически влинкован в стоковый
+`ipcam` (5.9 МБ после распаковки `ipcam.lzma`). Имена функций сохранились строками, поэтому
+**состав API известен точно, а сигнатуры и структуры добираются из OpenIPC** (см. ниже).
 
 Имена сняты так:
 
@@ -25,41 +25,114 @@ strings -a /tmp/ipcam | grep -oE '\bFH_[A-Z0-9]+_[A-Za-z0-9_]+\b' | sort -u
 | `FH_NNA_*` | 15 | `hal_npu.h` |
 | прочие | 13 | `FH_ISP_*`, `FH_DSP_*`, `FH_MD_*`, `FH_VMM_*`, `FH_DCI_*`, `FH_ADV_*` |
 
-## Нужный SDK
+## Что нашлось в OpenIPC (проверено 2026-12-20)
 
-OpenIPC называет точную версию под эту плату:
+Вендорский тарболл SDK публично не выложен, но **OpenIPC держит готовые бинарники прямо
+в репозитории** — скачивать неоткуда, они закоммичены:
+[`OpenIPC/firmware`, `general/package/fullhan-osdrv-fh8852v200/files/`](https://github.com/OpenIPC/firmware/tree/master/general/package/fullhan-osdrv-fh8852v200).
+В `.mk` пусто и в `SITE`, и в `VERSION` — пакет просто ставит свои `files/`.
 
-* `FH885XV200_IPC_V1.1.0_20210716` + патч `FH885XV200_IPC_V1.1.0.FP13_20211202`
-* ядро **4.9.129** — совпадает с vermagic стоковых `.ko` (`4.9.129 preempt mod_unload ARMv7 p2v8`)
+```
+files/lib/      19 .so: libvmm, libisp, libispcore, libdsp, libadvapi{,_isp,_osd,_md,_smartir},
+                libacw_mpi, libivs, libmipi, libaf, libdci, libaudio_codec, libdbi,
+                libi2s_mpi, libfh_crypto_api, libhd_rpc
+files/kmod/     9 .ko: media_process, isp, enc, jpeg, vpu, bgm, vmm, xbus_rpc, media_process_no_sc
+files/firmware/ rtthread_arc_FH885xV200.bin (прошивка сопроцессора ARC)
+files/script/   load_fullhan
+```
 
-Где искать:
+**Покрытие нашего списка: 243 имени из 282.** По модулям:
 
-* [`fullhan-osdrv-fh8852v200`](https://git.openipc.ru/OpenIPC/firmware/src/branch/master/general/package/fullhan-osdrv-fh8852v200)
-  — buildroot-пакет OpenIPC. **Проверить вручную:** `git.openipc.ru` на 2026-12-20 отказывал
-  в соединении (ECONNREFUSED 194.58.109.202:443), что качает пакет — неизвестно.
-* [OpenIPC/openfullhan](https://github.com/OpenIPC/openfullhan) — только ISP/DSP/MIPI-заголовки
-  и исходники двух сенсоров. **MPP там нет**, `FH_VPSS`/`FH_VENC` не встречаются.
-* issue #1633 в OpenIPC/firmware — текущее состояние по FH8852V201.
-* Публичной ссылки на сам тарболл SDK найти не удалось; версия датирована 2021 годом,
-  вероятный источник — поставщик модуля.
+| | есть | нет |
+|---|---|---|
+| `FH_VPSS_*` | 79 | 2 |
+| `FH_VENC_*` | 50 | 7 |
+| `FH_BGM_*` | **33** | 0 |
+| `FH_AC_*` | 37 | 6 |
+| `FH_SYS_*` | 34 | 6 |
+| `FH_NNA_*` | 0 | **15** |
 
-Тулчейн: `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` (им собрано стоковое ядро).
+То есть весь видеотракт и детекция движения покрыты, NPU — нет совсем (его API, видимо,
+в отдельном пакете вендора).
 
-## Если SDK не найдётся
+### Две оговорки, из-за которых слинковаться «как есть» не выйдет
 
-Сигнатуры восстанавливаются реверсом `ipcam` — символы функций не вырезаны как строки, вызовы
-прослеживаются. Порядок работы в этом случае — снизу вверх, по минимальному тракту:
+1. **Float ABI не тот.** Их `.so` собраны **soft-float**, а наш rootfs и `ipcam` —
+   **hard-float** (VFPv4 + NEON):
 
-1. `FH_SYS_Init` / `FH_SYS_Init_Pre` / `FH_SYS_Init_Post`, `FH_SYS_VmmAlloc*` — инициализация
-   и видеопамять. Карта `mmz` уже известна (README, «Карта памяти»).
-2. `FH_VPSS_SetViAttr`, `FH_VPSS_OpenChn`, `FH_VPSS_SetChnAttr` — захват с cv2003.
-   Регистровые таблицы сенсора уже сняты: [`../sensor/cv2003_regs.txt`](../sensor/cv2003_regs.txt).
-3. `FH_SYS_BindVpu2Enc`, `FH_VENC_CreateChn`, `FH_VENC_StartRecvPic`,
-   `FH_VENC_GetStream_Block`, `FH_VENC_ReleaseStream` — кодер и первый H.264.
+   ```
+   libvmm.so     Version5 EABI soft-float
+   ipcam (наш)   Version5 EABI hard-float
+   ```
 
-Этого набора хватает, чтобы закрыть `hal_video.h` и получить файл на карте. Всё остальное
-(`FH_BGM_*`, `FH_NNA_*`, `FH_AC_*`) подключается потом, своим `FEAT_*`, и до тех пор общий код
-обходится заглушками.
+   Смешивать нельзя: при вызове функции с плавающей точкой аргументы поедут не в тех
+   регистрах. Варианты: собирать своё приложение soft-float целиком (и тогда забыть про
+   стоковые `libstdc++`/`libc` камеры), либо брать из этих `.so` только знание сигнатур,
+   а вызывать свой код через стоковые механизмы.
+
+2. **`.ko` не загрузятся.** Их модули — `4.9.129 mod_unload ARMv6 p2v8`, наши —
+   `4.9.129 preempt mod_unload ARMv7 p2v8`. Vermagic должен совпадать байт в байт.
+   Это не беда: рабочие модули у нас уже есть, свои, из стокового `appfs`.
+
+Вывод: **ценность этих файлов — не в линковке, а в сигнатурах.** Библиотеки не стриплены
+(`not stripped`, часть с `debug_info`), так что из них восстанавливаются прототипы и смещения
+полей, которые иначе пришлось бы выковыривать из `ipcam`.
+
+### Заголовки — [`OpenIPC/openfullhan`](https://github.com/OpenIPC/openfullhan)
+
+Оттуда взяты настоящие заголовки SDK (ветка `master`, `libraries/include/fh8852v200/`),
+скопированы в [`../sdk/include/`](../sdk/include/):
+
+```
+dsp/fh_common.h       базовые типы и коды ошибок всего API
+types/type_def.h      FH_UINT32, FH_SINT32, FH_VOID, FH_ADDR ...
+types/api_common.h, types/bufCtrl.h
+isp/isp_api.h         83 КБ: прототипы API_ISP_* (205 функций экспортирует libisp.so)
+isp/isp_common.h      83 КБ: структуры ISP, в т.ч. ISP_VI_ATTR_S
+isp/isp_enum.h, isp/fh_defs.h, isp/isp_func_def.h
+isp/isp_sensor_if.h   таблица методов драйвера сенсора
+```
+
+Проверено: компилируются хостовым `cc`, типы доступны.
+
+Что это даёт сразу:
+
+* **Коды ошибок** всего API (`RETURN_OK`, `PARAM_ERR` = −1005, `NOT_SUPPORT` = −1013, …) —
+  значит возвраты `FH_*` можно осмысленно разбирать.
+* **Пределы**: `MAX_ENC_CHANNO` 8, `MAX_VPU_CHANNO` 4, `MAX_MASK_AREA` 8, `MAX_OSD_LINE` 8 —
+  прямо отвечает на вопросы про маски приватности и OSD (`hal_overlay`).
+* **Базовые типы**, из которых сложены структуры VPSS/VENC: `FH_SIZE`, `FH_AREA`, `FH_POINT`,
+  `FH_MEM_INFO`, `FH_FRAMERATE`, `FH_YC_COLOR`, `FH_ROTATE_OPS` (поворот 0/90/180/270 —
+  пригодится: сток пишет `img_mirror=1`, `img_flip=1`), `FH_VPU_VO_MODE` (форматы кадра:
+  NV12, Tile 192/224/256, RGB888, YUYV).
+* **`ISP_VI_ATTR_S`** — ровно то, что нужно `hal_vi_start`, с диапазонами каждого поля:
+  `u16WndWidth/Height` (кадр сенсора), `u16InputWidth/Height`, `u16OffsetX/Y` (кроп),
+  `u16PicWidth/Height` (обработанный кадр), `u16FrameRate`, `enBayerType`.
+* **`isp_sensor_if.h`** — таблица методов драйвера сенсора (`init`, `reset`, `get_vi_attr`,
+  `set_sns_reg`/`get_sns_reg`, `set_sns_intt`, `set_sns_gain`, `set_flipmirror`, …). Это
+  интерфейс, который реализует наш `cv2003_mipi_sensor_if`, влинкованный в `ipcam`; его
+  регистровые таблицы уже сняты в [`../../sensor/cv2003_regs.txt`](../../sensor/cv2003_regs.txt).
+
+Чего в заголовках **нет**: VPSS и VENC. `openfullhan` — это про сенсоры и ISP, MPP туда не
+входит. Структуры `FH_VPSS_*`/`FH_VENC_*` придётся добирать из `libadvapi*.so` / `libdsp.so`
+(не стриплены) и из `ipcam`.
+
+## Чего всё ещё не хватает
+
+- **Тулчейн** `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — им собрано стоковое ядро.
+- **Структуры VPSS и VENC** — в заголовках OpenIPC их нет (см. выше).
+- **API NPU** (`FH_NNA_*`, 15 имён) — ни в библиотеках, ни в заголовках.
+- Решение по **float ABI**: soft-float своё приложение или hard-float со своими обёртками.
+
+## Порядок работы на том, что есть
+
+1. `FH_SYS_*` — память и инициализация. Самая обеспеченная часть: `libvmm.so` экспортирует
+   их напрямую (`FH_SYS_VmmAlloc`, `FH_SYS_Mmap`, `FH_SYS_VmmGetPaddr_ByVaddr`, …),
+   коды ошибок и типы — из заголовков. Карта `mmz` известна (README → «Карта памяти»).
+2. ISP и сенсор — заголовки полные (`isp_api.h`, `isp_common.h`, `isp_sensor_if.h`),
+   регистровые таблицы cv2003 сняты.
+3. VPSS → VENC — здесь структуры восстанавливать из `.so` и `ipcam`. Это и есть основная
+   оставшаяся работа; `FH_BGM_*` (движение) покрыт полностью и пойдёт следом почти даром.
 
 ## Замечание по модулям ядра
 
@@ -67,5 +140,5 @@ OpenIPC называет точную версию под эту плату:
 хотя `ipcam` его ищет (`check_bgm_device`). При `FEAT_MOTION=1` его грузит наш `config/init`.
 
 Прочие модули грузятся стоком в порядке зависимостей — см. README, «Стоковые модули ядра».
-Пересобирать их нельзя: `media_process`, `isp`, `enc`, `jpeg`, `nna`, `bgm` — Proprietary,
-исходников не будет.
+Пересобирать их нельзя: `media_process`, `isp`, `enc`, `jpeg`, `nna`, `bgm` — Proprietary.
+Любопытно, что у OpenIPC есть `vpu.ko` и `media_process_no_sc.ko`, которых в нашем стоке нет.

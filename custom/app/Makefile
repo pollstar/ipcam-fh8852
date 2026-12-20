@@ -21,9 +21,9 @@ APP   := $(abspath .)
 BUILD := $(APP)/out/build
 OUT   := $(APP)/out/sd/custom/app
 
-# SDK Fullhan: FH885XV200_IPC_V1.1.0_20210716 + FP13 (ядро 4.9.129 — совпадает с vermagic стока).
-# Публичной ссылки нет; пока SDK не найден, заголовки берутся из своих, восстановленных по
-# строкам ipcam (src/plat/fh_api/) — см. doc/fullhan-api.md.
+# Заголовки SDK Fullhan: настоящие, из OpenIPC/openfullhan (libraries/include/fh8852v200),
+# лежат в sdk/include — базовые типы, коды ошибок, ISP и интерфейс драйвера сенсора.
+# Структур VPSS/VENC там нет, их добирать из .so и ipcam — см. doc/fullhan-api.md.
 FH_SDK ?= $(APP)/sdk
 FH_INC ?= $(FH_SDK)/include
 

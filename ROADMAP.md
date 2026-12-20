@@ -30,8 +30,12 @@
 - [x] Понять, как монтируется `appfs`: `mount -t squashfs /dev/mtdblock2 /usr/app` в rcS. В live-shell без `mtdparts=` разметка другая — mtdblock2 ≠ appfs!
 - [x] Выяснить, кто держит watchdog: `fh_wdt` встроен, взводит и кормит его только `ipcam` (README → «Watchdog»).
 - [x] Загрузиться в rdinit-shell с `mtdparts=` и проверить `/proc/mtd`: штатные 5 разделов, appfs (squashfs) и config (jffs2) монтируются; узлы `/dev/mtd*` — через `mknod` (README → «Доступ root»).
-- [ ] Список и назначение стоковых `.ko` (vmm/xbus_rpc/media_process/isp/enc/jpeg/nna/motor) и их параметры загрузки.
-- [ ] Сенсор: подтвердить cv2003, найти его `libsns`/IQ-файлы, I2C-адрес, reset-GPIO (13).
+- [x] Список и назначение стоковых `.ko` (vmm/xbus_rpc/media_process/isp/enc/jpeg/nna/motor) и их параметры
+      загрузки: разобраны `.modinfo` (vermagic 4.9.129, зависимости, parm), dev/proc-узлы, карта памяти
+      `mmz` (README → «Стоковые модули ядра»). Найден незагружаемый стоком `bgm.ko` (детекция движения).
+- [x] Сенсор: cv2003 подтверждён (`cv2003 20231011 1lane`), IQ — `sensor/cv2003_mipi*_attr.hex`,
+      отдельного `libsns` нет (влинкован в `ipcam`), шина `/dev/i2c-0`, reset-GPIO 13.
+- [ ] Сенсор: снять I2C-адрес и регистровую последовательность инициализации (из `ipcam` или по даташиту).
 - [ ] (Опц.) Подобрать пароль root по хешу — нужен `john`/`hashcat` (не установлены; дать команду установки).
 
 ## Этап 2 — Точка входа без пересборки прошивки ◑
@@ -92,6 +96,12 @@
   со смещения 4385200): на консоли `ttyS0::respawn:/bin/login`, askfirst-shell закомментирован —
   при штатной загрузке без пароля не войти. Обход: из rdinit-shell поправить inittab в RAM и
   `exec /sbin/init`. `import_custom` хуком не является, `system_wapper` reboot/watchdog не трогает.
+- **2026-12-20** — Этап 1: разобраны стоковые модули. vermagic у всех — `4.9.129 preempt
+  mod_unload ARMv7 p2v8`; `media_process` — корень зависимостей (от него isp/enc/jpeg/nna/bgm),
+  `xbus_rpc` поднимает второе ядро ARC с RT-Thread (`rtthread_arc.bin`, `fa=0xbff80000`).
+  Адрес `mmz=0xA2580000` оказался ровно границей `mem=38400K` — при смене `mem=` пересчитывать.
+  Обнаружен `bgm.ko` (аппаратная детекция движения): лежит в appfs, но `load_driver.sh` его не
+  грузит, хотя `ipcam` его ищет. Сенсор cv2003 статически влинкован в `ipcam`, MIPI 1 lane.
 - **2026-12-20** — Этап 3 завершён: пересобран appfs (squashfs xz/64K) с хуком в `run.sh`
   (`[ -x config/init ] && config/init &` перед `debug`-exit), записан в раздел appfs @ 0x280000
   из U-Boot (`sf erase/write`, CRC32 сверен). Закрепляемый `config/init` подменяет хеш root в

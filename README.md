@@ -221,6 +221,78 @@ sync; umount /tmp/etc/config
 Значит, при остановке до `ipcam` (файл `debug`) watchdog не активен; если же его открыть
 самому — кормить записью в `/dev/watchdog` или закрывать с magic close (`V`).
 
+## Стоковые модули ядра (`appfs/driver/`)
+
+Все `.ko` собраны под **Linux 4.9.129, `preempt mod_unload ARMv7 p2v8`** — vermagic должен
+совпадать байт в байт, своё ядро этой же версии и с той же конфигурацией, иначе `insmod`
+откажет. Лицензии: `vmm`, `xbus_rpc`, `motor` — GPL; `media_process`, `isp`, `enc`, `jpeg`,
+`nna`, `bgm` — **Proprietary** (исходников не будет, только готовые бинарники + их API через
+`libmpp`-аналог Fullhan).
+
+Порядок загрузки задан в [`driver/load_driver.sh`](dump/appfs/driver/load_driver.sh) и
+обусловлен зависимостями (`depends=` из `.modinfo`):
+
+```
+vmm            depends=            — первый: резервирует видеопамять
+  GPIO 13 ← 0  (сброс сенсора, удерживается)
+  GPIO 47 ← 1  (сброс Wi-Fi)
+xbus_rpc       depends=            — поднимает сопроцессор ARC, грузит в него rtthread_arc.bin
+  GPIO 13 ← 1  (сенсор выведен из сброса)
+  GPIO 47 ← 0  (Wi-Fi выведен из сброса)
+media_process  depends=xbus_rpc    — ядро MPP; от него зависят все остальные
+isp            depends=media_process
+enc            depends=media_process
+jpeg           depends=media_process
+nna            depends=media_process
+motor          depends=
+```
+
+Сброс сенсора разведён вокруг `xbus_rpc` намеренно: GPIO 13 держится в 0, пока поднимается
+ARC-сопроцессор, и отпускается только после — к моменту инициализации ISP сенсор уже вышел
+из сброса и успел стабилизировать тактирование.
+
+### Назначение и параметры
+
+| Модуль | Узел / интерфейс | Назначение | Параметры загрузки |
+|---|---|---|---|
+| `vmm.ko` | `/dev/vmm_userdev`, `/dev/vmm_map`, proc-запись `mmz` | **M**edia **M**emory **Z**one: непрерывная физическая память под кадры/потоки, вне управления ядром. Экспортирует `fh_mmb_alloc`/`fh_mmb_free`, `mmz_map`, `mmz_flush_dcache_*` | **`mmz=anonymous,0,0xA2580000,26624K anony=1`**. Формат (из `.modinfo`): `vmm=name,0,start,size,type,eqsize:[others]`. Есть ещё необъявленный в скрипте `checkaddr:int` |
+| `xbus_rpc.ko` | `/dev/rtxbus` | Загрузчик и RPC-транспорт для **второго ядра — ARC** (`rtthread_arc.bin`, RT-Thread, «softcore V1.1.1 17.0.3(build 009)»). Шина команд ARM↔ARC через прерывания (`fh_pmu_arxc_kickoff`, `xbus_irq`, `xbus_intr_register_cb`) | **`fn=rtthread_arc.bin fa=0xbff80000`** (`fn` — имя файла, `fa` — адрес загрузки). Также поддерживает `timeout:uint`, `checkcrc:uint` (проверка CRC32 прошивки), `policy:uint` (политика загрузки), `rx_thread_prio:uint` |
+| `media_process.ko` | `/dev/media_process` | Ядро медиа-подсистемы (MPP). Общие службы для всех: тактирование (`fh_clk_*`), выделение памяти (`media_malloc`), регистрация объектов (`media_object_register`), раздача IRQ (`media_get_irq_offset`), rate control энкодера (`fh_fw_rc_*`), chip-id (`fh_get_chip_info`), AES. **От него зависят isp/enc/jpeg/nna/bgm** | нет |
+| `isp.ko` | `/dev/isp`, `/proc/driver/isp`, `/proc/driver/vpu`, `/proc/driver/pinctrl`, `/proc/driver/pwm`, `/proc/driver/clock` | ISP + приём с MIPI CSI (`mipi_proc_help`) + VPU. Тракт от сенсора до YUV: автоэкспозиция/баланс белого, статистика (`ispfb_get_stat`), recovery по сбою (`isp_driver_reset_*`, `isp_driver_recover_hw_reg`) | `vpu_mode:string` (не задаётся при insmod; команды — через `/proc/driver/vpu`, `echo help`) |
+| `enc.ko` | `/dev/enc`, `/proc/driver/enc` | Видеоэнкодер H.264/H.265 (`ENC_CORE`, `fh_register_hevc_callback`, VEU, `fh_rc_*` — rate control, GOP, QP) | `enc_mode:string` (аналогично — через proc) |
+| `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Аппаратный JPEG-энкодер (снапшоты, превью) | `jpeg_mode:string` |
+| `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в формате VeriSilicon NBG | `nna_mode:string` |
+| `motor.ko` | `/dev/motor-0`, `/dev/motor-1` | Шаговые двигатели PTZ: два канала (pan/tilt), управление по GPIO (`motor_set_gpio`, `MOTOR_GPIO`). ioctl'ы из `ipcam`: `MOTOR_SET_GPIO`, `MOTOR_SET_DRV_CONFIG`, `MOTOR_SET_MAX_STEP`, `MOTOR_CALL_POS`, `MOTOR_GET/SET_CURRENT_POS`, `MOTOR_GET_IS_MOVING` | нет |
+| `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: аппаратное моделирование фона (гауссовы смеси `bgm_*GauAttr`, разность кадров) для детекции движения. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
+
+### Карта памяти (сходится с `mem=38400K` в bootargs)
+
+```
+0xA0000000  ─┬─ начало DDR
+             │   ядро: mem=38400K (37.5 МиБ)
+0xA2580000  ─┼─ mmz: anonymous, 26624K (26 МиБ)       ← параметр vmm.ko
+0xA3F80000  ─┼─ (хвост ~0.5 МиБ)
+0xA4000000  ─┴─ конец 64 МиБ
+0xBFF80000      адрес загрузки прошивки ARC (fa=)     ← отдельное окно, не в этих 64 МиБ
+```
+
+То есть `0xA2580000` — ровно граница `mem=38400K`: видеопамять начинается там, где
+заканчивается память ядра. **При смене `mem=` в bootargs обязательно пересчитать `mmz=`**,
+иначе либо наложение на ядро, либо потеря памяти.
+
+### Сенсор
+
+`appfs/sensor/` содержит MIPI-профили (`*_mipi_attr.hex`, плюс `_night_` и `_whitelight_`
+варианты) на четыре сенсора: **cv2003**, gc2053, gc2063, gc2083 — один appfs на несколько
+ревизий платы. Отдельных `libsns*.so` нет: драйверы сенсоров **статически влинкованы в
+`ipcam`** (`cv2003_mipi_sensor_if`, `gc2053_mipi_sensor_if`, …), строка версии —
+`cv2003 20231011 1lane` (MIPI, одна линия). Сброс — GPIO 13, шина — `/dev/i2c-0`.
+
+### Прочие узлы, которые открывает `ipcam`
+
+`/dev/fh_sadc` (АЦП), `/dev/fh_tsensor` (датчик температуры кристалла), `/dev/crypto`,
+`/dev/spi1`, `/dev/atbm_ioctl` (Wi-Fi ATBM603x), `/dev/watchdog`, `/dev/mem`.
+
 ## Дамп флеша на SD (как делалось)
 
 Стоковый U-Boot прерывается и умеет `sf`, `mmc`, `fatload`, `fatwrite`. SD нужна с таблицей

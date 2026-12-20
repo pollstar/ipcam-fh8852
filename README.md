@@ -48,6 +48,28 @@
 - rootfs — **встроенный в ядро initramfs** (busybox). Отдельного раздела rootfs во флеше нет,
   поэтому `/etc/passwd` не ищется в дампе напрямую.
 
+### Цепочка старта (осмотрено в live-shell, 2026-12-20)
+
+`/init -> sbin/init` (busybox 1.26.2 init) → `/etc/inittab`:
+`::sysinit:/etc/init.d/rcS` и `ttyS0::respawn:/bin/login`. `/etc/init.d/rcS`:
+
+1. `hostname IPCam`, `mount -a` по `/etc/fstab`: proc, sysfs и **tmpfs на `/dev`, `/tmp`, `/var`**.
+2. `S01udev`: `udevd -d` + `udevstart` создают узлы в tmpfs-`/dev` (mdev не используется);
+   `S03network`: только `lo`.
+3. **`mount -t squashfs /dev/mtdblock2 /usr/app`** — appfs монтируется напрямую с mtdblock
+   (без loop), номер 2 верен только при `mtdparts` из U-Boot (см. ниже).
+4. `/usr/app/run.sh &` (см. «Запуск приложения»).
+
+`/nfsroot` — пустой каталог (точка монтирования для отладки по NFS, в скриптах не используется).
+В ядре есть `squashfs`, `jffs2`, `vfat`, `nfs`, `devpts`; `/proc/config.gz` нет.
+
+> **Осторожно с `mtdparts` в live-shell.** Без `mtdparts=` в bootargs ядро берёт свою
+> встроенную разметку: `bootstrap` 256K, `uboot-env` 64K, `uboot` 256K, `kernel` 4M,
+> `rootfs` (обрезан до 0x370000), `app` (отключён). Тогда `mtdblock2` — это **не** appfs,
+> а кусок с U-Boot. Чтобы работать с разделами (монтировать appfs/config, писать `debug`),
+> нужно передавать в bootargs штатное
+> `mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)`.
+
 ### Разметка флеша (`mtdparts`)
 
 ```
@@ -71,7 +93,7 @@ Tuya непрерывно спамит в консоль, а пароль root �
 Прервать autoboot (пробел) и выполнить:
 
 ```
-setenv bootargs mem=38400K console=ttyS0,115200 rdinit=/bin/sh
+setenv bootargs mem=38400K console=ttyS0,115200 rdinit=/bin/sh mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)
 sf probe 0
 sf read 0xa1000000 0x40000 0x240000
 bootm 0xa1000000
@@ -80,6 +102,8 @@ bootm 0xa1000000
 - Даёт root-shell **без пароля** и **без запуска приложения Tuya**.
 - Нужен именно `rdinit=/bin/sh` — обычный `init=/bin/sh` не работает, потому что rootfs
   это initramfs (у него свой `/init -> sbin/init`).
+- `mtdparts=` — штатная разметка; без неё ядро возьмёт свою и номера `mtdblockN` не совпадут
+  (проверено 2026-12-20 без неё — см. «Цепочка старта»; с ней ещё не загружалось).
 - `/proc` и `/sys` в таком shell не смонтированы (он стартует до rcS) — при необходимости
   смонтировать вручную.
 
@@ -102,6 +126,14 @@ bootm 0xa1000000
    Это штатная точка входа: положив файл `debug` в раздел config, можно остановиться
    до вендорского приложения, оставив поднятыми драйверы, сеть и Wi-Fi.
 6. Иначе распаковывает `ipcam.lzma` в `/tmp/ipcam` и запускает; после выхода — `reboot`.
+
+### Watchdog
+
+Драйвер `fh_wdt` встроен в ядро, устройство — `/dev/watchdog` (misc 10:130). Ядро его
+само **не взводит** (в `rdinit`-shell камера не перезагружается). Открывает и кормит его
+приложение `ipcam` (строки `open watchdog`, `feed watchdog`, `watchdog enabled, timeout=%d`).
+Значит, при остановке до `ipcam` (файл `debug`) watchdog не активен; если же его открыть
+самому — кормить записью в `/dev/watchdog` или закрывать с magic close (`V`).
 
 ## Дамп флеша на SD (как делалось)
 
@@ -141,8 +173,12 @@ firmware/, sdk/    остатки прежнего плана под cv610 — �
 
 ## Чем работать дальше (под Fullhan, не HiSilicon)
 
-- **Тулчейн**: ядро собрано gcc 6.5 с uclibc под ARMv7. Для своих бинарников — совместимый
-  arm toolchain (uclibc или статическая сборка musl). Проверить libc стокового rootfs по `/lib`.
+- **Тулчейн**: rootfs на **uClibc 0.9.33.2** (классический, не uClibc-ng) (`/lib/libuClibc-0.9.33.2.so`,
+  `ld-uClibc.so.0`), `libstdc++.so.6.0.22` (gcc 6.x), `libgcc_s`, `libatomic`.
+  ABI — **ARMv7-A, hard-float (EABI5, VFPv4 + NEON)**, как у `ipcam`. Ядро собрано
+  `gcc 6.5.0 (arm_multilib_uclibc_20200924)`. Для динамической линковки со стоковыми `.so`
+  нужен arm-uclibc-gnueabihf тулчейн (gcc 6.x); для своих утилит (busybox, dropbear) проще
+  статика (musl armhf) — от libc стока она не зависит.
 - **SDK**: видеотракт — проприетарные модули Fullhan FH8852 (MPP Fullhan, не HiSilicon `ot_*`/`mpp`).
   API берётся из заголовков/библиотек Fullhan либо реверсом стоковых `.so` из `appfs`/initramfs.
 - **Точка входа без сборки прошивки**: файл `debug` в разделе config останавливает загрузку

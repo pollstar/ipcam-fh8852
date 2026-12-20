@@ -25,10 +25,10 @@
 - [x] Найти точку запуска приложения: `appfs/run.sh` (разобран в README → «Запуск приложения»).
 - [x] Получить root-доступ: `rdinit=/bin/sh` в bootargs (README → «Доступ root»).
 - [x] Достать `/etc/passwd` и хеш root (`dump/shadow_root.txt`).
-- [ ] Определить libc rootfs и её версию (`/lib` в live-shell): uclibc/musl/glibc → от этого тулчейн.
-- [ ] Осмотреть `/etc/init.d/rcS`, `/init`, `/nfsroot`: полная цепочка старта до `run.sh`.
-- [ ] Понять, как и откуда монтируется `appfs` в `/usr/app` (mtdblock? loop? что в rcS).
-- [ ] Выяснить, кто держит watchdog (`wdt`/`/dev/watchdog`) и как его «кормить»/отключить.
+- [x] Определить libc rootfs: **uClibc 0.9.33.2**, armhf (VFPv4/NEON), libstdc++ gcc 6.x (README → «Чем работать дальше»).
+- [x] Осмотреть `/etc/init.d/rcS`, `/init`, `/nfsroot`: полная цепочка старта до `run.sh` (README → «Цепочка старта»).
+- [x] Понять, как монтируется `appfs`: `mount -t squashfs /dev/mtdblock2 /usr/app` в rcS. В live-shell без `mtdparts=` разметка другая — mtdblock2 ≠ appfs!
+- [x] Выяснить, кто держит watchdog: `fh_wdt` встроен, взводит и кормит его только `ipcam` (README → «Watchdog»).
 - [ ] Список и назначение стоковых `.ko` (vmm/xbus_rpc/media_process/isp/enc/jpeg/nna/motor) и их параметры загрузки.
 - [ ] Сенсор: подтвердить cv2003, найти его `libsns`/IQ-файлы, I2C-адрес, reset-GPIO (13).
 - [ ] (Опц.) Подобрать пароль root по хешу — нужен `john`/`hashcat` (не установлены; дать команду установки).
@@ -64,3 +64,6 @@
 - **2026-12-20** — Этап 0 завершён; этап 1 начат. Выяснено, что SoC — Fullhan FH8852V201
   (а не Hi3516CV610), получен root через `rdinit=/bin/sh`, разобраны appfs/config/run.sh.
   README переписан под Fullhan (коммит `ac23bab`).
+- **2026-12-20** — В live-shell: libc uClibc 0.9.33.2 (armhf), цепочка init → rcS → run.sh,
+  appfs монтируется с `mtdblock2` напрямую, watchdog взводит только `ipcam`. Найдено: без
+  `mtdparts=` в bootargs ядро использует свою разметку — для работы с разделами её передавать.

@@ -133,6 +133,21 @@ bootm 0xa1000000
    до вендорского приложения, оставив поднятыми драйверы, сеть и Wi-Fi.
 6. Иначе распаковывает `ipcam.lzma` в `/tmp/ipcam` и запускает; после выхода — `reboot`.
 
+### Файл `debug` (записан 2026-12-20)
+
+Записан из rdinit-shell (см. «Доступ root»), остальное содержимое config не тронуто:
+
+```
+mkdir -p /tmp/etc/config
+mount -t jffs2 /dev/mtdblock3 /tmp/etc/config
+touch /tmp/etc/config/debug
+sync; umount /tmp/etc/config
+```
+
+Важно: в config должен оставаться `.tag` — без него `run.sh` считает раздел испорченным
+и делает `flash_erase /dev/mtd3` (теряются настройки Tuya/сети). Удалить хук — так же
+смонтировать и `rm /tmp/etc/config/debug`.
+
 ### Watchdog
 
 Драйвер `fh_wdt` встроен в ядро, устройство — `/dev/watchdog` (misc 10:130). Ядро его

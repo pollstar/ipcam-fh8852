@@ -54,7 +54,8 @@ LDLIBS := -lpthread -ldl -lrt -lm
 
 # ---------- платформенное ----------
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
-PLAT_SRC := $(wildcard $(APP)/src/plat/*.c)
+# firstframe.c — отдельный пробник со своим main(), в приложение не входит (цель firstframe).
+PLAT_SRC := $(filter-out $(APP)/src/plat/firstframe.c,$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
 
@@ -63,8 +64,35 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean
+.PHONY: all headers clean firstframe
 all: $(OUT)/vrec
+
+# ---------- пробник видеотракта ----------
+# Проверяет на живой камере то, чего реверс дать не может: соответствие «имя поля → смещение»
+# и расход памяти канала (влезает ли 1440p в mmz). Подробности — в шапке firstframe.c
+# и в doc/fullhan-api.md. В приложение не входит: свой main(), своя цель.
+#
+#   custom/tools/build.sh firstframe   собрать
+#   custom/tools/probe_run.sh          залить на камеру и запустить
+#
+# Линкуется только с SDK: общий код тут не нужен. libdsp свои зависимости в NEEDED не
+# объявляет, поэтому порядок -l задаём руками, а libc.so.0 (uClibc-имя, которого у musl нет)
+# закрываем симлинком на libc.so — ровно как OpenIPC делает для Goke.
+#
+# Берём только то, что пробнику нужно: libdsp (VENC/VPSS/SYS_Init) и libvmm (видеопамять).
+# libisp/libispcore сюда НЕ добавлять: libispcore требует __assert — это uClibc-имя, в musl
+# есть только __assert_fail. Понадобится ISP (hal_vi_start, пункт 4.3) — закрывать обёрткой
+# на стороне приложения, а не выбрасывать библиотеку.
+FF_LIBS := -L$(FH_LIB) -ldsp -lvmm
+
+firstframe: $(BUILD)/firstframe
+$(BUILD)/firstframe: $(APP)/src/plat/firstframe.c | $(BUILD)
+	@test -f $(FH_LIB)/libdsp.so \
+	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	@ln -sf $$($(CC) -print-file-name=libc.so) $(BUILD)/libc.so.0
+	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(FF_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) $(LDFLAGS) -o $@
+	@echo "собрано: $@"
+	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED|RPATH' || true
 
 $(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) | $(OUT)
 	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $(BUILD)/vrec

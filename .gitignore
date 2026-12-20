@@ -11,3 +11,6 @@ custom/app/out/
 # учётные данные для камеры: кладутся на карту, в git не идут (образцы — *.sample)
 custom/sd/etc/shadow.add
 custom/sd/etc/authorized_keys
+
+# библиотеки MPP Fullhan (1.9 МБ вендорских бинарников) — качаются get_sdk_libs.sh
+custom/app/sdk/lib/

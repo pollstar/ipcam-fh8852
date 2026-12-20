@@ -434,6 +434,60 @@ id `0x201…0x204`, число регистров 52, указатель на т
 `/dev/fh_sadc` (АЦП), `/dev/fh_tsensor` (датчик температуры кристалла), `/dev/crypto`,
 `/dev/spi1`, `/dev/atbm_ioctl` (Wi-Fi ATBM603x), `/dev/watchdog`, `/dev/mem`.
 
+## Параметры железа из стокового `config` (2026-12-20)
+
+Раздел `config` (JFFS2) хранит настройки вендора в текстовом виде — это готовые числа по
+железу, снимать их с платы не нужно. Файлы: `dump/config/hw.conf`, `ipcam.conf`, `ptz.conf`.
+
+### PTZ — `hw.conf`, `ptz.conf`
+
+| Ключ | Значение | Что это |
+|---|---|---|
+| `max_ptz_horizontal_step` | **8000** | полный ход pan в шагах |
+| `max_ptz_vertical_step` | **1200** | полный ход tilt в шагах |
+| `ptz_horizontal_speed` / `ptz_vertical_speed` | 9 / 6 | скорости вендора |
+| `ptz_home_pos` | **4849,1003** | стоковое исходное положение (pan, tilt) |
+| `ptz_horizontal_convert` / `ptz_vertical_convert` | 0 / 0 | направления не инвертированы |
+| `ptz_support` | 1 | платформа есть |
+
+Заметьте: `ptz_home_pos` pan = 4849 при ходе 8000 — это чуть больше середины, а не центр.
+Пресетов в `ptz.conf` 256 слотов, все пустые; есть патрулирование по расписанию (не наша задача).
+
+### Видео — `ipcam.conf`
+
+| Ключ | Значение |
+|---|---|
+| `venc_width0` × `venc_height0` | **2560 × 1440** (4 МП), `venc_bitrate0=512` |
+| `venc_width1` × `venc_height1` | 640 × 480, `venc_bitrate1=256` |
+| `img_mirror`, `img_flip` | **1, 1** — картинка перевёрнута по обеим осям |
+| `img_rotate` | 0 |
+
+То есть сенсор cv2003 даёт **1440p**, а не 1080p. Для своего приложения это важно вдвойне:
+в 64 МБ RAM при `mmz=26 МБ` запас на 1440p не очевиден — проверять на живой камере.
+
+### Звук и подсветка
+
+Железо есть, и сток им пользуется:
+
+```
+audio_enable=1   aenc_type=4   aenc_samplerate=8000   ai_volume=80   ao_volume=100
+lamp_type=2      infraredlamp_level=1   whitelamp_level=1   ircut_convert=0
+photoresistor_type=1   photoresistor_level=0          ← датчик освещённости есть
+led_brightness=40      max_led_brightness=85
+img_day_night_lux=3    img_ircut_delay=5   img_day_night_mode=0
+```
+
+Значит и микрофон, и динамик, и ИК, и белый свет, и фоторезистор на плате распаяны —
+остаётся найти, какими GPIO они разведены (номера в `config` не хранятся, их назначает
+`ipcam` через свой `MOTOR_SET_GPIO`/`p_gpio_*`).
+
+### Как `ipcam` работает с GPIO
+
+Через `sysfs`, а не через `/dev/mem`: в бинарнике есть `/sys/class/gpio/export`,
+`/sys/class/gpio/GPIO%d/value`, `/sys/class/gpio/GPIO%d/direction` (имя каталога —
+`GPIO<N>`, не `gpio<N>`). Значит **номера подсветки и моторов можно подобрать прямо
+из shell на живой камере**, не реверсируя `ipcam`.
+
 ## Дамп флеша на SD (как делалось)
 
 Стоковый U-Boot прерывается и умеет `sf`, `mmc`, `fatload`, `fatwrite`. SD нужна с таблицей

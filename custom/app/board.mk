@@ -13,10 +13,17 @@ BOARD_NAME := st426-8m
 # нет, второй оптики нет, объектив с фиксированным фокусом.
 FEAT_GUN   := 0        # второй оптики нет → один конвейер, полей gun_* в настройках нет
 FEAT_ZOOM  := 0        # оптического зума нет; цифровой кроп пока не делаем
+# Сток пишет 2560x1440 (4 МП) основным потоком и 640x480 вторым (ipcam.conf: venc_width0/1),
+# битрейты 512 и 256 кбит/с. Картинка перевёрнута: img_mirror=1, img_flip=1.
+# В 64 МБ RAM при mmz=26 МБ 1440p с запасом не очевиден — проверить на живой камере.
 
 # ---------- механика ----------
-# Поворотная платформа есть: motor.ko даёт /dev/motor-0 (pan) и /dev/motor-1 (tilt).
-# Положение и признак «едет» отдаёт ядро, свой счётчик шагов не нужен — см. src/hal/hal_ptz.c.
+# Поворотная платформа: motor.ko даёт /dev/motor-0 (pan) и /dev/motor-1 (tilt).
+# Ход снят из стокового hw.conf (dump/config/hw.conf) — в своих умолчаниях брать эти числа:
+#   max_ptz_horizontal_step=8000, max_ptz_vertical_step=1200
+#   ptz_horizontal_speed=9, ptz_vertical_speed=6
+#   ptz_home_pos=4849,1003 (ptz.conf) — стоковое исходное положение
+#   ptz_horizontal_convert=0, ptz_vertical_convert=0 — направления не инвертированы
 FEAT_PTZ   := 1
 
 # ---------- детекция ----------
@@ -27,11 +34,15 @@ FEAT_MOTION := 1
 FEAT_NPU   := 1
 
 # ---------- периферия ----------
-# Пока не подтверждено на живой камере: в appfs есть voice/ (подсказки вендора) и FH_AC_* в ipcam,
-# значит тракт звука у SoC есть. Включать после того, как найдём, чем он разведён на плате.
+# Железо есть — подтверждено стоковым config (dump/config/ipcam.conf, hw.conf):
+#   audio_enable=1, aenc_samplerate=8000, ai_volume=80 (микрофон), ao_volume=100 (динамик)
+#   lamp_type=2, infraredlamp_level=1, whitelamp_level=1, ircut_convert=0
+#   photoresistor_type=1, photoresistor_level=0 (датчик освещённости)
+#   led_brightness=40, max_led_brightness=85, img_day_night_lux=3, img_ircut_delay=5
+# Включать по мере готовности соответствующего hal_*.c: сейчас это заглушки, и с FEAT_*=1
+# приложение просто не стартует. Порядок — после видеотракта.
 FEAT_AUDIO   := 0
 FEAT_SPEAKER := 0
-# ИК-подсветка и IR-cut: в ipcam есть, GPIO пока не разведены по номерам — этап 4.
 FEAT_LIGHT   := 0
 # Wi-Fi atbm603x: драйвер и интерфейсы поднимаются, ассоциацию держал ipcam — своими средствами.
 FEAT_WIFI    := 1

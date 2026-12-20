@@ -7,3 +7,7 @@ toolchain/
 
 # сборка приложения
 custom/app/out/
+
+# учётные данные для камеры: кладутся на карту, в git не идут (образцы — *.sample)
+custom/sd/etc/shadow.add
+custom/sd/etc/authorized_keys

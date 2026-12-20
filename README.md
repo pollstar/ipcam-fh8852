@@ -523,6 +523,24 @@ dump/              дампы и разбор (только локально, в
 custom/            своё: config-init.sh, регистры сенсора cv2003
 ```
 
+## Чего нет в стоковом busybox
+
+Проверено на живой камере (2026-12-20). Важно для точки входа и `local_early`: они работают
+**до** того, как `start.sh` поставит свой busybox, то есть только этими утилитами.
+
+| Нет | Есть |
+|---|---|
+| `cut`, `tr`, `head`, `readlink`, `iwconfig`, `fuser`, `id`, `base64`, `uudecode`, `md5sum`, `cksum`, `od`, `uname`, `uptime` | `awk`, `sed`, `grep`, `df`, `free`, `lsmod`, `dmesg`, `ifconfig`, `route`, `netstat`, `ps`, `date`, `insmod`, `mount`, `kill`, `killall`, `dd`, `printf`, `tftp`, `ftpget`, `udhcpc` |
+
+Отсюда правила для кода, который выполняется до своего busybox:
+
+- первое слово из `/proc/uptime` — builtin `read`, а не `cut`;
+- имя процесса — `cat /proc/N/comm` (обрезано до 15 символов), а не `readlink /proc/N/exe`;
+- `ls -l /proc/N/exe` ссылку показывает, но `readlink` её прочитать нечем.
+
+Заодно: залить бинарник на камеру по telnet нечем (`base64`/`uudecode` нет), а `tftp` с камеры
+упирается в NAT, если хост не в её подсети. Рабочий путь — вынуть карту и `deploy.sh --local`.
+
 ## Чем работать дальше (под Fullhan, не HiSilicon)
 
 - **Тулчейн.** Нужны два, под разные задачи (проверено 2026-12-20, подробности ниже):

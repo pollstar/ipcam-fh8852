@@ -1,0 +1,15 @@
+# Строки, которые start.sh дописывает к стоковому /etc/passwd (копия в /tmp/etc, bind на /etc).
+# Без этого файла своих пользователей нет, dropbear пустит разве что стокового root —
+# а его пароль мы не подменяем (подмена убрана из точки входа в 3.2). Поэтому и вендорский
+# telnetd:2360 гасится только тогда, когда этот файл есть (см. start.local.sh, local_early).
+#
+# uid 0 = права root: приложению нужен прямой доступ к /dev/* (isp, enc, motor, bgm).
+#
+# Оболочка — /bin/sh. У этой платы в стоковом rootfs нет /etc/shells вообще; dropbear в этом
+# случае берёт встроенный список ("/bin/sh", "/bin/csh"), так что /bin/sh проходит проверку.
+# Стоковый /etc/passwd тоже даёт root'у именно /bin/sh (dump/passwd_root.txt).
+#
+# Домашний каталог в /tmp: start.sh сам его создаёт, кладёт .profile (PATH=/tmp/bin, TZ)
+# и .ssh/authorized_keys. На FAT прав 700/600 не выставить, а dropbear их требует — поэтому
+# именно /tmp (tmpfs), а не каталог на карте.
+admin:x:0:0:admin:/tmp/home/admin:/bin/sh

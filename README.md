@@ -1,154 +1,149 @@
-# Своё приложение на камере ST426-8M (HiSilicon Hi3516CV610)
+# Своё приложение на камере ST426-8M (Fullhan FH8852V201)
 
-Рабочие заметки по камере на Hi3516CV610.
+Рабочие заметки по камере ST426-8M. Прошивка — стоковая Tuya.
+
+> **Важно:** SoC оказался **не** HiSilicon Hi3516CV610, как предполагалось вначале, а
+> **Fullhan FH8852V201** (подтверждено по UART командой `chipinfo` в U-Boot, 2026-12-20).
+> Весь прежний план под cv610 (defib, OpenIPC U-Boot `hisilicon`, buildroot `hi3516cv6xx`)
+> **не применим**. Актуальные данные — ниже.
 
 ## Цель
 
-Как в `~/openipc_v851se` (см. там `ROADMAP_SD.md` и `app/`): камера грузит **стоковое** ядро и rootfs,
-но вместо вендорского приложения запускает наш код с SD-карты. Удалённый доступ по SSH, свой root-пользователь,
-сеть, дальше своё приложение (сенсор → H.264 → файлы на SD и RTSP, страница управления).
-Флеш почти не трогаем: только точка входа в доступном на запись разделе.
+Как в `~/openipc_v851se` (см. там `ROADMAP_SD.md` и `app/`): камера грузит **стоковое** ядро
+и rootfs, но вместо вендорского приложения (Tuya `ipcam`) запускает наш код. Удалённый доступ,
+свой root, сеть, дальше своё приложение (сенсор → H.264 → файлы и RTSP, страница управления).
+Флеш по возможности не трогаем: встраиваемся через точку входа в доступном на запись разделе.
 
-Порт OpenIPC целиком — **не цель**. `firmware/` (OpenIPC buildroot) нужен как источник тулчейна
-(arm musl) для статических busybox/dropbear и как справочник по MPP gen 5 (`ot_*`) для cv6xx.
+Порт OpenIPC целиком — **не цель**.
 
-План (подробности появятся после дампа):
+## Статус
 
 | Этап | Что | Статус |
 |---|---|---|
-| 0 | Полный дамп флеша (раздел «Дамп флеша на SD-карту» ниже) | ☐ блокер |
-| 1 | Разбор стока: разделы, init-скрипты, где запускается вендорское приложение, что из `/mnt/sd` (или аналога) выполняется, libc, версия ядра и MPP | ☐ |
-| 2 | Точка входа: хук в доступном на запись разделе (как `/config/debug.sh` на V851SE), без карты — сток | ☐ |
-| 3 | Набор на SD: статические busybox, dropbear, пользователь uid 0, сеть | ☐ |
-| 4 | Своё приложение на стоковых `.ko` и MPP: VI/ISP → VPSS → VENC → файлы/RTSP | ☐ |
-
-Что проверить на стоке, по опыту V851SE: libc (musl/glibc/uclibc) и syscall `statx` в стоковом ядре,
-вырезаны ли символы из `.so` (`mklibs`), пароль root и `/bin/login` на UART, кто держит watchdog.
-Сенсор: по стоку найти `libsns_*.so`, его I2C-адрес и `.ini`/IQ-файлы для VI/ISP.
-
-## Структура
-
-```
-firmware/          OpenIPC firmware (buildroot), клон upstream, в git не входит
-sdk/u-boot/        OpenIPC U-Boot, ветка master: README и общий слой shared/ (recovery, env)
-sdk/u-boot-hisilicon/  OpenIPC U-Boot, ветка openipc-hisilicon: исходники для cv610
-uboot/release/     готовые boot-образы cv610 из релиза OpenIPC/u-boot `hisilicon` (+ SHA256SUMS)
-docker/            образ сборки (Ubuntu 24.04)
-tools/
-  build.sh             сборка OpenIPC в Docker
-  gen-dump-script.sh   генератор script.txt: флеш -> SD
-  mksdcard.sh          подготовить SD-карту для дампа
-  sd-read-dump.sh      считать дамп с карты на ПК
-dump/              дампы камеры, только локально
-logs/              логи сборки и UART
-```
+| 0 | Полный дамп флеша | ✅ сделано (`dump/full.bin`, 8 МБ, CRC32 `afa92601`) |
+| 1 | Разбор стока: разделы, init, где запускается приложение, точки входа | ◑ в работе |
+| 2 | Точка входа: хук в разделе config (`/tmp/etc/config/debug`), без приложения Tuya | ☐ |
+| 3 | Свой код: busybox/сеть/доступ поверх стоковых `.ko` и драйверов | ☐ |
+| 4 | Своё приложение: VI/ISP → VENC → файлы/RTSP на стоковых модулях Fullhan | ☐ |
 
 ## Железо
 
 | Что | Значение |
 |---|---|
-| SoC | HiSilicon Hi3516CV610 (Cortex-A7, семейство `hi3516cv6xx` в OpenIPC) |
-| RAM | ? — зависит от исполнения чипа (см. таблицу DDR ниже) |
-| Flash | ? — ждёт дампа |
-| Сенсор | предположительно SOI (Jingxiang) JX-F57, не подтверждено. В OpenIPC для cv6xx драйвера нет, нужен стоковый `libsns_*.so` из дампа |
-| Консоль | UART, 115200 8N1 |
+| SoC | **Fullhan FH8852V201** (Cortex-A7 ARMv7, `chipinfo`: plat_id `0x20102801`, chip_id `0x8852a201`) |
+| RAM | 64 МБ (DDR, чип 512 Мбит); ядру отдаётся `mem=38400K` |
+| Flash | NOR **BY25Q64AS, 8 МБ** (SPI, `sf` в U-Boot) |
+| Сенсор | **cv2003 (MIPI)** — по `config/custom/sensor.conf`. JX-F57 не подтвердился. В прошивке есть IQ-параметры и для gc2053/gc2063/gc2083 |
+| Wi-Fi | AltoBeam **atbm603x** (USB, VID `7a`/PID `8890`), прошивка Ares_AX; Wi-Fi+BLE combo |
+| Консоль | UART, 115200 8N1, `/dev/ttyUSB0` (пользователь в группе `dialout`) |
 
-## Сборка OpenIPC
+## Загрузка
 
-Готовый тулчейн OpenIPC требует glibc ≥ 2.34, на хосте Ubuntu 20.04 (2.31). Поэтому сборка идёт в Docker
-(образ `openipc-build:24.04`, тот же, что в проекте V851SE).
+- **BootROM → U-Boot 2010.06** (Fullhan, сборка 16.03.2026).
+- `bootdelay=1`, autoboot **прерывается** нажатием пробела или Ctrl+C (в отличие от cv610).
+- `bootcmd`: `bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`.
+- `bootupdate 3` при старте ищет на SD файлы `recovery.ini` и `WS03T.recovery` (заводской
+  механизм обновления с карты — возможная точка входа). `product=WS03T`.
+- Ядро **Linux 4.9.129**, gcc 6.5 uclibc, `Machine: FH8852V201`, uImage (ядро сжато xz).
+- rootfs — **встроенный в ядро initramfs** (busybox). Отдельного раздела rootfs во флеше нет,
+  поэтому `/etc/passwd` не ищется в дампе напрямую.
+
+### Разметка флеша (`mtdparts`)
+
+```
+spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)
+```
+
+| Раздел | Смещение | Размер | Содержимое |
+|---|---|---|---|
+| uboot  | `0x000000` | 256K  | загрузчик Fullhan |
+| kernel | `0x040000` | 2304K | uImage (Linux 4.9.129 + встроенный initramfs) |
+| appfs  | `0x280000` | 5056K | SquashFS (xz), монтируется в `/usr/app` |
+| config | `0x770000` | 512K  | JFFS2 (`mtdblock3`): настройки Tuya, сеть, PTZ |
+| data   | `0x7f0000` | 64K   | почти пустой |
+
+## Доступ root
+
+Стоковый вход по UART неудобен: на `ttyS0` висит `/bin/login` (`IPCam login:`), но приложение
+Tuya непрерывно спамит в консоль, а пароль root неизвестен (хеш см. ниже).
+
+**Рабочий способ — загрузка в root-shell через U-Boot** (ничего не пишется во флеш, только env в RAM).
+Прервать autoboot (пробел) и выполнить:
+
+```
+setenv bootargs mem=38400K console=ttyS0,115200 rdinit=/bin/sh
+sf probe 0
+sf read 0xa1000000 0x40000 0x240000
+bootm 0xa1000000
+```
+
+- Даёт root-shell **без пароля** и **без запуска приложения Tuya**.
+- Нужен именно `rdinit=/bin/sh` — обычный `init=/bin/sh` не работает, потому что rootfs
+  это initramfs (у него свой `/init -> sbin/init`).
+- `/proc` и `/sys` в таком shell не смонтированы (он стартует до rcS) — при необходимости
+  смонтировать вручную.
+
+Корень: `/bin`, `/sbin`, `/lib`, `/etc`, `/usr`, `/nfsroot`, `/init -> sbin/init`.
+`/etc/passwd`: `root:x:0:0::/root:/bin/sh` (root не заблокирован). Хеш пароля root (SHA-512)
+сохранён локально в `dump/shadow_root.txt`; по типовым паролям не подобран.
+`telnetd -p 2360` поднимается приложением (нужен тот же пароль).
+
+## Запуск приложения (`appfs`, `/usr/app`)
+
+`run.sh` (точка входа после rcS):
+
+1. Монтирует JFFS2 config (`mtdblock3`) в `/tmp/etc/config`, при порче форматирует.
+2. `driver/load_driver.sh`: `insmod` модулей Fullhan —
+   `vmm` (mmz, резерв видеопамяти), `xbus_rpc` + `rtthread_arc.bin` (сопроцессор ARC),
+   `media_process`, `isp`, `enc`, `jpeg`, `nna` (NPU), `motor` (PTZ). GPIO: сброс сенсора — 13, Wi-Fi — 47.
+3. Сеть (`network.sh`), Wi-Fi (`insmod atbm603x_comb_wifi.ko`).
+4. `telnetd -p 2360 &`, `system_wapper &`.
+5. **Если есть `/tmp/etc/config/debug` — выходит, приложение `ipcam` не запускается.**
+   Это штатная точка входа: положив файл `debug` в раздел config, можно остановиться
+   до вендорского приложения, оставив поднятыми драйверы, сеть и Wi-Fi.
+6. Иначе распаковывает `ipcam.lzma` в `/tmp/ipcam` и запускает; после выхода — `reboot`.
+
+## Дамп флеша на SD (как делалось)
+
+Стоковый U-Boot прерывается и умеет `sf`, `mmc`, `fatload`, `fatwrite`. SD нужна с таблицей
+разделов MBR и **FAT32** (exFAT U-Boot не читает). Прервать autoboot и:
+
+```
+sf probe 0
+sf read 0xa1000000 0 0x800000
+fatwrite mmc 0:1 0xa1000000 full.bin 0x800000
+```
+
+Проверка целостности: `crc32 0xa1000000 0x800000` до записи и `fatload` + `crc32` после —
+значения должны совпасть (у текущего дампа `afa92601`).
+
+Подготовка карты на ПК (стирает карту):
 
 ```bash
-tools/build.sh                          # make BOARD=hi3516cv6xx_lite
-tools/build.sh hi3516cv6xx_ultimate
-tools/build.sh hi3516cv6xx_lite clean
+sudo parted -s /dev/sdX mklabel msdos mkpart primary fat32 1MiB 100%
+sudo mkfs.vfat -F 32 -n DUMP /dev/sdX1
 ```
 
-Результат: `firmware/output/images/` (`uImage.hi3516cv6xx`, `rootfs.squashfs.hi3516cv6xx`, `firmware.bin.hi3516cv6xx` и т.п.).
-
-## Дамп флеша на SD-карту
-
-Стоковый U-Boot на CV610 обычно не прерывается (`bootshell = 0`). Поэтому OpenIPC U-Boot загружается
-через BootROM по UART прямо в RAM, **флеш при этом не трогается**. Затем этот U-Boot сам выполняет
-`script.txt` с SD-карты.
-
-Почему это безопасно: в OpenIPC U-Boot (`sdk/u-boot/shared/common/openipc.c`, `openipc_helper`)
-`script.txt` выполняется раньше любой записи во флеш (первый `env_save` идёт после). Скрипт в конце
-зависает в `while true; do sleep 3600; done`, так что до записи дело не доходит. После `DONE` нужно
-выключить питание.
-
-### 1. Инструменты (ставятся один раз)
-
-`defib` требует Python ≥ 3.11, а на хосте 3.8. Проще всего поставить через `uv`, он сам скачает нужный Python:
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install git+https://github.com/OpenIPC/defib
-defib list-chips | grep -i cv6
-```
-
-USB-UART и картридер нужно пробросить в VM (VirtualBox → Devices → USB). Порт — `/dev/ttyUSB0`
-(пользователь уже в группе `dialout`).
-
-### 2. Карта
-
-```bash
-lsblk -o NAME,SIZE,TRAN,RM,MODEL         # найти карту, например /dev/sdb
-sudo tools/mksdcard.sh /dev/sdb          # СТИРАЕТ карту; спросит yes
-```
-
-Раскладка карты: FAT32 на 63 МиБ с `script.txt`, заголовок дампа в LBA `0x20000` (64 МиБ), образ флеша с LBA `0x20800` (65 МиБ).
-Нужна карта ≥ 256 МБ.
-
-### 3. Загрузка U-Boot в RAM и дамп
-
-Карту вставить в камеру, питание выключено.
-
-```bash
-defib detect -p /dev/ttyUSB0                         # потом включить питание
-defib burn -c hi3516cv610:<вариант> -f uboot/release/boot-hi3516cv610-<вариант>-nor.bin \
-     -p /dev/ttyUSB0 -t 2>&1 | tee logs/uart-dump.log
-# включить питание камеры, когда defib попросит
-```
-
-Флаг `-b` (Ctrl-C после загрузки) **не нужен**: нажатый Ctrl-C прерывает `cmp` в скрипте, и сверка куска считается ошибкой.
-
-В терминале должно быть:
+## Структура проекта
 
 ```
-SF: Detected ... total 16 MiB
-chunk 0 flash 0x00000000 sd 0x20800
-crc32 for 42200000 ... 422fffff ==> xxxxxxxx
-...
-=== st426 flash dump: DONE, 0x01000000 bytes ===
+dump/              дампы и разбор (только локально, в git не входит)
+  full.bin           полный образ флеша 8 МБ (CRC32 afa92601), SHA256SUMS
+  mtd_*.bin          разделы (uboot/kernel/appfs/config/data)
+  appfs/             распакованный SquashFS (/usr/app): run.sh, driver/, sensor/, wifi/, www/
+  config/            распакованный JFFS2 (настройки)
+  kx/                распакованный образ ядра (Image)
+  shadow_root.txt    хеш пароля root (локально)
+tools/             вспомогательные скрипты
+logs/              логи UART
+firmware/, sdk/    остатки прежнего плана под cv610 — не используются (в .gitignore)
 ```
 
-После `DONE` **не нажимать Ctrl-C**: он выводит hush из `while`, и U-Boot пойдёт дальше
-(при пустом env в `0x40000` запишет туда своё окружение). Просто выключить питание и вынуть карту в ПК:
+## Чем работать дальше (под Fullhan, не HiSilicon)
 
-```bash
-sudo tools/sd-read-dump.sh /dev/sdb dump/flash_full.bin
-```
-
-Скрипт печатает crc32 каждого МиБ: они должны совпасть со строками `crc32 ... ==>` в `logs/uart-dump.log`.
-
-### Вариант boot-образа (DDR)
-
-Boot-образ CV610 подписан и содержит GSL с таблицей DDR под конкретное исполнение. Вариант определяется по маркировке чипа и памяти.
-С неверной таблицей SPL пишет `The table is incorrect` или виснет после тренировки DDR. Это не опасно, потому что пишется только RAM:
-выключить питание и попробовать другой вариант.
-
-| Вариант | DDR | Корпус |
-|---|---|---|
-| `10b` | DDR2 64 МБ | QFN |
-| `20s`, `20g` | DDR3 128 МБ | QFN |
-| `00s-qfn128` | 00S на DDR3 128 МБ, QFN (таблица с H5SVX-50PSD-V2) | QFN |
-| `00s`, `00g` | DDR3 512 МБ | BGA |
-
-(`sdk/u-boot-hisilicon/build.sh`, `BOOTIMG_TABLE`.)
-
-### Если с картой не выйдет
-
-- `defib dump-flash -p /dev/ttyUSB0 -c hi3516cv610 -o dump/flash_full.bin`: читает флеш через уже загруженный U-Boot по UART (`md.b`), медленно (десятки минут на 16 МиБ).
-- Тот же `dump-flash` с `--tftp <ip ПК>`, если есть Ethernet: секунды.
-- Программатор CH341A на SOIC-8, 3,3 В.
+- **Тулчейн**: ядро собрано gcc 6.5 с uclibc под ARMv7. Для своих бинарников — совместимый
+  arm toolchain (uclibc или статическая сборка musl). Проверить libc стокового rootfs по `/lib`.
+- **SDK**: видеотракт — проприетарные модули Fullhan FH8852 (MPP Fullhan, не HiSilicon `ot_*`/`mpp`).
+  API берётся из заголовков/библиотек Fullhan либо реверсом стоковых `.so` из `appfs`/initramfs.
+- **Точка входа без сборки прошивки**: файл `debug` в разделе config останавливает загрузку
+  до приложения Tuya — туда вешать свой автозапуск.

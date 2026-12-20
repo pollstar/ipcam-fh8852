@@ -443,9 +443,7 @@ dump/              дампы и разбор (только локально, в
   kx/                распакованный образ ядра (Image); initramfs встроен в него XZ-потоком
                      со смещения 4385200 (`tail -c +4385201 Image | xz -dc --single-stream | cpio -id`)
   shadow_root.txt    хеш пароля root (локально)
-tools/             вспомогательные скрипты
-logs/              логи UART
-firmware/, sdk/    остатки прежнего плана под cv610 — не используются (в .gitignore)
+custom/            своё: config-init.sh, регистры сенсора cv2003
 ```
 
 ## Чем работать дальше (под Fullhan, не HiSilicon)

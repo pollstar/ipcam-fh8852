@@ -39,6 +39,11 @@
 - [ ] Проверить гипотезу: файл `debug` в разделе config (`/tmp/etc/config/debug`) останавливает `run.sh` до `ipcam`.
 - [x] Записать `debug` в JFFS2-раздел config, не трогая остальное: из rdinit-shell (`mount` mtdblock3 → `touch debug` → `sync` → `umount`); после перемонтирования файл на месте, `.tag` цел, занято 268K из 512K (README → «Файл debug»).
 - [ ] Убедиться, что после этого драйверы, сеть и Wi-Fi подняты, а приложение Tuya не стартует.
+  Проверять загрузкой «rdinit-shell → правка inittab в RAM → `exec /sbin/init`» (README → «Штатная
+  загрузка с shell»): при обычной загрузке на UART только `login`. Смотреть `ps`, `lsmod`, `ifconfig -a`,
+  fd на `/dev/watchdog`, `uptime` через 10+ минут.
+- [x] Разобрать, что стартует до проверки `debug`: `import_custom` только копирует конфиги (не хук),
+  `system_wapper` — сетевой помощник вендора, выполняет команды; `reboot`/watchdog не трогает.
 - [ ] Повесить туда автозапуск своего скрипта (из config или с SD).
 - [ ] (Опц.) Изучить заводской путь обновления с SD: `recovery.ini` / `WS03T.recovery` (`bootupdate 3`).
 - [ ] Решить способ персистентности: раздел config vs SD vs свой раздел — с оглядкой на место (config всего 512K).
@@ -72,3 +77,7 @@
   uboot/kernel/appfs/config/data, `mtdblock2` = appfs (squashfs), `mtdblock3` = config (jffs2).
   devtmpfs в ядре нет — узлы `/dev/mtd*` создаются `mknod`. Autoboot прерывается только
   Ctrl+C/пробелом после строки `Hit any key` (раньше FIFO, видимо, очищается).
+- **2026-12-20** — Этап 2: записан `debug` в config. Распакован initramfs из Image (XZ-поток
+  со смещения 4385200): на консоли `ttyS0::respawn:/bin/login`, askfirst-shell закомментирован —
+  при штатной загрузке без пароля не войти. Обход: из rdinit-shell поправить inittab в RAM и
+  `exec /sbin/init`. `import_custom` хуком не является, `system_wapper` reboot/watchdog не трогает.

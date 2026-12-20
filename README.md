@@ -51,7 +51,10 @@
 ### Цепочка старта (осмотрено в live-shell, 2026-12-20)
 
 `/init -> sbin/init` (busybox 1.26.2 init) → `/etc/inittab`:
-`::sysinit:/etc/init.d/rcS` и `ttyS0::respawn:/bin/login`. `/etc/init.d/rcS`:
+`::sysinit:/etc/init.d/rcS` и `ttyS0::respawn:/bin/login`. Строка `::askfirst:-/bin/sh`
+закомментирована, `getty` в rootfs нет, `login` — апплет busybox. Поэтому при штатной загрузке
+на UART будет только `login:` с неизвестным паролем (обход — «Штатная загрузка с shell» ниже).
+`/etc/init.d/rcS`:
 
 1. `hostname IPCam`, `mount -a` по `/etc/fstab`: proc, sysfs и **tmpfs на `/dev`, `/tmp`, `/var`**.
 2. `S01udev`: `udevd -d` + `udevstart` создают узлы в tmpfs-`/dev` (mdev не используется);
@@ -113,6 +116,22 @@ bootm 0xa1000000
   Узлы создавать руками: `mknod /dev/mtdblockN b 31 N`, `mknod /dev/mtdN c 90 $((2*N))`.
 - В busybox initramfs нет `head` (и, вероятно, других апплетов) — не рассчитывать на полный набор.
 
+### Штатная загрузка с shell (без пароля)
+
+Initramfs живёт в RAM и доступен на запись, а `/bin/sh` при `rdinit=` — это PID 1. Значит, можно
+загрузиться в rdinit-shell (bootargs как выше, с `mtdparts=`), поправить inittab в памяти и
+передать управление штатному init:
+
+```
+sed -i 's|^ttyS0::respawn:/bin/login|ttyS0::respawn:-/bin/sh|' /etc/inittab
+grep ttyS0 /etc/inittab
+exec /sbin/init
+```
+
+Перед `exec` ничего не монтировать: дальше всё делает rcS (`mount -a`, udev, appfs, `run.sh`).
+Загрузка идёт штатно, а на UART будет shell без пароля. Флеш не меняется: после перезагрузки
+снова `login`.
+
 Корень: `/bin`, `/sbin`, `/lib`, `/etc`, `/usr`, `/nfsroot`, `/init -> sbin/init`.
 `/etc/passwd`: `root:x:0:0::/root:/bin/sh` (root не заблокирован). Хеш пароля root (SHA-512)
 сохранён локально в `dump/shadow_root.txt`; по типовым паролям не подобран.
@@ -123,11 +142,17 @@ bootm 0xa1000000
 `run.sh` (точка входа после rcS):
 
 1. Монтирует JFFS2 config (`mtdblock3`) в `/tmp/etc/config`, при порче форматирует.
+   Затем `import_custom` (скрипт в `bin/`): распаковывает `/tmp/custom.tgz` и `/tmp/config.tgz`,
+   если они есть, и копирует конфиги из `custom/config` в config. Ничего не запускает — как хук
+   для своего скрипта не годится.
 2. `driver/load_driver.sh`: `insmod` модулей Fullhan —
    `vmm` (mmz, резерв видеопамяти), `xbus_rpc` + `rtthread_arc.bin` (сопроцессор ARC),
    `media_process`, `isp`, `enc`, `jpeg`, `nna` (NPU), `motor` (PTZ). GPIO: сброс сенсора — 13, Wi-Fi — 47.
 3. Сеть (`network.sh`), Wi-Fi (`insmod atbm603x_comb_wifi.ko`).
-4. `telnetd -p 2360 &`, `system_wapper &`.
+4. `telnetd -p 2360 &`, `system_wapper &` (копируется в `/tmp` и запускается **до** проверки `debug`,
+   поэтому работает и в debug-режиме). `system_wapper` — небольшой сетевой помощник вендора
+   (сокеты, `popen`/`vfork`+`execl /bin/sh`): выполняет команды. Сам `reboot` и `/dev/watchdog` он не
+   импортирует.
 5. **Если есть `/tmp/etc/config/debug` — выходит, приложение `ipcam` не запускается.**
    Это штатная точка входа: положив файл `debug` в раздел config, можно остановиться
    до вендорского приложения, оставив поднятыми драйверы, сеть и Wi-Fi.
@@ -185,7 +210,8 @@ dump/              дампы и разбор (только локально, в
   mtd_*.bin          разделы (uboot/kernel/appfs/config/data)
   appfs/             распакованный SquashFS (/usr/app): run.sh, driver/, sensor/, wifi/, www/
   config/            распакованный JFFS2 (настройки)
-  kx/                распакованный образ ядра (Image)
+  kx/                распакованный образ ядра (Image); initramfs встроен в него XZ-потоком
+                     со смещения 4385200 (`tail -c +4385201 Image | xz -dc --single-stream | cpio -id`)
   shadow_root.txt    хеш пароля root (локально)
 tools/             вспомогательные скрипты
 logs/              логи UART

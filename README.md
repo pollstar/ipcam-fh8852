@@ -103,9 +103,15 @@ bootm 0xa1000000
 - Нужен именно `rdinit=/bin/sh` — обычный `init=/bin/sh` не работает, потому что rootfs
   это initramfs (у него свой `/init -> sbin/init`).
 - `mtdparts=` — штатная разметка; без неё ядро возьмёт свою и номера `mtdblockN` не совпадут
-  (проверено 2026-12-20 без неё — см. «Цепочка старта»; с ней ещё не загружалось).
-- `/proc` и `/sys` в таком shell не смонтированы (он стартует до rcS) — при необходимости
-  смонтировать вручную.
+  (см. «Цепочка старта»). С ней проверено 2026-12-20: ядро пишет `5 cmdlinepart partitions
+  found`, `/proc/mtd` — `mtd0 uboot 0x40000`, `mtd1 kernel 0x240000`, `mtd2 appfs 0x4f0000`,
+  `mtd3 config 0x80000`, `mtd4 data 0x10000` (erasesize 64K); `mtdblock2` монтируется как
+  squashfs, `mtdblock3` — как jffs2 (содержимое = `dump/config/`).
+- `/proc` и `/sys` в таком shell не смонтированы (он стартует до rcS) — смонтировать вручную:
+  `mount -t proc proc /proc; mount -t sysfs sys /sys`.
+- `/dev` пустой по `mtd*`: udev не запущен, а `devtmpfs` в ядре нет (`No such device`).
+  Узлы создавать руками: `mknod /dev/mtdblockN b 31 N`, `mknod /dev/mtdN c 90 $((2*N))`.
+- В busybox initramfs нет `head` (и, вероятно, других апплетов) — не рассчитывать на полный набор.
 
 Корень: `/bin`, `/sbin`, `/lib`, `/etc`, `/usr`, `/nfsroot`, `/init -> sbin/init`.
 `/etc/passwd`: `root:x:0:0::/root:/bin/sh` (root не заблокирован). Хеш пароля root (SHA-512)

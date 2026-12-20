@@ -29,6 +29,7 @@
 - [x] Осмотреть `/etc/init.d/rcS`, `/init`, `/nfsroot`: полная цепочка старта до `run.sh` (README → «Цепочка старта»).
 - [x] Понять, как монтируется `appfs`: `mount -t squashfs /dev/mtdblock2 /usr/app` в rcS. В live-shell без `mtdparts=` разметка другая — mtdblock2 ≠ appfs!
 - [x] Выяснить, кто держит watchdog: `fh_wdt` встроен, взводит и кормит его только `ipcam` (README → «Watchdog»).
+- [x] Загрузиться в rdinit-shell с `mtdparts=` и проверить `/proc/mtd`: штатные 5 разделов, appfs (squashfs) и config (jffs2) монтируются; узлы `/dev/mtd*` — через `mknod` (README → «Доступ root»).
 - [ ] Список и назначение стоковых `.ko` (vmm/xbus_rpc/media_process/isp/enc/jpeg/nna/motor) и их параметры загрузки.
 - [ ] Сенсор: подтвердить cv2003, найти его `libsns`/IQ-файлы, I2C-адрес, reset-GPIO (13).
 - [ ] (Опц.) Подобрать пароль root по хешу — нужен `john`/`hashcat` (не установлены; дать команду установки).
@@ -67,3 +68,7 @@
 - **2026-12-20** — В live-shell: libc uClibc 0.9.33.2 (armhf), цепочка init → rcS → run.sh,
   appfs монтируется с `mtdblock2` напрямую, watchdog взводит только `ipcam`. Найдено: без
   `mtdparts=` в bootargs ядро использует свою разметку — для работы с разделами её передавать.
+- **2026-12-20** — Проверена загрузка rdinit-shell с `mtdparts=`: `/proc/mtd` показывает
+  uboot/kernel/appfs/config/data, `mtdblock2` = appfs (squashfs), `mtdblock3` = config (jffs2).
+  devtmpfs в ядре нет — узлы `/dev/mtd*` создаются `mknod`. Autoboot прерывается только
+  Ctrl+C/пробелом после строки `Hit any key` (раньше FIFO, видимо, очищается).

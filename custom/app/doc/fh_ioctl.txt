@@ -1,0 +1,207 @@
+# Номера ioctl, извлечённые из libdsp.so (OpenIPC, fullhan-osdrv-fh8852v200)
+#
+# Слой FH_* — тонкие обёртки над ioctl: функция кладёт поля структуры в буфер
+# на стеке и зовёт ioctl(fd, <номер>, buf). Поэтому НОМЕР ДАЁТ ТОЧНЫЙ РАЗМЕР
+# структуры: size = (cmd >> 16) & 0x3fff, по правилам _IOWR ядра Linux.
+# Это сильно сокращает реверс: размер известен, остаётся разложить поля.
+#
+# Как получено (воспроизводится):
+#   arm-linux-gnueabihf-objdump -d libdsp.so > libdsp.dis
+#   из литеральных пулов собраны 32-битные слова, отфильтрованы по
+#   dir in (W,R,RW), 0 < size <= 4096, печатный type
+#
+# Проверено на FH_VPSS_SetChnAttr: 0xc00c5608 = _IOWR('V',8,12) — и в коде
+# видно ldm r1,{r0,r1} (первые 8 байт структуры) + номер канала = 12 байт.
+#
+# ВНИМАНИЕ: список собран эвристикой по константам, в нём возможен мусор.
+# Перед использованием сверять с кодом конкретной функции в libdsp.dis.
+#
+# type: 'V'=VPSS, 'T'=VENC, 'B'=BGM, 'J'=JPEG, 'M'=motor
+# всего: 185
+#
+# cmd          dir   size  type   nr
+  0x88bd4030   R     2237  @      48
+  0xc8bd4070   RW    2237  @      112
+  0xc00c4200   RW      12  BGM    0
+  0xc0104202   RW      16  BGM    2
+  0xc0184203   RW      24  BGM    3
+  0xc0144205   RW      20  BGM    5
+  0xc0144206   RW      20  BGM    6
+  0xc0044207   RW       4  BGM    7
+  0xc0044208   RW       4  BGM    8
+  0xc0204209   RW      32  BGM    9
+  0xc0e8420a   RW     232  BGM    10
+  0xc038420b   RW      56  BGM    11
+  0xc034420c   RW      52  BGM    12
+  0xc034420d   RW      52  BGM    13
+  0xc004420e   RW       4  BGM    14
+  0xc020420f   RW      32  BGM    15
+  0xc3384210   RW     824  BGM    16
+  0xc0084211   RW       8  BGM    17
+  0xc0084212   RW       8  BGM    18
+  0xc0084232   RW       8  BGM    50
+  0xc0084233   RW       8  BGM    51
+  0xc00c4234   RW      12  BGM    52
+  0xc00c4235   RW      12  BGM    53
+  0xc0144236   RW      20  BGM    54
+  0xc0144237   RW      20  BGM    55
+  0xc0104238   RW      16  BGM    56
+  0xc0104239   RW      16  BGM    57
+  0xc010423a   RW      16  BGM    58
+  0xc010423b   RW      16  BGM    59
+  0xc00c423c   RW      12  BGM    60
+  0xc00c423d   RW      12  BGM    61
+  0xc008423e   RW       8  BGM    62
+  0xc008423f   RW       8  BGM    63
+  0xc0084240   RW       8  BGM    64
+  0xc0084241   RW       8  BGM    65
+  0xc0104264   RW      16  BGM    100
+  0xc0184265   RW      24  BGM    101
+  0xc0504267   RW      80  BGM    103
+  0xc0044268   RW       4  BGM    104
+  0xc0184269   RW      24  BGM    105
+  0xc02042c8   RW      32  BGM    200
+  0xc00c42c9   RW      12  BGM    201
+  0xc00c42ca   RW      12  BGM    202
+  0xc0184a00   RW      24  JPEG   0
+  0xc0184a01   RW      24  JPEG   1
+  0xc0104a02   RW      16  JPEG   2
+  0xc0104a03   RW      16  JPEG   3
+  0xc0104a04   RW      16  JPEG   4
+  0xc0344a05   RW      52  JPEG   5
+  0xc0344a06   RW      52  JPEG   6
+  0xc01c4a07   RW      28  JPEG   7
+  0xc01c4a08   RW      28  JPEG   8
+  0xc0044a09   RW       4  JPEG   9
+  0xc0044a0a   RW       4  JPEG   10
+  0xc0244a0b   RW      36  JPEG   11
+  0xc0244a0c   RW      36  JPEG   12
+  0xc0084a0d   RW       8  JPEG   13
+  0xc0084a0e   RW       8  JPEG   14
+  0xc0404a0f   RW      64  JPEG   15
+  0xc0044a10   RW       4  JPEG   16
+  0xc0204a11   RW      32  JPEG   17
+  0xc0084d00   RW       8  motor  0
+  0xc0044d01   RW       4  motor  1
+  0xc0044d02   RW       4  motor  2
+  0xc0084d03   RW       8  motor  3
+  0xc00c4d04   RW      12  motor  4
+  0xc1a04d05   RW     416  motor  5
+  0xc1a04d06   RW     416  motor  6
+  0xc0084d07   RW       8  motor  7
+  0xc00c4d08   RW      12  motor  8
+  0xc0084d09   RW       8  motor  9
+  0xc074500c   RW     116  P      12
+  0xc00c5400   RW      12  VENC   0
+  0xc0045401   RW       4  VENC   1
+  0xc0145402   RW      20  VENC   2
+  0xc01c5403   RW      28  VENC   3
+  0xc0105404   RW      16  VENC   4
+  0xc0485405   RW      72  VENC   5
+  0xc0485406   RW      72  VENC   6
+  0xc0045407   RW       4  VENC   7
+  0xc0045408   RW       4  VENC   8
+  0xc0285409   RW      40  VENC   9
+  0xc004540a   RW       4  VENC   10
+  0xc004540b   RW       4  VENC   11
+  0xc06c540c   RW     108  VENC   12
+  0xc06c540d   RW     108  VENC   13
+  0xc02c540e   RW      44  VENC   14
+  0xc034540f   RW      52  VENC   15
+  0xc0345410   RW      52  VENC   16
+  0xc0185411   RW      24  VENC   17
+  0xc0185412   RW      24  VENC   18
+  0xc0105413   RW      16  VENC   19
+  0xc0105414   RW      16  VENC   20
+  0xc0085415   RW       8  VENC   21
+  0xc0085416   RW       8  VENC   22
+  0xc00c5417   RW      12  VENC   23
+  0xc00c5418   RW      12  VENC   24
+  0xc0305419   RW      48  VENC   25
+  0xc014541a   RW      20  VENC   26
+  0xc014541b   RW      20  VENC   27
+  0xc00c541c   RW      12  VENC   28
+  0xc00c541d   RW      12  VENC   29
+  0xc010541e   RW      16  VENC   30
+  0xc010541f   RW      16  VENC   31
+  0xc0045420   RW       4  VENC   32
+  0xc0245421   RW      36  VENC   33
+  0xc0145422   RW      20  VENC   34
+  0xc0145423   RW      20  VENC   35
+  0xc00c5424   RW      12  VENC   36
+  0xc00c5425   RW      12  VENC   37
+  0xc0205426   RW      32  VENC   38
+  0xc00c5427   RW      12  VENC   39
+  0xc00c5428   RW      12  VENC   40
+  0xc00c5429   RW      12  VENC   41
+  0xc00c542a   RW      12  VENC   42
+  0xc00c542b   RW      12  VENC   43
+  0xc00c542c   RW      12  VENC   44
+  0xc00c542d   RW      12  VENC   45
+  0xc00c542e   RW      12  VENC   46
+  0xc00c542f   RW      12  VENC   47
+  0xc00c5430   RW      12  VENC   48
+  0xc0105431   RW      16  VENC   49
+  0xc0105432   RW      16  VENC   50
+  0xc0105433   RW      16  VENC   51
+  0xc0105434   RW      16  VENC   52
+  0xc0105435   RW      16  VENC   53
+  0xc0105436   RW      16  VENC   54
+  0xc0045437   RW       4  VENC   55
+  0xc00c5600   RW      12  VPSS   0
+  0xc0045602   RW       4  VPSS   2
+  0xc0105603   RW      16  VPSS   3
+  0xc0185604   RW      24  VPSS   4
+  0xc0f45606   RW     244  VPSS   6
+  0xc00c5607   RW      12  VPSS   7
+  0xc00c5608   RW      12  VPSS   8
+  0xc00c5609   RW      12  VPSS   9
+  0xc018560b   RW      24  VPSS   11
+  0xc068560c   RW     104  VPSS   12
+  0xc004560d   RW       4  VPSS   13
+  0xc004560e   RW       4  VPSS   14
+  0xc004560f   RW       4  VPSS   15
+  0xc0045610   RW       4  VPSS   16
+  0xc0085611   RW       8  VPSS   17
+  0xc0085612   RW       8  VPSS   18
+  0xc0085614   RW       8  VPSS   20
+  0xc0085615   RW       8  VPSS   21
+  0xc0085616   RW       8  VPSS   22
+  0xc0185617   RW      24  VPSS   23
+  0xc0185618   RW      24  VPSS   24
+  0xc0ac5619   RW     172  VPSS   25
+  0xc0ac561a   RW     172  VPSS   26
+  0xc01c561c   RW      28  VPSS   28
+  0xc0105627   RW      16  VPSS   39
+  0xc0045628   RW       4  VPSS   40
+  0xc0045629   RW       4  VPSS   41
+  0xc00c562a   RW      12  VPSS   42
+  0xc020563b   RW      32  VPSS   59
+  0xc020563c   RW      32  VPSS   60
+  0xc0085640   RW       8  VPSS   64
+  0xc0045641   RW       4  VPSS   65
+  0xc0045642   RW       4  VPSS   66
+  0xc0045643   RW       4  VPSS   67
+  0xc0085644   RW       8  VPSS   68
+  0xc0205645   RW      32  VPSS   69
+  0xc00c5646   RW      12  VPSS   70
+  0xc0145647   RW      20  VPSS   71
+  0xc0185648   RW      24  VPSS   72
+  0xc0085649   RW       8  VPSS   73
+  0xc004564a   RW       4  VPSS   74
+  0xc048564b   RW      72  VPSS   75
+  0xc048564c   RW      72  VPSS   76
+  0xc048564d   RW      72  VPSS   77
+  0xc048564e   RW      72  VPSS   78
+  0xc20c564f   RW     524  VPSS   79
+  0xc20c5650   RW     524  VPSS   80
+  0xc0045651   RW       4  VPSS   81
+  0xc20c5652   RW     524  VPSS   82
+  0xc20c5653   RW     524  VPSS   83
+  0xc0085654   RW       8  VPSS   84
+  0xc0105655   RW      16  VPSS   85
+  0xc0105656   RW      16  VPSS   86
+  0xc0445657   RW      68  VPSS   87
+  0xc0445658   RW      68  VPSS   88
+  0xc0185659   RW      24  VPSS   89
+  0xc018565a   RW      24  VPSS   90

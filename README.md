@@ -316,8 +316,31 @@ ARC-сопроцессор, и отпускается только после �
 | `enc.ko` | `/dev/enc`, `/proc/driver/enc` | Видеоэнкодер H.264/H.265 (`ENC_CORE`, `fh_register_hevc_callback`, VEU, `fh_rc_*` — rate control, GOP, QP) | `enc_mode:string` (аналогично — через proc) |
 | `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Аппаратный JPEG-энкодер (снапшоты, превью) | `jpeg_mode:string` |
 | `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в формате VeriSilicon NBG | `nna_mode:string` |
-| `motor.ko` | `/dev/motor-0`, `/dev/motor-1` | Шаговые двигатели PTZ: два канала (pan/tilt), управление по GPIO (`motor_set_gpio`, `MOTOR_GPIO`). ioctl'ы из `ipcam`: `MOTOR_SET_GPIO`, `MOTOR_SET_DRV_CONFIG`, `MOTOR_SET_MAX_STEP`, `MOTOR_CALL_POS`, `MOTOR_GET/SET_CURRENT_POS`, `MOTOR_GET_IS_MOVING` | нет |
+| `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | Шаговые двигатели PTZ. **Два интерфейса:** ioctl'ы, которыми пользуется `ipcam` (`MOTOR_SET_GPIO`, `MOTOR_SET_DRV_CONFIG`, `MOTOR_SET_MAX_STEP`, `MOTOR_CALL_POS`, `MOTOR_GET/SET_CURRENT_POS`, `MOTOR_GET_IS_MOVING`), и **текстовый — `write()`**, который драйвер сам описывает строками внутри `.ko` (см. ниже). GPL, `author=wangyx@fullhan.com` | нет |
 | `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: аппаратное моделирование фона (гауссовы смеси `bgm_*GauAttr`, разность кадров) для детекции движения. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
+
+#### PTZ без реверса ioctl'ов
+
+`motor.ko` принимает команды обычным `write()` в `/dev/motor-N`, и формат описан строками
+в самом модуле (`strings motor.ko`):
+
+```
+"eg. echo '22,26,27,28,4' > /dev/motor-%d"        назначить GPIO (пять чисел)
+"cmd, enable, reverse, num of step(pulse), time of pulse(ns)"
+"eg. echo '0,1,1,100,1000000' > /dev/motor-%d"    ход
+```
+
+То есть поворот делается пятью числами, **номера ioctl'ов реверсить не нужно**: `cmd` (0 — ход),
+`enable`, `reverse`, число шагов, длительность импульса в нс. Проверки драйвера — оттуда же:
+`"step_num shouldn't be less than 0"`, `"set pulse width is out of range"`, а без назначения
+выводов он честно отказывается работать (`"please set motor gpio firstly"`).
+
+Чего не хватает: **номеров GPIO моторов**. `load_driver.sh` грузит модуль без параметров,
+назначение делает `ipcam` через `MOTOR_SET_GPIO`, поэтому стоковые номера надо либо снять
+из `ipcam`, либо подобрать на живой камере. Известны только 13 (сброс сенсора) и 47 (Wi-Fi) —
+эти трогать нельзя.
+
+Реализация на этом интерфейсе: [`custom/app/src/hal/hal_ptz.c`](custom/app/src/hal/hal_ptz.c).
 
 ### Карта памяти (сходится с `mem=38400K` в bootargs)
 

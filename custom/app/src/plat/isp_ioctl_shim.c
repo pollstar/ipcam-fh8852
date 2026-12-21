@@ -31,12 +31,41 @@
  * вариант библиотеки возвращает 0x80094087, вариант драйвера — 0. Проверку делает
  * пробник viprobe, её вывод — в doc/fullhan-api.md.
  *
+ * ВТОРАЯ ЧАСТЬ: VPSS. Там расходится не размер, а сама адресация, и это отдельное
+ * правило, а не ещё несколько строк в таблице:
+ *
+ *   библиотека: тип 'V' (0x56), устройство /dev/media_process
+ *   драйвер:    тип 'i' (0x69), устройство /dev/isp, и nr БОЛЬШЕ НА 100
+ *
+ * Проверено сопоставлением всех команд VPSS из libdsp с таблицей команд isp.ko:
+ * правило «тип 'V' -> 'i', nr += 100» сходится для 57 из 62. Пять оставшихся драйвер
+ * не знает ни при каком размере (см. vpss_gone[] ниже) — и это не пробел разбора:
+ * у них nr выпадает из непрерывных рядов, которые драйвер поддерживает (есть 114 и 116,
+ * нет 115; есть 120 и 122, нет 121; есть 175 и 177, нет 176).
+ *
+ * Имена функций в oops ядра подтвердили адресата независимо: при обращении к этим
+ * командам падает `vpu_open_chn` и `vpu_set_chn_attr` **из модуля isp** — то есть
+ * обработчики VPSS действительно живут там, а не в media_process.
+ *
+ * Про устройство. Допущение «fh_sys_open_device откроет /dev/isp, и правки номера хватит»
+ * проверку НЕ прошло. После FH_SYS_Init открыты только media_process, enc, jpeg и bgm:
+ * /dev/isp не открывается вовсе (у платы нет /dev/vpu, и Init_Pre уходит в ветку
+ * FH_VPSS_SysInitMem, минуя открытие ISP). VPSS-команды библиотека шлёт в fd 0 — свою
+ * неинициализированную переменную, то есть в stdin; оттого и rc=-1 без кода MPP, и полная
+ * тишина в dmesg: до ядра не доходит ничего.
+ *
+ * Поэтому шим открывает /dev/isp сам и подменяет НЕ только номер команды, но и дескриптор.
+ * Открывает лениво, при первой команде VPSS, и держит открытым до конца процесса.
+ *
  * Если драйвер вдруг окажется другой сборки, таблица станет неверной — поэтому шим
  * не молчит: о каждой подмене он сообщает один раз (ISP_SHIM_VERBOSE=1 — о каждой).
  */
 #define _GNU_SOURCE
 #include <stdarg.h>
 #include <stdio.h>
+#include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -76,8 +105,39 @@ static const struct {
 };
 #define NFIXUPS (sizeof fixups / sizeof fixups[0])
 
+/*
+ * Команды VPSS, которых в нашем драйвере нет ни при каком размере. Перечислены по nr
+ * ПОСЛЕ пересчёта (то есть так, как их ждал бы драйвер), чтобы сравнение было прямым.
+ *
+ * Для них шим ничего не подменяет: пусть вызов уходит как есть и честно отказывает.
+ * Подсунуть сюда «похожую» команду было бы хуже молчаливого отказа — драйвер выполнил бы
+ * не то, что просили. Зато шим один раз скажет, какая функция осталась без адресата:
+ * если какая-то из них окажется нужна для первого кадра, мы узнаем об этом из лога,
+ * а не из загадочного поведения.
+ *
+ * Важно про OpenChn: он в этом списке, и это не мелочь. Открывать канал, видимо, надо
+ * как-то иначе — либо это делает другая команда, либо канал открывается побочно.
+ * Выяснять на живой камере, а не гадать.
+ */
+static const struct {
+    unsigned nr;             /* nr, как его ждал бы драйвер (уже +100) */
+    const char *what;
+} vpss_gone[] = {
+    { 115, "OpenChn"       },
+    { 121, "GetFramectrl"  },
+    { 176, "GetChnGraphV2" },
+    { 187, "SetChnApcAttr" },
+    { 188, "GetChnApcAttr" },
+};
+#define NGONE (sizeof vpss_gone / sizeof vpss_gone[0])
+
+/* Насколько сдвинуты номера команд VPSS между библиотекой и драйвером. */
+#define VPSS_NR_SHIFT  100
+
 static int verbose = -1;      /* -1 — ещё не читали окружение */
 static unsigned char reported[NFIXUPS];
+static unsigned char gone_reported[NGONE];
+static unsigned char vpss_reported;
 
 /* Сигнатура обязана совпасть с объявлением в musl: там int ioctl(int, int, ...).
  * Тип второго аргумента именно int, а не unsigned long, иначе компилятор справедливо
@@ -103,6 +163,38 @@ static void shim_init(void)
     }
 }
 
+/* Какое устройство за дескриптором. Нужно, чтобы проверить догадку «VPSS-команды и так
+ * идут в /dev/isp»: номер команды шим правит, а устройство выбирает вызывающая сторона,
+ * и если libdsp шлёт их в /dev/media_process, правка номера бесполезна. */
+/* Свой дескриптор /dev/isp для команд VPSS: libdsp его не открывает (см. шапку).
+ * Лениво, один раз; при неудаче возвращаем -1 и пропускаем команду как есть. */
+static int isp_fd = -1;
+
+static int vpss_dev(void)
+{
+    if (isp_fd < 0) {
+        isp_fd = open("/dev/isp", O_RDWR);
+        if (isp_fd < 0)
+            fprintf(stderr, "isp_shim: не открыть /dev/isp: %s\n", strerror(errno));
+        else
+            fprintf(stderr, "isp_shim: /dev/isp открыт сам (fd %d): libdsp этого не делает\n",
+                    isp_fd);
+    }
+    return isp_fd;
+}
+
+static const char *fd_dev(int fd)
+{
+    static char buf[64];
+    char link[32];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    const ssize_t n = readlink(link, buf, sizeof buf - 1);
+    if (n <= 0)
+        return "?";
+    buf[n] = 0;
+    return buf;
+}
+
 int ioctl(int fd, int request_signed, ...)
 {
     va_list ap;
@@ -115,8 +207,50 @@ int ioctl(int fd, int request_signed, ...)
 
     shim_init();
 
-    /* Чужие команды (не ISP) пропускаем не глядя: шим должен быть незаметен для
-     * кодера, vmm, i2c и всего остального. */
+    /*
+     * VPSS: тип 'V' -> 'i', nr += 100. Правило общее, поэтому таблицы на 57 строк нет.
+     * Размер и направление сохраняем: расходится только адресация.
+     */
+    if (IOC_TYPE(request) == 'V') {
+        const unsigned nr = (unsigned)IOC_NR(request) + VPSS_NR_SHIFT;
+
+        for (unsigned i = 0; i < NGONE; i++) {
+            if (vpss_gone[i].nr != nr)
+                continue;
+            /* Команды у драйвера нет — пропускаем как есть, пусть откажет честно. */
+            if (!gone_reported[i]) {
+                fprintf(stderr, "isp_shim: FH_VPSS_%s (nr %u -> %u) драйверу неизвестна, "
+                        "пропускаю как есть\n",
+                        vpss_gone[i].what, (unsigned)IOC_NR(request), nr);
+                gone_reported[i] = 1;
+            }
+            return real_ioctl(fd, request_signed, arg);
+        }
+
+        if (nr > 0xff) {           /* за пределы байта nr не выйдет, но проверим */
+            fprintf(stderr, "isp_shim: VPSS nr=%u не влезает в байт, пропускаю\n", nr);
+            return real_ioctl(fd, request_signed, arg);
+        }
+
+        const unsigned long to = IOC_MAKE(IOC_DIR(request), 'i', nr, IOC_SIZE(request));
+
+        if (verbose || !vpss_reported) {
+            fprintf(stderr, "isp_shim: VPSS 'V' -> 'i', nr += %d "
+                    "(первая: 0x%08lx -> 0x%08lx, fd %d = %s)%s\n",
+                    VPSS_NR_SHIFT, request, to, fd, fd_dev(fd),
+                    verbose ? "" : " [дальше молча]");
+            vpss_reported = 1;
+        } else if (verbose) {
+            fprintf(stderr, "isp_shim: VPSS 0x%08lx -> 0x%08lx\n", request, to);
+        }
+
+        /* Устройство тоже подменяем: libdsp шлёт эти команды в fd 0 (см. шапку). */
+        const int dev = vpss_dev();
+        return real_ioctl(dev >= 0 ? dev : fd, (int)to, arg);
+    }
+
+    /* Чужие команды (не ISP и не VPSS) пропускаем не глядя: шим должен быть незаметен
+     * для кодера, vmm, i2c и всего остального. */
     if (IOC_TYPE(request) != 'i')
         return real_ioctl(fd, request_signed, arg);
 

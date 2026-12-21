@@ -215,6 +215,22 @@ int main(int argc, char **argv)
     sensor_reset();
 
     /* 3. Вход VPSS: какой кадр придёт от ISP. */
+    /* Какие устройства MPP успела открыть libdsp: если VPSS-команды уходят в fd 0,
+     * значит своё устройство она не открывала, и правка номера команды бесполезна. */
+    {
+        printf("\n-- открытые устройства после FH_SYS_Init --\n");
+        for (int fd = 0; fd < 24; fd++) {
+            char link[32], tgt[64];
+            snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+            const ssize_t n = readlink(link, tgt, sizeof tgt - 1);
+            if (n <= 0)
+                continue;
+            tgt[n] = 0;
+            if (strstr(tgt, "/dev/"))
+                printf("   fd %-2d  %s\n", fd, tgt);
+        }
+    }
+
     printf("\n== 3. Вход VPSS\n");
     struct vpss_vi_attr vi = { .width = VI_WIDTH, .height = VI_HEIGHT };
     step("FH_VPSS_SetViAttr", FH_VPSS_SetViAttr(&vi));

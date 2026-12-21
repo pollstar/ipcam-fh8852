@@ -55,7 +55,8 @@ LDLIBS := -lpthread -ldl -lrt -lm
 # ---------- платформенное ----------
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 # Пробники со своим main() в приложение не входят — у каждого своя цель.
-PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c
+PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c \
+             $(APP)/src/plat/memsize.c
 PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
@@ -120,6 +121,20 @@ $(BUILD)/viprobe: $(VI_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
 	@echo "собрано: $@"
 	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED|RPATH' || true
+
+# memsize — сколько памяти ISP просит на самом деле (API_ISP_GetBuffSize, без выделения).
+# Нужен, чтобы отделить «библиотека насчитала мусор» от «не удалось выделить разумное»:
+# в dmesg видели mmb_alloc(isp, 478187776) при пуле 26 МиБ.
+MEM_SRC := $(APP)/src/plat/memsize.c $(APP)/src/plat/uclibc_compat.c \
+           $(APP)/src/plat/isp_ioctl_shim.c
+
+memsize: $(BUILD)/memsize
+$(BUILD)/memsize: $(MEM_SRC) $(BUILD)/libc.so.0 | $(BUILD)
+	@test -f $(FH_LIB)/libisp.so \
+	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(MEM_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
+	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
+	@echo "собрано: $@"
 
 # ---------- генерация таблиц сенсора ----------
 # Источник правды — текстовые файлы в custom/sensor (там комментарии про VTS, fps и

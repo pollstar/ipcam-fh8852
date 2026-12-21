@@ -178,6 +178,23 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
      * вызова по 256 байт. Первые две области — регистры, их физические
      * адреса зашиты в самой библиотеке. Остальные пять живут в нашем блоке.
      */
+    /* Режим пакета: isp_startup_pkg_init читает isp_core+0x1398 ПЕРВЫМ и по
+     * нему выбирает ветку (cmp #1 / bics #2 / cmp #4). Значение туда кладёт
+     * isp_core_set_mode, читая его у драйвера командой 0x40046932 (запись —
+     * 0x40046935; обе драйвер знает). Её зовёт API_ISP_MemInit, которая у нас
+     * проходит успешно, так что режим обязан быть установлен. Смотрим, что там.
+     */
+    {
+        fprintf(stderr, "isp_alloc: адрес isp_core = %p\n", (void *)base);
+        const uint32_t mode = *(const uint32_t *)(base + 0x1398);
+        const uint32_t m3ac = *(const uint32_t *)(base + 0x13ac);
+        fprintf(stderr, "isp_alloc: режим пакета [0x1398] = 0x%08x%s, [0x13ac] = 0x%08x\n",
+                mode,
+                (mode == 0 || mode == 1 || mode == 2 || mode == 4)
+                    ? " (допустимый)" : " <-- НЕ режим, мусор",
+                m3ac);
+    }
+
     if (getenv("ISP_SHIM_MAPFILL")) {
         static const struct {
             unsigned field;      /* куда класть виртуальный адрес */

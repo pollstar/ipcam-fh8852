@@ -259,3 +259,27 @@ int isp_core_get_buffer_address(void)
     }
     return rc;
 }
+
+/* isp_core_set_mode: кладёт режим пакета в isp_core+0x1398, читая его у
+ * драйвера командой 0x40046932 (запись — 0x40046935). Обе команды драйвер
+ * знает. Зовётся из API_ISP_MemInit, которая у нас проходит успешно, —
+ * значит режим обязан быть установлен, а в поле лежит адрес кучи.
+ * Трассировка показывает, зовётся ли она и что возвращает.
+ */
+static int (*real_isp_core_set_mode)(int);
+
+int isp_core_set_mode(int mode)
+{
+    if (!real_isp_core_set_mode)
+        real_isp_core_set_mode = (int (*)(int))dlsym(RTLD_NEXT, "isp_core_set_mode");
+    if (!real_isp_core_set_mode)
+        return -1;
+
+    const int rc = real_isp_core_set_mode(mode);
+
+    if (trace_on())
+        fprintf(stderr, "isp_trace: isp_core_set_mode(%d) = %d, "
+                "[0x1398] стало 0x%08x\n",
+                mode, rc, *(const uint32_t *)(isp_core + 0x1398));
+    return rc;
+}

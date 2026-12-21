@@ -106,16 +106,16 @@
  * Это блочная разбивка кадра: ISP режет картинку на блоки 32x32 и на полосы,
  * и эти регистры задают их число. Без них конвейер настроен на блочную сетку
  * от предыдущего кадра (или на нулевую после сброса). */
-#define REG_BLK_W3     0x490u	/* (w/3)/32 - 1 */
+#define REG_BLK_W3     0x490u	/* ((h/32-1)<<24) | (((2w/3)/32-1)<<16) */
 #define REG_STRIPE_0   0x500u	/* 0 */
 #define REG_STRIPE_1   0x504u	/* 0 */
-#define REG_STRIPE_2   0x508u	/* 0x78000000 | 0x7800 | ((h/32-1)<<24) */
+#define REG_STRIPE_2   0x508u	/* 0x78007800 | ((h/32-1)<<16) | (w/32-1) */
 #define REG_BLK_GRID   0x4e0u	/* чтение-модификация: старшие 3 бита железа */
 #define REG_BLK_GRID_1 0x4e4u	/* 0 */
-#define REG_BLK_GRID_2 0x4e8u	/* 0x00010000 */
+#define REG_BLK_GRID_2 0x4e8u	/* 0x0001fff1 */
 #define REG_LINE_A     0x2e8u	/* (w*10+7)/8, округлённое вниз до 8 */
 #define REG_LINE_B     0x2f0u	/* то же со взведённым старшим битом */
-#define REG_LINE_C     0x2f8u	/* 0x80000280 */
+#define REG_LINE_C     0x2f8u	/* 0x280 */
 #define REG_LINE_D     0x300u	/* 0x80000280 */
 #define REG_LINE_E     0x308u	/* ((w/4)*10+7)/8, округлённое вниз до 8 */
 #define REG_LINE_F     0x310u	/* то же со взведённым старшим битом */
@@ -297,11 +297,16 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 	 * обычное целочисленное деление, компилятор просто избегает div. */
 	uint32_t blk_w = width / 32 - 1;	/* r0 */
 	uint32_t blk_h = height / 32 - 1;	/* r7 */
+	/* umull с множителем 0xaaaaaaab даёт в старшем слове 2w/3, а не w/3:
+	 * 0xaaaaaaab/2^32 = 2/3. Дальше сток сдвигает на 5 и вычитает единицу. */
+	uint32_t blk_w23 = (width * 2u / 3u) / 32u - 1u;
 
-	wr(REG_BLK_W3, (width / 3) / 32 - 1);
+	/* Оба поля упакованы в старшую половину (orr ip, r5, ip, lsl #16 по
+	 * 0x356658), а не лежат числом в младших битах. */
+	wr(REG_BLK_W3, (blk_h << 24) | (blk_w23 << 16));
 	wr(REG_STRIPE_0, 0);
 	wr(REG_STRIPE_1, 0);
-	wr(REG_STRIPE_2, (blk_h << 24) | 0x78000000u | 0x7800u);
+	wr(REG_STRIPE_2, 0x78000000u | 0x7800u | (blk_h << 16) | blk_w);
 
 	/* 0x4e0 — единственный здесь регистр чтения-модификации: старшие три
 	 * бита принадлежат железу, их сток сохраняет (and ip,ip,#0xe0000000). */
@@ -310,7 +315,7 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 			 | ((blk_h << 8) & 0x00ff00u)
 			 | (blk_w & 0xffu));
 	wr(REG_BLK_GRID_1, 0);
-	wr(REG_BLK_GRID_2, 0x00010000u);
+	wr(REG_BLK_GRID_2, 0x0001fff1u);
 
 	/* Длины строк в байтах: 10 бит на отсчёт, отсюда множитель 10 и деление
 	 * на 8. Сток округляет вниз до восьми (bic #7) и во второй копии ставит
@@ -320,7 +325,7 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 
 	wr(REG_LINE_A, line_full & ~7u);
 	wr(REG_LINE_B, (line_full & ~0x80000007u) | 0x80000000u);
-	wr(REG_LINE_C, 0x80000280u);
+	wr(REG_LINE_C, 0x280u);
 	wr(REG_LINE_D, 0x80000280u);
 	wr(REG_LINE_E, line_q & ~7u);
 	wr(REG_LINE_F, (line_q & ~0x80000007u) | 0x80000000u);

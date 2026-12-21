@@ -155,7 +155,7 @@ static void dump_regs(void)
 int main(int argc, char **argv)
 {
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
-	int vpss_up = 0, vpss_mem_only = 0;
+	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
@@ -166,12 +166,15 @@ int main(int argc, char **argv)
 			no_vpss = 1;
 		else if (!strcmp(argv[i], "--vpss-mem-only"))
 			vpss_mem_only = 1;
+		else if (!strcmp(argv[i], "--no-arm"))
+			no_arm = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
 				"использование: %s [--regs-only] [--no-sensor]"
-				" [--no-vpss] [--vpss-mem-only] [--hold N]\n",
+				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
+				" [--hold N]\n",
 				argv[0]);
 			return 2;
 		}
@@ -237,7 +240,7 @@ int main(int argc, char **argv)
 		isp_core_close();
 		return 1;
 	}
-	if (isp_sensor_arm(ispfd) < 0) {
+	if (!no_arm && isp_sensor_arm(ispfd) < 0) {
 		close(ispfd);
 		isp_sensor_down();
 		isp_core_close();

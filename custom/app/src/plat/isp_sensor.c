@@ -170,6 +170,16 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	return 0;
 }
 
+/* Хук get_sensor_attribute драйвера сенсора — нужен ISP, чтобы спросить
+ * полярности VI (стоковый vi_pol). NULL, если сенсор не поднят или хука нет. */
+int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value)
+{
+	if (!sns || !sns->get_sensor_attribute)
+		return NULL;
+	/* Подпись в SDK объявлена через FH_UINT32, это тот же uint32_t. */
+	return (int (*)(char *, uint32_t *))sns->get_sensor_attribute;
+}
+
 int isp_sensor_arm(int ispfd)
 {
 	/* Ровно тот ioctl, что стоит в isp_core_resume перед Isp_PkgEnable.

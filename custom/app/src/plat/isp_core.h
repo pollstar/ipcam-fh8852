@@ -18,6 +18,11 @@ int isp_core_init(uint32_t width, uint32_t height);
 int isp_set_geometry(uint32_t width, uint32_t height);
 
 /* Пустить конвейер — стоковый Isp_PkgEnable. */
+/* Полярности синхросигналов VI от сенсора (стоковый sensorDp_setAttribute2Isp).
+ * get_attr — хук get_sensor_attribute драйвера сенсора; NULL допустим.
+ * Для cv2003 шаг пустой: тот на "VI_POL" отвечает -1. */
+int isp_set_vi_pol(int (*get_attr)(char *name, uint32_t *value));
+
 int isp_core_start(void);
 
 /* Доступ к одному регистру: для пробников и отладки.

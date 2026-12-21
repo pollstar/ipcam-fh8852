@@ -142,7 +142,9 @@ static void dump_regs(void)
 		{ 0x0130, "размер входа" },
 		{ 0x0138, "размер ISP" },
 		{ 0x0694, "кривая гаммы [0]" },
-		{ 0x1a40, "кривая LTM [0]" },
+		{ 0x04e0, "блочная сетка" },
+		{ 0x02e8, "длина строки" },
+		{ 0x0490, "блоков по w/3" },
 	};
 
 	for (size_t i = 0; i < sizeof(probe) / sizeof(probe[0]); i++)
@@ -209,6 +211,12 @@ int main(int argc, char **argv)
 		isp_core_close();
 		return 1;
 	}
+
+	/* Полярности VI от сенсора — стоковый sensorDp_setAttribute2Isp стоит
+	 * ровно здесь, между IspInPicCfg и пуском конвейера. Для cv2003 шаг
+	 * пустой (тот на "VI_POL" отвечает -1), но порядок соблюдаем. */
+	if (!no_sensor)
+		isp_set_vi_pol(isp_sensor_attr_hook());
 
 	printf("\n-- регистры после настройки --\n");
 	dump_regs();

@@ -102,6 +102,36 @@
 #define REG_ISP_SIZE_B 0x14cu
 #define REG_ISP_SIZE_C 0x0d0u
 
+/* Остальное, что пишет стоковый SetIspPicSize (0x356618) помимо size_word.
+ * Это блочная разбивка кадра: ISP режет картинку на блоки 32x32 и на полосы,
+ * и эти регистры задают их число. Без них конвейер настроен на блочную сетку
+ * от предыдущего кадра (или на нулевую после сброса). */
+#define REG_BLK_W3     0x490u	/* (w/3)/32 - 1 */
+#define REG_STRIPE_0   0x500u	/* 0 */
+#define REG_STRIPE_1   0x504u	/* 0 */
+#define REG_STRIPE_2   0x508u	/* 0x78000000 | 0x7800 | ((h/32-1)<<24) */
+#define REG_BLK_GRID   0x4e0u	/* чтение-модификация: старшие 3 бита железа */
+#define REG_BLK_GRID_1 0x4e4u	/* 0 */
+#define REG_BLK_GRID_2 0x4e8u	/* 0x00010000 */
+#define REG_LINE_A     0x2e8u	/* (w*10+7)/8, округлённое вниз до 8 */
+#define REG_LINE_B     0x2f0u	/* то же со взведённым старшим битом */
+#define REG_LINE_C     0x2f8u	/* 0x80000280 */
+#define REG_LINE_D     0x300u	/* 0x80000280 */
+#define REG_LINE_E     0x308u	/* ((w/4)*10+7)/8, округлённое вниз до 8 */
+#define REG_LINE_F     0x310u	/* то же со взведённым старшим битом */
+#define REG_LINE_G     0x318u	/* = REG_LINE_E */
+#define REG_LINE_H     0x320u	/* = REG_LINE_F */
+#define REG_LINE_I     0x41cu	/* ((w/4)*10+7)/8 & 0xfff8 */
+#define REG_LINE_J     0xaa8u	/* = REG_LINE_I */
+#define REG_LINE_K     0x648u	/* 0x80000348 */
+#define REG_LINE_L     0x658u	/* 0x80000348 */
+
+/* Полярности синхросигналов VI — биты 2..3 регистра pkg ctrl.
+ * Стоковый vi_pol (0x35655c) спрашивает у сенсора атрибут "VI_POL" и, только
+ * если тот ответил не -1, переписывает эти биты. */
+#define REG_VI_POL_MASK 0x0du	/* bic r3,r3,#13 — биты 0, 2, 3 */
+#define REG_VI_POL_SHIFT 2u
+
 /* Пуск конвейера — стоковый Isp_PkgEnable. */
 #define REG_PKG_CTRL 0x100u
 #define REG_PKG_MODE 0x034u
@@ -259,8 +289,83 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 	wr(REG_CUT_A, 0);
 	wr(REG_CUT_B, 0);
 
+	/* Блочная разбивка и длины строк. Вся арифметика снята дословно с
+	 * SetIspPicSize (0x356618..0x356740) и проверена эмуляцией: для
+	 * 1920x1080 даёт ровно те же числа, что считает сток.
+	 *
+	 * Деление на 3 сток делает умножением на 0xaaaaaaab со сдвигом на 33 —
+	 * обычное целочисленное деление, компилятор просто избегает div. */
+	uint32_t blk_w = width / 32 - 1;	/* r0 */
+	uint32_t blk_h = height / 32 - 1;	/* r7 */
+
+	wr(REG_BLK_W3, (width / 3) / 32 - 1);
+	wr(REG_STRIPE_0, 0);
+	wr(REG_STRIPE_1, 0);
+	wr(REG_STRIPE_2, (blk_h << 24) | 0x78000000u | 0x7800u);
+
+	/* 0x4e0 — единственный здесь регистр чтения-модификации: старшие три
+	 * бита принадлежат железу, их сток сохраняет (and ip,ip,#0xe0000000). */
+	wr(REG_BLK_GRID, (rd(REG_BLK_GRID) & 0xe0000000u)
+			 | 0x0f0f0000u
+			 | ((blk_h << 8) & 0x00ff00u)
+			 | (blk_w & 0xffu));
+	wr(REG_BLK_GRID_1, 0);
+	wr(REG_BLK_GRID_2, 0x00010000u);
+
+	/* Длины строк в байтах: 10 бит на отсчёт, отсюда множитель 10 и деление
+	 * на 8. Сток округляет вниз до восьми (bic #7) и во второй копии ставит
+	 * старший бит — признак «настройка действительна». */
+	uint32_t line_full = ((width * 10u) + 7u) >> 3;
+	uint32_t line_q = (((width / 4u) * 10u) + 7u) >> 3;
+
+	wr(REG_LINE_A, line_full & ~7u);
+	wr(REG_LINE_B, (line_full & ~0x80000007u) | 0x80000000u);
+	wr(REG_LINE_C, 0x80000280u);
+	wr(REG_LINE_D, 0x80000280u);
+	wr(REG_LINE_E, line_q & ~7u);
+	wr(REG_LINE_F, (line_q & ~0x80000007u) | 0x80000000u);
+	wr(REG_LINE_G, line_q & ~7u);
+	wr(REG_LINE_H, (line_q & ~0x80000007u) | 0x80000000u);
+	wr(REG_LINE_I, line_q & 0xfff8u);
+	wr(REG_LINE_J, line_q & 0xfff8u);
+	wr(REG_LINE_K, 0x80000348u);
+	wr(REG_LINE_L, 0x80000348u);
+
 	core.width = width;
 	core.height = height;
+	return 0;
+}
+
+/* Полярности синхросигналов VI — стоковый sensorDp_setAttribute2Isp (0x3565b4).
+ * Тот зовёт два хука: vi_pol (0x35655c) и lf_yoffset (0x3565b0, пустая
+ * заглушка `bx lr`). vi_pol спрашивает у сенсора атрибут "VI_POL" и правит
+ * биты 2..3 регистра pkg ctrl — но ТОЛЬКО если сенсор ответил не -1.
+ *
+ * Стоковый драйвер cv2003 (get_sensor_attribute по 0x386ec4) знает ровно одно
+ * имя — "WDR", а на "VI_POL" возвращает -1. Значит для этого сенсора шаг
+ * пустой, и полярности остаются те, что задала таблица регистров. Функция
+ * сделана всё равно: смысл её в том, чтобы сенсор МОГ их переопределить, и
+ * другой сенсор на этой плате сможет.
+ */
+int isp_set_vi_pol(int (*get_attr)(char *name, uint32_t *value))
+{
+	uint32_t pol = 0;
+	char name[] = "VI_POL";
+
+	if (!core.regs)
+		return -1;
+	if (!get_attr)
+		return 0;
+
+	if (get_attr(name, &pol) == -1) {
+		printf("isp: сенсор не задаёт VI_POL — полярности из таблицы\n");
+		return 0;
+	}
+
+	uint32_t v = rd(REG_PKG_CTRL);
+	v = (v & ~REG_VI_POL_MASK) | ((pol << REG_VI_POL_SHIFT) & REG_VI_POL_MASK);
+	wr(REG_PKG_CTRL, v);
+	printf("isp: полярности VI от сенсора: 0x%x, pkg ctrl = 0x%08x\n", pol, v);
 	return 0;
 }
 

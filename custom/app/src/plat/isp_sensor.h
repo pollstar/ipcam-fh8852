@@ -13,6 +13,9 @@ int isp_sensor_up(uint32_t *width, uint32_t *height);
 
 /* Вооружить VI и статистику: ioctl 0x6919 к /dev/isp. Звать ПОСЛЕ настройки
  * регистров и ДО пуска конвейера — так стоит в стоковом isp_core_resume. */
+/* Хук get_sensor_attribute поднятого сенсора, или NULL. Нужен isp_set_vi_pol. */
+int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value);
+
 int isp_sensor_arm(int ispfd);
 
 /* Пустить поток с сенсора. Последний шаг, уже после пуска конвейера ISP. */

@@ -16,6 +16,10 @@ int isp_sensor_up(uint32_t *width, uint32_t *height);
 /* Хук get_sensor_attribute поднятого сенсора, или NULL. Нужен isp_set_vi_pol. */
 int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value);
 
+/* Запуск ISP в драйвере (ioctl 0x690a -> isp_start). Стоковый isp_core_init
+ * шлёт его первым, до отображения регистров. */
+int isp_core_driver_start(int ispfd);
+
 int isp_sensor_arm(int ispfd);
 
 /* Пустить поток с сенсора. Последний шаг, уже после пуска конвейера ISP. */

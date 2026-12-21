@@ -155,7 +155,7 @@ static void dump_regs(void)
 int main(int argc, char **argv)
 {
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
-	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0;
+	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
@@ -168,20 +168,37 @@ int main(int argc, char **argv)
 			vpss_mem_only = 1;
 		else if (!strcmp(argv[i], "--no-arm"))
 			no_arm = 1;
+		else if (!strcmp(argv[i], "--no-start"))
+			no_start = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
 				"использование: %s [--regs-only] [--no-sensor]"
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
-				" [--hold N]\n",
+				" [--no-start] [--hold N]\n",
 				argv[0]);
 			return 2;
 		}
 	}
 
-	if (isp_core_open() < 0)
+	/* Порядок стоковый (isp_core_init, 0x355f0c): сперва ioctl 0x690a на
+	 * /dev/isp (в драйвере это isp_start), и только потом отображение
+	 * регистров. Поэтому устройство открываем здесь, а не перед пуском. */
+	int ispfd = open("/dev/isp", O_RDWR);
+	if (ispfd < 0) {
+		fprintf(stderr, "/dev/isp: %s\n", strerror(errno));
 		return 1;
+	}
+	if (!no_start && isp_core_driver_start(ispfd) < 0) {
+		close(ispfd);
+		return 1;
+	}
+
+	if (isp_core_open() < 0) {
+		close(ispfd);
+		return 1;
+	}
 
 	printf("\n-- регистры до настройки --\n");
 	dump_regs();
@@ -189,6 +206,7 @@ int main(int argc, char **argv)
 	if (regs_only) {
 		printf("\n--regs-only: ничего не записано\n");
 		isp_core_close();
+		close(ispfd);
 		return 0;
 	}
 
@@ -204,6 +222,7 @@ int main(int argc, char **argv)
 		printf("\n-- подъём сенсора --\n");
 		if (isp_sensor_up(&w, &h) < 0) {
 			isp_core_close();
+			close(ispfd);
 			return 1;
 		}
 	}
@@ -212,6 +231,7 @@ int main(int argc, char **argv)
 	if (isp_core_init(w, h) < 0) {
 		isp_sensor_down();
 		isp_core_close();
+		close(ispfd);
 		return 1;
 	}
 
@@ -227,19 +247,13 @@ int main(int argc, char **argv)
 	if (no_sensor) {
 		printf("\n--no-sensor: сенсор не трогаем, конвейер не пускаем\n");
 		isp_core_close();
+		close(ispfd);
 		return 0;
 	}
 
 	/* Вооружить VI и статистику — ioctl 0x6919 к /dev/isp. В стоке он стоит
 	 * ровно здесь: после настройки регистров и до Isp_PkgEnable. */
 	printf("\n-- вооружение VI --\n");
-	int ispfd = open("/dev/isp", O_RDWR);
-	if (ispfd < 0) {
-		fprintf(stderr, "/dev/isp: %s\n", strerror(errno));
-		isp_sensor_down();
-		isp_core_close();
-		return 1;
-	}
 	if (!no_arm && isp_sensor_arm(ispfd) < 0) {
 		close(ispfd);
 		isp_sensor_down();

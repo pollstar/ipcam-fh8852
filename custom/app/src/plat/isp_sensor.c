@@ -57,6 +57,13 @@
  * Голая команда без размера: в стоке `movw r1,#0x6919` и никакого movt. */
 #define ISP_IOC_ARM_VI 0x6919
 
+/* Запуск ISP в драйвере. Стоковый isp_core_init (0x355f0c) шлёт его ПЕРВЫМ,
+ * ещё до того, как отобразит регистры: в драйвере команда уводит в isp_start
+ * (isp_ioctl 0x4ea0). Голая команда без размера — movw r1,#0x690a и никакого
+ * movt, как и у 0x6919. Без неё ISP в драйвере не запущен, сколько регистров
+ * ни пиши. */
+#define ISP_IOC_START 0x690au
+
 /* Предел линий MIPI, который ISP объявляет сенсору. Значение из стока:
  * isp_core_set_mipi_lane_num_to_sensor зовёт хук с r0 = 2. */
 #define ISP_MIPI_LANE_MAX 2
@@ -178,6 +185,22 @@ int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value)
 		return NULL;
 	/* Подпись в SDK объявлена через FH_UINT32, это тот же uint32_t. */
 	return (int (*)(char *, uint32_t *))sns->get_sensor_attribute;
+}
+
+/* Запустить ISP в драйвере — стоковый первый шаг isp_core_init. */
+int isp_core_driver_start(int ispfd)
+{
+	/* Буфер сток передаёт, но команда без размера, и драйвер его не читает;
+	 * передаём валидный указатель, чтобы ядро точно ничего не трогало. */
+	uint32_t dummy = 0;
+
+	if (ioctl(ispfd, ISP_IOC_START, &dummy) != 0) {
+		fprintf(stderr, "isp: ioctl 0x%04x (запуск): %s\n",
+			ISP_IOC_START, strerror(errno));
+		return -1;
+	}
+	printf("isp: драйвер запустил ISP (ioctl 0x%04x)\n", ISP_IOC_START);
+	return 0;
 }
 
 int isp_sensor_arm(int ispfd)

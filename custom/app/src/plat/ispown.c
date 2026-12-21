@@ -21,7 +21,20 @@
  *                 безопасная проверка, что адрес верен и железо отвечает
  *   --no-sensor   настроить ISP, но сенсор не трогать: проверка, что запись
  *                 регистров сама по себе не роняет ядро
- *   (по умолчанию) полный путь: ISP -> сенсор -> пуск -> счётчики
+ *   --hold N      после замера подождать N секунд, НЕ останавливая поток, чтобы
+ *                 состояние можно было посмотреть снаружи (/proc/driver/mipi,
+ *                 i2ctransfer). Без него deinit гасит стрим (0x3000=1) сразу
+ *                 после выхода, и снаружи видно уже остановленный сенсор —
+ *                 на этом легко сделать ложный вывод
+ *   (по умолчанию) полный путь: сенсор -> ISP -> вооружить VI -> пуск -> счётчики
+ *
+ * Полный путь повторяет стоковый порядок (isp_core_resume, 0x354e30):
+ *   сенсор: init -> сброс GPIO -> set_sns_fmt   (разрешение берётся у драйвера)
+ *   ISP:    таблицы регистров -> геометрия
+ *   ioctl 0x6919 на /dev/isp                    (вооружить VI и статистику)
+ *   Isp_PkgEnable                               (пуск конвейера)
+ *   сенсор: kick                                (поток пошёл)
+ * и только потом замер счётчиков.
  *
  * Осторожность не лишняя: запись в регистры ISP при неверном адресе или
  * порядке уже вешала эту камеру намертво (см. doc/fullhan-api.md, «не
@@ -29,12 +42,15 @@
  * пробник ничего не пишет дольше, чем нужно для замера.
  */
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "isp_core.h"
+#include "isp_sensor.h"
 
 /* Разрешение: ISP и VPSS у стока работают на 1080p, сенсор cv2003 больше не
  * умеет (четыре таблицы режимов, все 1080p). 1440p — апскейл в VPSS. */
@@ -120,15 +136,18 @@ static void dump_regs(void)
 
 int main(int argc, char **argv)
 {
-	int regs_only = 0, no_sensor = 0;
+	int regs_only = 0, no_sensor = 0, hold = 0;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
 			regs_only = 1;
 		else if (!strcmp(argv[i], "--no-sensor"))
 			no_sensor = 1;
+		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
+			hold = atoi(argv[++i]);
 		else {
-			fprintf(stderr, "использование: %s [--regs-only] [--no-sensor]\n",
+			fprintf(stderr,
+				"использование: %s [--regs-only] [--no-sensor] [--hold N]\n",
 				argv[0]);
 			return 2;
 		}
@@ -149,8 +168,22 @@ int main(int argc, char **argv)
 	struct isp_counters before = read_counters();
 	print_counters("\nсчётчики до", &before);
 
+	/* Разрешение спрашиваем у драйвера сенсора, а не зашиваем: так делает и
+	 * стоковый API_ISP_Init (get_vi_attr перед isp_core_init). ISP_W/ISP_H
+	 * остаются только как запасной вариант для --no-sensor. */
+	uint32_t w = ISP_W, h = ISP_H;
+
+	if (!no_sensor) {
+		printf("\n-- подъём сенсора --\n");
+		if (isp_sensor_up(&w, &h) < 0) {
+			isp_core_close();
+			return 1;
+		}
+	}
+
 	printf("\n-- настройка ISP --\n");
-	if (isp_core_init(ISP_W, ISP_H) < 0) {
+	if (isp_core_init(w, h) < 0) {
+		isp_sensor_down();
 		isp_core_close();
 		return 1;
 	}
@@ -164,8 +197,36 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
+	/* Вооружить VI и статистику — ioctl 0x6919 к /dev/isp. В стоке он стоит
+	 * ровно здесь: после настройки регистров и до Isp_PkgEnable. */
+	printf("\n-- вооружение VI --\n");
+	int ispfd = open("/dev/isp", O_RDWR);
+	if (ispfd < 0) {
+		fprintf(stderr, "/dev/isp: %s\n", strerror(errno));
+		isp_sensor_down();
+		isp_core_close();
+		return 1;
+	}
+	if (isp_sensor_arm(ispfd) < 0) {
+		close(ispfd);
+		isp_sensor_down();
+		isp_core_close();
+		return 1;
+	}
+
 	printf("\n-- пуск конвейера --\n");
 	if (isp_core_start() < 0) {
+		close(ispfd);
+		isp_sensor_down();
+		isp_core_close();
+		return 1;
+	}
+
+	/* Поток с сенсора — последним, уже по запущенному конвейеру. */
+	printf("\n-- поток с сенсора --\n");
+	if (isp_sensor_kick() < 0) {
+		close(ispfd);
+		isp_sensor_down();
 		isp_core_close();
 		return 1;
 	}
@@ -191,6 +252,16 @@ int main(int argc, char **argv)
 	printf("\n-- регистры напоследок --\n");
 	dump_regs();
 
+	if (hold) {
+		printf("\n--hold %d: поток не останавливаю, смотрите снаружи\n", hold);
+		fflush(stdout);
+		sleep(hold);
+		struct isp_counters late = read_counters();
+		print_counters("счётчики в конце удержания", &late);
+	}
+
+	close(ispfd);
+	isp_sensor_down();
 	isp_core_close();
 	return 0;
 }

@@ -1,0 +1,27 @@
+/*
+ * isp_sensor.h — подъём сенсора для своего ISP, в обход libisp.
+ * Что делает каждый шаг и откуда взят порядок — в шапке isp_sensor.c.
+ */
+#ifndef ISP_SENSOR_H
+#define ISP_SENSOR_H
+
+#include <stdint.h>
+
+/* Создать драйвер, проверить связь, прочитать разрешение, init + сброс + формат.
+ * Разрешение отдаётся наружу: ISP настраивается по нему, а не по зашитым числам. */
+int isp_sensor_up(uint32_t *width, uint32_t *height);
+
+/* Вооружить VI и статистику: ioctl 0x6919 к /dev/isp. Звать ПОСЛЕ настройки
+ * регистров и ДО пуска конвейера — так стоит в стоковом isp_core_resume. */
+int isp_sensor_arm(int ispfd);
+
+/* Пустить поток с сенсора. Последний шаг, уже после пуска конвейера ISP. */
+int isp_sensor_kick(void);
+
+void isp_sensor_down(void);
+
+/* Из cv2003_sensor.c. */
+struct isp_sensor_if;
+extern struct isp_sensor_if *Sensor_Create(void);
+
+#endif /* ISP_SENSOR_H */

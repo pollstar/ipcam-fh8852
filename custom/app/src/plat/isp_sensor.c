@@ -1,0 +1,184 @@
+/*
+ * isp_sensor.c — сведение драйвера сенсора со своим ISP, без libisp/libispcore.
+ *
+ * Зачем отдельный файл
+ * --------------------
+ * isp_core.c настраивает регистры ISP (см. его шапку). Но кадры с этого не пойдут:
+ * нужен ещё сенсор, а у вендора его поднимают API_ISP_SensorInit / SetSensorFmt /
+ * SensorKick, то есть как раз та библиотека, от которой мы ушли. Здесь эти шаги
+ * выполняются напрямую: драйвер сенсора — это таблица struct isp_sensor_if
+ * (cv2003_sensor.c, Sensor_Create), и её хуки можно звать самому.
+ *
+ * Что именно делает вендорская обвязка — выяснено по стоку, а не угадано
+ * (ipcam V1.1.1 17.0.x, символы целы):
+ *
+ *   API_ISP_SensorInit   -> sensor->init()
+ *   API_ISP_SetSensorFmt -> sensor->set_sns_fmt(format)
+ *   API_ISP_Init         -> get_vi_attr, isp_core_set_mode(h), isp_core_init(attr,w,h)
+ *   API_ISP_SensorKick   -> sensor->kick()
+ *
+ * Порядок — из стокового _media_driver_config (0x30d99c) и isp_core_resume (0x354e30).
+ *
+ * Чего здесь НЕТ и почему
+ * ----------------------
+ * Регистров VI (0x1a4/0x1a8/0x1ac/0x1b0) мы не трогаем. Это проверено, а не
+ * предположено: во всём стоковом бинарнике их пишет ровно одна функция,
+ * isp_core_set_vi_gen_cfg, и её НИКТО НЕ ЗОВЁТ — единственный путь к ней,
+ * API_ISP_SetViGenCfg, не вызывается нигде. Значит сток получает кадры, ни разу
+ * их не записав: приём данных с MIPI поднимает сам драйвер isp.ko. Писать их
+ * «на всякий случай» было бы расхождением со стоком в самом чувствительном месте.
+ *
+ * Зато обязателен ioctl 0x6919 между настройкой регистров и пуском конвейера:
+ * в isp_core_resume он стоит ровно там, а в нашем isp.ko обрабатывается тем же
+ * голым кодом без movt (драйвер обнуляет 180 байт своего состояния с +0x284 и
+ * поднимает два флага). Без него статистика и приём кадров не включены.
+ */
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include "isp/isp_sensor_if.h"
+#include "isp_core.h"
+#include "isp_sensor.h"
+
+/* Сброс сенсора: GPIO 13, имя как у стокового ipcam — /sys/class/gpio/GPIO<N>/value
+ * (именно GPIO заглавными, не gpio). Стоковый порядок: 0, пауза 10 мс, 1. */
+#define SENSOR_RESET_GPIO 13
+
+/* Формат режима для set_sns_fmt: 0x0203 — это FORMAT_1080P25, то же значение,
+ * что стоковый ipcam передаёт в API_ISP_SetSensorFmt для нашего sensor_id. */
+#define SENSOR_FMT_1080P25 0x0203
+
+/* ioctl, которым сток вооружает VI и статистику перед Isp_PkgEnable.
+ * Голая команда без размера: в стоке `movw r1,#0x6919` и никакого movt. */
+#define ISP_IOC_ARM_VI 0x6919
+
+static struct isp_sensor_if *sns;
+
+/* ----------------------------------------------------------------------- GPIO */
+
+static int gpio_set(int gpio, int value)
+{
+	char path[64];
+	snprintf(path, sizeof path, "/sys/class/gpio/GPIO%d/value", gpio);
+
+	int fd = open(path, O_WRONLY);
+	if (fd < 0)
+		return -1;
+
+	int rc = write(fd, value ? "1" : "0", 1) == 1 ? 0 : -1;
+	close(fd);
+	return rc;
+}
+
+/* Недоступный GPIO — не повод останавливаться: на части плат он не экспортирован,
+ * а сенсор при этом уже не в сбросе. Но молчать нельзя, иначе «кадров нет» будет
+ * выглядеть загадкой. */
+static void sensor_reset(void)
+{
+	if (gpio_set(SENSOR_RESET_GPIO, 0) != 0) {
+		printf("сенсор: GPIO %d недоступен, сброса не будет\n"
+		       "        экспортировать: echo %d > /sys/class/gpio/export\n",
+		       SENSOR_RESET_GPIO, SENSOR_RESET_GPIO);
+		return;
+	}
+	usleep(10000);
+	if (gpio_set(SENSOR_RESET_GPIO, 1) != 0)
+		printf("сенсор: ОШИБКА, GPIO %d не вернулся в 1 — сенсор остался в сбросе\n",
+		       SENSOR_RESET_GPIO);
+}
+
+/* ------------------------------------------------------------------ сам подъём */
+
+int isp_sensor_up(uint32_t *width, uint32_t *height)
+{
+	sns = Sensor_Create();
+	if (!sns) {
+		fprintf(stderr, "сенсор: Sensor_Create вернул NULL\n");
+		return -1;
+	}
+	printf("сенсор: драйвер \"%s\"\n", sns->name ? (char *)sns->name : "?");
+
+	/* Сенсор на плате распаян намертво, но спросить стоит: это заодно проверяет,
+	 * что шина I2C жива и адрес верен, до всякой настройки. */
+	if (sns->is_sensor_connect && sns->is_sensor_connect() != 1) {
+		fprintf(stderr, "сенсор: не отвечает по I2C (Chip ID не сошёлся)\n");
+		return -1;
+	}
+
+	/* Разрешение берём у самого драйвера, а не зашиваем: get_vi_attr — это то,
+	 * что в стоке читает API_ISP_Init перед isp_core_init. */
+	ISP_VI_ATTR_S attr;
+	memset(&attr, 0, sizeof attr);
+	if (!sns->get_vi_attr || sns->get_vi_attr(&attr) != 0) {
+		fprintf(stderr, "сенсор: get_vi_attr не отдал параметры\n");
+		return -1;
+	}
+	/* Берём именно обработанный размер (u16PicWidth/Height), а не оконный:
+	 * стоковый API_ISP_Init читает из структуры смещения +28/+30, а это в
+	 * ISP_VI_ATTR_S ровно u16PicHeight и u16PicWidth. */
+	printf("сенсор: окно %ux%u, вход %ux%u, картинка %ux%u, %u к/с\n",
+	       attr.u16WndWidth, attr.u16WndHeight,
+	       attr.u16InputWidth, attr.u16InputHeight,
+	       attr.u16PicWidth, attr.u16PicHeight, attr.u16FrameRate);
+	if (!attr.u16PicWidth || !attr.u16PicHeight) {
+		fprintf(stderr, "сенсор: get_vi_attr вернул нулевой размер картинки\n");
+		return -1;
+	}
+	*width = attr.u16PicWidth;
+	*height = attr.u16PicHeight;
+
+	if (sns->init && sns->init() != 0) {
+		fprintf(stderr, "сенсор: init не прошёл\n");
+		return -1;
+	}
+
+	/* Стоковый порядок: сброс по GPIO стоит МЕЖДУ init и set_sns_fmt. */
+	sensor_reset();
+
+	if (sns->set_sns_fmt && sns->set_sns_fmt(SENSOR_FMT_1080P25) != 0) {
+		fprintf(stderr, "сенсор: set_sns_fmt(0x%04x) не прошёл\n",
+			SENSOR_FMT_1080P25);
+		return -1;
+	}
+	printf("сенсор: режим 0x%04x задан\n", SENSOR_FMT_1080P25);
+	return 0;
+}
+
+int isp_sensor_arm(int ispfd)
+{
+	/* Ровно тот ioctl, что стоит в isp_core_resume перед Isp_PkgEnable.
+	 * Аргумент стоку не важен (в r2 остаётся адрес его буфера), передаём 0. */
+	if (ioctl(ispfd, ISP_IOC_ARM_VI, 0) != 0) {
+		fprintf(stderr, "сенсор: ioctl 0x%04x: %s\n", ISP_IOC_ARM_VI,
+			strerror(errno));
+		return -1;
+	}
+	printf("сенсор: VI и статистика вооружены (ioctl 0x%04x)\n", ISP_IOC_ARM_VI);
+	return 0;
+}
+
+int isp_sensor_kick(void)
+{
+	if (!sns) {
+		fprintf(stderr, "сенсор: kick до подъёма\n");
+		return -1;
+	}
+	if (sns->kick && sns->kick() != 0) {
+		fprintf(stderr, "сенсор: kick не прошёл\n");
+		return -1;
+	}
+	printf("сенсор: поток запущен (kick)\n");
+	return 0;
+}
+
+void isp_sensor_down(void)
+{
+	if (sns && sns->deinit)
+		sns->deinit();
+	sns = NULL;
+}

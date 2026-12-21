@@ -161,7 +161,11 @@ $(BUILD)/bufmap: $(BUFMAP_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 #
 # Отсюда и состав: ни одной вендорской библиотеки, только libc. Это единственная
 # цель в проекте, которой не нужен ни SDK, ни обёртка над __assert.
-ISPOWN_SRC := $(APP)/src/plat/ispown.c $(APP)/src/plat/isp_core.c
+# Сенсор добавляет cv2003_sensor.c (таблица isp_sensor_if) и uclibc_compat.c:
+# последний нужен потому, что драйвер сенсора зовёт __assert с сигнатурой uClibc.
+ISPOWN_SRC := $(APP)/src/plat/ispown.c $(APP)/src/plat/isp_core.c \
+              $(APP)/src/plat/isp_sensor.c $(APP)/src/plat/cv2003_sensor.c \
+              $(APP)/src/plat/uclibc_compat.c
 
 ispown: $(BUILD)/ispown
 $(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h | $(BUILD)

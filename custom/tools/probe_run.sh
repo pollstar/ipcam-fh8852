@@ -71,7 +71,7 @@ echo "== запускаю"
 # Переменные окружения для пробника: ssh выполняет команду напрямую, своё окружение
 # не передаёт. Пробрасываем явно те, что нужны для отладки (ISP_SHIM_VERBOSE и т.п.).
 ENVS=
-for v in ISP_SHIM_VERBOSE ISP_SHIM_MMAP ISP_SHIM_ALL ISP_SHIM_DUMP_VMM ISP_SHIM_FIX_VMM ISP_SHIM_NO_REGMAP; do
+for v in ISP_SHIM_VERBOSE ISP_SHIM_MMAP ISP_SHIM_ALL ISP_SHIM_DUMP_VMM ISP_SHIM_FIX_VMM ISP_SHIM_NO_REGMAP ISP_SHIM_TRACE_INIT; do
     eval "val=\${$v-}"
     [ -n "$val" ] && ENVS="$ENVS $v=$val"
 done

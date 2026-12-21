@@ -103,3 +103,103 @@ int isp_core_get_buf_size(uint32_t width, uint32_t height)
     }
     return (int)want;
 }
+
+/* ------------------------------------------------- трассировка шагов isp_core_init
+ * isp_core_init уходит в общий выход (LINE:710), не печатая, какой именно шаг отказал:
+ * две ветви (после isp_core_alloc_buf_addr и после common_init) переходят туда молча.
+ * Перехватываем обе функции плюс isp_startup и печатаем настоящие коды возврата.
+ * Все три объявлены GLOBAL, так что перехват работает тем же приёмом, что и для ioctl.
+ */
+#define TRACE_WRAP(name, ...)                                                   \
+    static int (*real_##name)(__VA_ARGS__);                                     \
+    static void init_##name(void)                                               \
+    {                                                                           \
+        if (!real_##name)                                                       \
+            real_##name = (int (*)(__VA_ARGS__))dlsym(RTLD_NEXT, #name);        \
+    }
+
+TRACE_WRAP(isp_core_alloc_buf_addr, void *, unsigned, unsigned)
+TRACE_WRAP(common_init, void *)
+TRACE_WRAP(isp_startup, void *, void *)
+
+static int trace_on(void) { return getenv("ISP_SHIM_TRACE_INIT") != NULL; }
+
+int isp_core_alloc_buf_addr(void *ctx, unsigned a, unsigned b)
+{
+    init_isp_core_alloc_buf_addr();
+    if (!real_isp_core_alloc_buf_addr)
+        return -1;
+    const int rc = real_isp_core_alloc_buf_addr(ctx, a, b);
+    if (trace_on())
+        fprintf(stderr, "isp_trace: isp_core_alloc_buf_addr(%p, %u, %u) = %d (0x%08x)%s\n",
+                ctx, a, b, rc, (unsigned)rc, rc ? "  <-- ОТКАЗ" : "");
+    return rc;
+}
+
+int common_init(void *ctx)
+{
+    init_common_init();
+    if (!real_common_init)
+        return -1;
+    const int rc = real_common_init(ctx);
+    if (trace_on())
+        fprintf(stderr, "isp_trace: common_init(%p) = %d (0x%08x)%s\n",
+                ctx, rc, (unsigned)rc, rc ? "  <-- ОТКАЗ" : "");
+    return rc;
+}
+
+int isp_startup(void *a, void *b)
+{
+    init_isp_startup();
+    if (!real_isp_startup)
+        return -1;
+    const int rc = real_isp_startup(a, b);
+    if (trace_on())
+        fprintf(stderr, "isp_trace: isp_startup(%p, %p) = %d (0x%08x)%s\n",
+                a, b, rc, (unsigned)rc, rc ? "  <-- ОТКАЗ" : "");
+    return rc;
+}
+
+/* Buffer_TotalSizeCacluate — именно она решает судьбу alloc_buf_addr:
+ *
+ *   1805c:  bl  Buffer_TotalSizeCacluate   <- сколько НУЖНО
+ *   18060:  ldr r3, [r5, #8]               <- сколько ЕСТЬ (наш эталон)
+ *   18068:  cmp r0, r3
+ *   18070:  bhi ...                        <- нужно больше -> «not get enough buffer»
+ *
+ * Она же считает по глобальной таблице размеров модулей, которую наполняет
+ * Buffer_ModuleBufferSizeCacluate запросами ioctl — то есть по мусору. Смотрим, что
+ * выходит, и при нужде прижимаем к эталону: иначе проверка не пройдёт никогда.
+ */
+static int (*real_total_size)(void *);
+static int total_reported;
+
+int Buffer_TotalSizeCacluate(void *desc)
+{
+    if (!real_total_size)
+        real_total_size = (int (*)(void *))dlsym(RTLD_NEXT, "Buffer_TotalSizeCacluate");
+    if (!real_total_size)
+        return -1;
+
+    const int rc = real_total_size(desc);
+    const uint32_t v = (uint32_t)rc;
+
+    /* ПРИЖИМАТЬ ЭТО ЗНАЧЕНИЕ НЕЛЬЗЯ. Проверено дорого: подмена на эталон (3016 КиБ)
+     * провела alloc_buf_addr дальше, после чего камера ушла в зависание — ядро
+     * перестало отвечать (пинг с потерями, порты закрыты), понадобилось снятие питания.
+     * Причина понятна: число буферов библиотека считает по своей таблице, и если сказать
+     * ей «места хватает», она разложит буферы по адресам за пределами выделенного и будет
+     * писать в чужую память. Отказ «not get enough buffer» в этом смысле — защита.
+     *
+     * Поэтому здесь только диагностика: показываем, сколько библиотека хочет на самом
+     * деле. Включается ISP_SHIM_TRACE_INIT.
+     */
+    if (trace_on() && !total_reported) {
+        fprintf(stderr, "isp_trace: Buffer_TotalSizeCacluate = %d (0x%08x), "
+                "эталон стока %lu байт%s\n",
+                rc, (unsigned)v, ETALON_ISP_BYTES,
+                (rc > 0 && v <= ETALON_ISP_BYTES) ? "" : "  <-- не влезает");
+        total_reported = 1;
+    }
+    return rc;
+}

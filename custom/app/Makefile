@@ -110,7 +110,8 @@ $(BUILD)/firstframe: $(APP)/src/plat/firstframe.c $(BUILD)/libc.so.0 | $(BUILD)
 # API_ISP_SensorRegCb(). Регистровые таблицы и таблица усиления генерируются из
 # custom/sensor/*.txt целью sensor-regs.
 VI_SRC  := $(APP)/src/plat/viprobe.c $(APP)/src/plat/cv2003_sensor.c \
-           $(APP)/src/plat/uclibc_compat.c $(APP)/src/plat/isp_ioctl_shim.c
+           $(APP)/src/plat/uclibc_compat.c $(APP)/src/plat/isp_ioctl_shim.c \
+           $(APP)/src/plat/isp_bufsize_shim.c
 VI_LIBS := -L$(FH_LIB) -lisp -lispcore -ldsp -lvmm
 
 viprobe: $(BUILD)/viprobe

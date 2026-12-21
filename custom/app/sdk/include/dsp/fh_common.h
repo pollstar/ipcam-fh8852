@@ -29,7 +29,7 @@ extern "C"
 	}while(0)
 #endif
 
-/*此错误号无效，已经弃用*/
+/* These error numbers are invalid and already deprecated. */
 #define RETURN_NULL                         (0)
 #define RETURN_OK                           (0)
 #define NO_DEVICE                           (-1001)
@@ -60,7 +60,7 @@ extern "C"
 #define MALLOCED_MEM_BASE_DSP                (1)
 #define MALLOCED_MEM_VPUPKG                  (0)
 
-/*芯片名称,0代表未知芯片*/
+/* Chip names; 0 means an unknown chip. */
 #define FH8632                               (0x863200A1)
 #define FH8632v2                             (0x863200A2)
 #define FH8620H                              (0x863200B1)
@@ -76,20 +76,20 @@ extern "C"
 
 typedef enum
 {
-	FH_RO_OPS_0     = 0,//旋转0度 | [ ]
-	FH_RO_OPS_90    = 1,//旋转90度 | [ ]
-	FH_RO_OPS_180   = 2,//旋转180度 | [ ]
-	FH_RO_OPS_270   = 3,//旋转270度 | [ ]
+	FH_RO_OPS_0     = 0,// rotate by 0 degrees | [ ]
+	FH_RO_OPS_90    = 1,// rotate by 90 degrees | [ ]
+	FH_RO_OPS_180   = 2,// rotate by 180 degrees | [ ]
+	FH_RO_OPS_270   = 3,// rotate by 270 degrees | [ ]
 	FH_ROTATE_OPS_DUMMY= 0xffffffff,
 }FH_ROTATE_OPS;
 
 typedef enum
 {
-	VPU_VOMODE_BLK          = 0, // 宏块格式 | [ ]
-	VPU_VOMODE_SCAN         = 1, // 光栅格式(NV12) | [ ]
-	VPU_VOMODE_TILE192      = 2, // Tile压缩192Byte | [ ]
-	VPU_VOMODE_TILE224      = 3, // Tile压缩224Byte | [ ]
-	VPU_VOMODE_TILE256      = 4, // Tile压缩256Byte | [ ]
+	VPU_VOMODE_BLK          = 0, // macroblock format | [ ]
+	VPU_VOMODE_SCAN         = 1, // raster format (NV12) | [ ]
+	VPU_VOMODE_TILE192      = 2, // tile compression, 192 bytes | [ ]
+	VPU_VOMODE_TILE224      = 3, // tile compression, 224 bytes | [ ]
+	VPU_VOMODE_TILE256      = 4, // tile compression, 256 bytes | [ ]
 	VPU_VOMODE_RGB888       = 5, // RGB888 | [ ]
 	VPU_VOMODE_YUYV         = 6, // YUYV(YUV2) | [ ]
 	VPU_VOMODE_BUTT            ,
@@ -98,56 +98,56 @@ typedef enum
 
 typedef struct fhVERSION_INFO_
 {
-	FH_UINT32           build_date;  // 编译时间  | [ ]
-	FH_UINT32           sw_version;  // 软件版本号  | [ ]
-	FH_UINT32           hw_version;  // 硬件驱动版本号  | [ ]
+	FH_UINT32           build_date;  // build time  | [ ]
+	FH_UINT32           sw_version;  // software version  | [ ]
+	FH_UINT32           hw_version;  // hardware driver version  | [ ]
 }FH_VERSION_INFO;
 
 typedef struct fhPOINT_
 {
-	FH_UINT32           u32X;        // 水平坐标 | [ ]
-	FH_UINT32           u32Y;        // 垂直坐标 | [ ]
+	FH_UINT32           u32X;        // horizontal coordinate | [ ]
+	FH_UINT32           u32Y;        // vertical coordinate | [ ]
 }FH_POINT;
 
 typedef struct fhSIZE_S
 {
-	FH_UINT32           u32Width;    // 宽度 | [ ]
-	FH_UINT32           u32Height;   // 高度 | [ ]
+	FH_UINT32           u32Width;    // width | [ ]
+	FH_UINT32           u32Height;   // height | [ ]
 } FH_SIZE;
 
 typedef struct fhRECT_S
 {
-	FH_UINT32           u32X;        // 起始点水平坐标 | [ ]
-	FH_UINT32           u32Y;        // 起始点垂直坐标 | [ ]
-	FH_UINT32           u32Width;    // 区域宽度 | [ ]
-	FH_UINT32           u32Height;   // 区域高度 | [ ]
+	FH_UINT32           u32X;        // horizontal coordinate of the starting point | [ ]
+	FH_UINT32           u32Y;        // vertical coordinate of the starting point | [ ]
+	FH_UINT32           u32Width;    // area width | [ ]
+	FH_UINT32           u32Height;   // area height | [ ]
 }FH_AREA;
 
 typedef struct
 {
-	FH_ADDR             addr;        // 虚拟地址 | [ ]
-	FH_UINT32           size;        // 内存大小 | [ ]
+	FH_ADDR             addr;        // virtual address | [ ]
+	FH_UINT32           size;        // memory size | [ ]
 }FH_ADDR_INFO;
 
 typedef struct
 {
-	FH_UINT32           base;        // 物理地址 | [ ]
-	FH_VOID *           vbase;       // 虚拟地址 | [ ]
-	FH_UINT32           size;        // 内存大小 | [ ]
+	FH_UINT32           base;        // physical address | [ ]
+	FH_VOID *           vbase;       // virtual address | [ ]
+	FH_UINT32           size;        // memory size | [ ]
 }FH_MEM_INFO;
 
 typedef struct
 {
-	FH_UINT16           frame_count; // 帧数 | [ ]
-	FH_UINT16           frame_time;  // 统计时间(s) | [ ]
+	FH_UINT16           frame_count; // frame count | [ ]
+	FH_UINT16           frame_time;  // measurement period (s) | [ ]
 } FH_FRAMERATE;
 
 typedef struct
 {
-	FH_UINT32           y;           // 亮度 | [ ]
-	FH_UINT32           cb;          // 蓝色浓度偏移量 | [ ]
-	FH_UINT32           cr;          // 红色浓度偏移量 | [ ]
-	FH_UINT32           alpha;       // 透明度 | [ ]
+	FH_UINT32           y;           // luma | [ ]
+	FH_UINT32           cb;          // blue-difference chroma offset | [ ]
+	FH_UINT32           cr;          // red-difference chroma offset | [ ]
+	FH_UINT32           alpha;       // opacity | [ ]
 } FH_YC_COLOR;
 
 typedef struct

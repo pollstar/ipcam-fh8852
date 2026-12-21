@@ -64,6 +64,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -193,6 +194,39 @@ static const char *fd_dev(int fd)
         return "?";
     buf[n] = 0;
     return buf;
+}
+
+/* --------------------------------------------------------------- mmap: диагностика
+ * isp_core_init падает на isp_mmap (ошибка 0xa008400b: источник 0xa0 — библиотека, то есть
+ * до ядра не дошло). isp_mmap зовёт mmap напрямую, а дескриптор получает снаружи — ровно
+ * та же схема, на которой погорел VPSS. Перехватываем, чтобы увидеть, какой это fd.
+ * Пока только печатаем: подменять вслепую нельзя, сначала факты. */
+static void *(*real_mmap)(void *, size_t, int, int, int, off_t);
+
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
+{
+    if (!real_mmap)
+        real_mmap = (void *(*)(void *, size_t, int, int, int, off_t))dlsym(RTLD_NEXT, "mmap");
+
+    void *const rc = real_mmap(addr, len, prot, flags, fd, off);
+
+    /* Невыровненное смещение на /dev/mem: ядро обязано ответить EINVAL (mmap требует
+     * кратности странице). Библиотека так и делает — в isp_core_init физический адрес
+     * регистров берётся из структуры, а там оказывается 0x438 = 1080, то есть высота
+     * кадра вместо адреса. Сами адреса зашиты в libispcore константами (0xe8400000 и
+     * 0xe8500000) и на железе отображаются без вопросов — проверено пробником memtest.
+     * Поэтому здесь подменять нечего вслепую: сначала показываем, что именно пришло. */
+    if (fd >= 0 && rc == MAP_FAILED && (off & 0xfff))
+        fprintf(stderr, "isp_shim: ВНИМАНИЕ mmap off=0x%lx не кратно 4096 "
+                "(0x%lx = %lu — похоже на размер кадра, а не адрес)\n",
+                (unsigned long)off, (unsigned long)off, (unsigned long)off);
+
+    /* Отображения своей памяти (fd < 0) не интересны — только устройства. */
+    if (fd >= 0)
+        fprintf(stderr, "isp_shim: mmap(len=%zu, fd=%d = %s, off=0x%lx) = %s\n",
+                len, fd, fd_dev(fd), (unsigned long)off,
+                rc == MAP_FAILED ? strerror(errno) : "ok");
+    return rc;
 }
 
 int ioctl(int fd, int request_signed, ...)

@@ -68,4 +68,12 @@ done
 scp -q "$BIN" "$HOST:$DIR/"
 
 echo "== запускаю"
-ssh "$HOST" "cd $DIR && ./lib/libc.so --library-path $DIR/lib ./$PROBE $ARGS"
+# Переменные окружения для пробника: ssh выполняет команду напрямую, своё окружение
+# не передаёт. Пробрасываем явно те, что нужны для отладки (ISP_SHIM_VERBOSE и т.п.).
+ENVS=
+for v in ISP_SHIM_VERBOSE; do
+    eval "val=\${$v-}"
+    [ -n "$val" ] && ENVS="$ENVS $v=$val"
+done
+
+ssh "$HOST" "cd $DIR &&$ENVS ./lib/libc.so --library-path $DIR/lib ./$PROBE $ARGS"

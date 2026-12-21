@@ -190,7 +190,15 @@ static long isp_counter(const char *key)
 
 int main(int argc, char **argv)
 {
-    const int do_upscale = (argc > 1 && strcmp(argv[1], "--upscale") == 0);
+    int do_upscale = 0, skip_vpss = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--upscale") == 0)
+            do_upscale = 1;
+        else if (strcmp(argv[i], "--no-vpss") == 0)
+            skip_vpss = 1;          /* шаги 3-4 мимо: проверяем ISP отдельно (colorbar) */
+        else
+            fprintf(stderr, "неизвестный аргумент: %s\n", argv[i]);
+    }
 
     setvbuf(stdout, NULL, _IONBF, 0);
 
@@ -233,6 +241,9 @@ int main(int argc, char **argv)
 
     printf("\n== 3. Вход VPSS\n");
     struct vpss_vi_attr vi = { .width = VI_WIDTH, .height = VI_HEIGHT };
+    if (skip_vpss) {
+        printf("   пропущено (--no-vpss): проверяем ISP отдельно\n");
+    } else {
     step("FH_VPSS_SetViAttr", FH_VPSS_SetViAttr(&vi));
     step("FH_VPSS_Enable(0)", FH_VPSS_Enable(0));
 
@@ -251,6 +262,8 @@ int main(int argc, char **argv)
         step("OpenChn(2)",              FH_VPSS_OpenChn(2));
         step("SetVOMode(2,5)",          FH_VPSS_SetVOMode(2, 5));
     }
+
+    }   /* конец блока VPSS (--no-vpss) */
 
     /* 5. ISP и сенсор. Порядок строго стоковый: память -> драйвер -> предварительная
      * инициализация -> формат -> запуск ISP -> пуск потока с сенсора. */

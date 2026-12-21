@@ -56,7 +56,7 @@ LDLIBS := -lpthread -ldl -lrt -lm
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 # Пробники со своим main() в приложение не входят — у каждого своя цель.
 PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c \
-             $(APP)/src/plat/memsize.c
+             $(APP)/src/plat/memsize.c $(APP)/src/plat/memtest.c
 PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
@@ -134,6 +134,11 @@ $(BUILD)/memsize: $(MEM_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(MEM_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
 	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
+	@echo "собрано: $@"
+
+memtest: $(BUILD)/memtest
+$(BUILD)/memtest: $(APP)/src/plat/memtest.c $(BUILD)/libc.so.0 | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(APP)/src/plat/memtest.c -L$(BUILD) -Wl,-rpath-link,$(BUILD) $(LDFLAGS) -o $@
 	@echo "собрано: $@"
 
 # ---------- генерация таблиц сенсора ----------

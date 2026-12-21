@@ -220,3 +220,42 @@ STARTUP_TRACE(isp_startup_Isp_SetMode)
 STARTUP_TRACE(isp_startup_Ispp_Init)
 STARTUP_TRACE(isp_startup_Ispf_Init)
 STARTUP_TRACE(isp_startup_Chip_Adapt_Init)
+
+/* isp_core_get_buffer_address: заполняет поля isp_core+0x1340..0x1398,
+ * которые затем читает isp_startup_pkg_init.
+ *
+ * Берёт 72-байтовую структуру у драйвера командой 0x40486940, девять раз
+ * зовёт _MEM_MAP и отдаёт результат обратно через 0x4048693f. Шим подменяет
+ * обе команды на 4-байтовые 0x4004694{0,f}, которые драйвер знает, но те
+ * заполняют лишь 4 байта из 72 — остальное остаётся мусором со стека.
+ *
+ * Трассировка показывает, что именно оседает в полях после вызова.
+ */
+extern unsigned char isp_core[];
+
+static int (*real_isp_core_get_buffer_address)(void);
+
+int isp_core_get_buffer_address(void)
+{
+    if (!real_isp_core_get_buffer_address)
+        real_isp_core_get_buffer_address =
+            (int (*)(void))dlsym(RTLD_NEXT, "isp_core_get_buffer_address");
+    if (!real_isp_core_get_buffer_address)
+        return -1;
+
+    const int rc = real_isp_core_get_buffer_address();
+
+    if (trace_on()) {
+        static const unsigned fields[] = {
+            0x1340, 0x1350, 0x1354, 0x1360, 0x1364,
+            0x1370, 0x137c, 0x1380, 0x1398,
+        };
+        fprintf(stderr, "isp_trace: isp_core_get_buffer_address() = %d (0x%08x)\n",
+                rc, (unsigned)rc);
+        for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
+            const uint32_t v = *(const uint32_t *)(isp_core + fields[i]);
+            fprintf(stderr, "isp_trace:   [0x%04x] = 0x%08x\n", fields[i], v);
+        }
+    }
+    return rc;
+}

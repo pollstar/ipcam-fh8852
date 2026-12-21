@@ -44,6 +44,7 @@ struct sdk_buf { uint32_t paddr, vaddr, size; };
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
                                   const char *name);
 extern int isp_core_set_addr_to_reg(void);
+extern int isp_core_get_buffer_address(void);
 
 /* Главная структура ISP: экспортированная переменная libispcore, 10904 байта. */
 extern unsigned char isp_core[];
@@ -144,6 +145,78 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
     fprintf(stderr, "isp_alloc: осталось неразобранным %u байт из %u\n", left, out[2]);
 
     /* Теперь адреса можно разложить по регистрам — это делает сама библиотека. */
+    /* Поля isp_core+0x1338..0x1384 заполняет только isp_core_get_buffer_address,
+     * и именно их читает isp_startup_pkg_init. В нашем обходе этого звена нет,
+     * поэтому поля остаются нулями, pkg_init разыменовывает ноль и падает:
+     *
+     *   ldr r5,[ip,#848]   -> isp_core+0x1350 = 0
+     *   add r5,r5,#456     -> 0x1c8
+     *   str r5,[r1,#60]    -> запись по 0x1c8 -> SIGSEGV
+     *
+     * Звать настоящую get_buffer_address нельзя: она шлёт 0x40486940, шим
+     * подменяет её на драйверную 0x40046940, а та — блокирующее ожидание
+     * прерывания (init_wait_entry/prepare_to_wait_event/schedule_timeout).
+     * Пока ISP не запущен, прерывания нет и вызов виснет навсегда —
+     * проверено, пробник снимался по таймауту, два блока по 3016 КиБ
+     * остались за мёртвым процессом.
+     *
+     * Поэтому отображаем сами, повторяя девять вызовов _MEM_MAP из неё.
+     * Длины взяты из её кода и сходятся с таблицей core_size:
+     * 2048 = core_size[5], 256 = core_size[6] при nums[6] = 3 — ровно три
+     * вызова по 256 байт. Первые две области — регистры, их физические
+     * адреса зашиты в самой библиотеке. Остальные пять живут в нашем блоке.
+     */
+    {
+        static const struct {
+            unsigned field;      /* куда класть виртуальный адрес */
+            unsigned len;        /* длина области */
+            unsigned long phys;  /* 0 — брать из нашего блока */
+            const char *what;
+        } maps[] = {
+            { 0x1338,  8960, 0xe8400000ul, "ispp_reg" },
+            { 0x133c, 40960, 0xe8500000ul, "isp_reg"  },
+            { 0x1344,    16, 0,            "tbl-16"   },
+            { 0x1354,  2048, 0,            "tbl-2048" },
+            { 0x1364,   256, 0,            "tbl-256a" },
+            { 0x1374,   256, 0,            "tbl-256b" },
+            { 0x1384,   256, 0,            "tbl-256c" },
+        };
+
+        for (unsigned i = 0; i < sizeof maps / sizeof *maps; i++) {
+            uint32_t *const slot = (uint32_t *)(base + maps[i].field);
+
+            if (maps[i].phys) {
+                /* Регистры уже отображены самой библиотекой на раннем шаге:
+                 * если поле заполнено, не трогаем. */
+                if (*slot) {
+                    fprintf(stderr, "isp_alloc:   [0x%04x] %-9s уже отображено: 0x%08x\n",
+                            maps[i].field, maps[i].what, *slot);
+                    continue;
+                }
+                fprintf(stderr, "isp_alloc:   [0x%04x] %-9s пусто, ожидали отображение\n",
+                        maps[i].field, maps[i].what);
+                continue;
+            }
+
+            const uint32_t take = (maps[i].len + 0xfffu) & ~0xfffu;
+            if (take > left) {
+                fprintf(stderr, "isp_alloc:   [0x%04x] %-9s: нужно %u, осталось %u\n",
+                        maps[i].field, maps[i].what, take, left);
+                return -1;
+            }
+
+            *slot = vaddr;
+            fprintf(stderr, "isp_alloc:   [0x%04x] %-9s: vaddr=0x%08x paddr=0x%08x len=%u\n",
+                    maps[i].field, maps[i].what, vaddr, paddr, maps[i].len);
+
+            paddr += take;
+            vaddr += take;
+            left  -= take;
+        }
+
+        fprintf(stderr, "isp_alloc: после раскладки таблиц осталось %u байт\n", left);
+    }
+
     const int rc2 = isp_core_set_addr_to_reg();
     fprintf(stderr, "isp_alloc: isp_core_set_addr_to_reg() = %d%s\n",
             rc2, rc2 ? "  <-- ОТКАЗ" : "");

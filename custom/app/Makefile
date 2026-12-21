@@ -54,8 +54,9 @@ LDLIBS := -lpthread -ldl -lrt -lm
 
 # ---------- платформенное ----------
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
-# firstframe.c — отдельный пробник со своим main(), в приложение не входит (цель firstframe).
-PLAT_SRC := $(filter-out $(APP)/src/plat/firstframe.c,$(wildcard $(APP)/src/plat/*.c))
+# Пробники со своим main() в приложение не входят — у каждого своя цель.
+PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c
+PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
 
@@ -64,7 +65,7 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe
+.PHONY: all headers clean firstframe viprobe sensor-regs
 all: $(OUT)/vrec
 
 # ---------- пробник видеотракта ----------
@@ -85,14 +86,47 @@ all: $(OUT)/vrec
 # на стороне приложения, а не выбрасывать библиотеку.
 FF_LIBS := -L$(FH_LIB) -ldsp -lvmm
 
+# libc.so.0 — uClibc-имя, которого у musl нет; закрываем симлинком на свою libc.
+# Нужно и firstframe, и viprobe, поэтому вынесено в отдельное правило.
+$(BUILD)/libc.so.0: | $(BUILD)
+	@ln -sf $$($(CC) -print-file-name=libc.so) $@
+
 firstframe: $(BUILD)/firstframe
-$(BUILD)/firstframe: $(APP)/src/plat/firstframe.c | $(BUILD)
+$(BUILD)/firstframe: $(APP)/src/plat/firstframe.c $(BUILD)/libc.so.0 | $(BUILD)
 	@test -f $(FH_LIB)/libdsp.so \
 	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
-	@ln -sf $$($(CC) -print-file-name=libc.so) $(BUILD)/libc.so.0
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(FF_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) $(LDFLAGS) -o $@
 	@echo "собрано: $@"
 	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED|RPATH' || true
+
+# ---------- пробник захвата (сенсор -> ISP -> VPSS) ----------
+# Нужны libisp и libispcore, а значит и наша обёртка над __assert: это имя из uClibc,
+# в musl есть только __assert_fail, и сигнатуры у них разные (4 аргумента против 3).
+# Подробности — в шапке uclibc_compat.c. Проверено: с обёрткой обе библиотеки
+# линкуются с нашим musl-бинарником, неразрешённых символов не остаётся.
+#
+# Драйвер сенсора cv2003 — наш: SDK сенсоров не содержит, ISP принимает его через
+# API_ISP_SensorRegCb(). Регистровые таблицы и таблица усиления генерируются из
+# custom/sensor/*.txt целью sensor-regs.
+VI_SRC  := $(APP)/src/plat/viprobe.c $(APP)/src/plat/cv2003_sensor.c \
+           $(APP)/src/plat/uclibc_compat.c $(APP)/src/plat/isp_ioctl_shim.c
+VI_LIBS := -L$(FH_LIB) -lisp -lispcore -ldsp -lvmm
+
+viprobe: $(BUILD)/viprobe
+$(BUILD)/viprobe: $(VI_SRC) $(BUILD)/libc.so.0 | $(BUILD)
+	@test -f $(FH_LIB)/libisp.so \
+	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(VI_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
+	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
+	@echo "собрано: $@"
+	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED|RPATH' || true
+
+# ---------- генерация таблиц сенсора ----------
+# Источник правды — текстовые файлы в custom/sensor (там комментарии про VTS, fps и
+# происхождение чисел); заголовки из них делает скрипт. Руками 208 пар регистров
+# и 249 значений усиления не переписываем.
+sensor-regs:
+	python3 -I $(APP)/../tools/gen_sensor_regs.py
 
 $(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) | $(OUT)
 	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $(BUILD)/vrec

@@ -63,6 +63,7 @@
 #define _GNU_SOURCE
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <errno.h>
@@ -196,6 +197,130 @@ static const char *fd_dev(int fd)
     return buf;
 }
 
+/* --------------------------------------------- выделение видеопамяти (vmm mmb_alloc)
+ * Та же болезнь, что и с адресом регистров: размер приходит с мусором в верхнем полуслове
+ * (см. шапку и doc/fullhan-api.md). Драйвер печатает запрос открытым текстом, например
+ * mmb_alloc(isp, 1053607168, 0x00010000, 0, ) — это 1005 МиБ при пуле 26 МиБ, тогда как
+ * нижние 16 бит (0xc500 = 49 КиБ) правдоподобны.
+ *
+ * Раскладку 80-байтовой структуры не угадываем: ищем в ней слово, у которого верхнее
+ * полуслово ненулевое, а значение не влезает в пул, и чиним только его. Поля с именами
+ * зон ('isp', '') при этом не трогаются: строки на такое условие не попадают, потому что
+ * ищем не по смещению, а по величине.
+ */
+#define VMM_IOC_ALLOC   0xc0506d0aul    /* тип 'm', nr=10, 80 б — поймано на железе */
+#define VMM_IOC_REMAP   0xc0506d14ul    /* тип 'm', nr=20, 80 б — он и падает с ENOMEM */
+#define VMM_POOL_BYTES  (26u * 1024u * 1024u)
+
+static int vmm_fix_reported;
+
+/* Прицельная починка длины в vmm-запросе. Раскладка 80-байтовой структуры снята с живого
+ * запроса (ISP_SHIM_DUMP_VMM), а не угадана:
+ *
+ *   [0] a2580000  физический адрес (начало нашего пула mmz)
+ *   [2] 00010000  выравнивание, 64 КиБ
+ *   [3] 7d35f100  ДЛИНА — младшее полуслово верное, старшее мусор
+ *   [7] 00707369  "isp" — имя зоны
+ *
+ * Чиним только слово [3] и только когда старшее полуслово делает длину заведомо
+ * невозможной (больше пула). Верные значения не трогаем: если библиотека однажды начнёт
+ * присылать нормальную длину, правка отключится сама.
+ */
+#define VMM_LEN_WORD    3
+
+static int vmm_len_reported;
+
+static void vmm_fix_len(void *arg)
+{
+    if (!arg)
+        return;
+
+    uint32_t *const w = (uint32_t *)arg;
+    const uint32_t v = w[VMM_LEN_WORD];
+
+    if (v <= VMM_POOL_BYTES)
+        return;                     /* длина в пределах пула — не наше дело */
+
+    const uint32_t low = v & 0xffffu;
+    if (low == 0 || low > VMM_POOL_BYTES)
+        return;                     /* нижнее полуслово не похоже на длину */
+
+    if (!vmm_len_reported) {
+        fprintf(stderr, "isp_shim: vmm длина 0x%08x -> 0x%04x (%u байт): "
+                "старшее полуслово — мусор\n",
+                (unsigned)v, (unsigned)low, (unsigned)low);
+        vmm_len_reported = 1;
+    }
+    w[VMM_LEN_WORD] = low;
+}
+
+/* Печать 80-байтовой структуры vmm: нужна, чтобы найти поле длины наверняка, а не по
+ * догадке о величине (правка «по величине» уже задела не то поле — см. vmm_fix_size). */
+static void vmm_dump(const char *tag, const void *arg)
+{
+    const uint32_t *w = (const uint32_t *)arg;
+    fprintf(stderr, "isp_shim: %s, 80 байт по словам:\n", tag);
+    for (unsigned i = 0; i < 80 / sizeof *w; i += 4)
+        fprintf(stderr, "   [%2u] %08x %08x %08x %08x\n",
+                i, w[i], w[i + 1], w[i + 2], w[i + 3]);
+}
+
+/* Чиним размер на месте; возвращаем 1, если что-то поправили. */
+static int vmm_fix_size(void *arg)
+{
+    if (!arg)
+        return 0;
+
+    uint32_t *w = (uint32_t *)arg;
+    int fixed = 0;
+
+    for (unsigned i = 0; i < 80 / sizeof *w; i++) {
+        const uint32_t v = w[i];
+
+        /* Кандидат: больше пула, но нижнее полуслово разумно (не ноль). */
+        if (v <= VMM_POOL_BYTES || (v & 0xffff) == 0)
+            continue;
+
+        const uint32_t low = v & 0xffffu;
+        if (low > VMM_POOL_BYTES)
+            continue;
+
+        if (!vmm_fix_reported) {
+            fprintf(stderr, "isp_shim: vmm alloc: размер %u (0x%08x) -> %u (0x%04x), "
+                    "слово %u: верхнее полуслово — мусор\n",
+                    (unsigned)v, (unsigned)v, (unsigned)low, (unsigned)low, i);
+            vmm_fix_reported = 1;
+        }
+        w[i] = low;
+        fixed = 1;
+    }
+    return fixed;
+}
+
+/* --------------------------------------------------- адреса регистров ISP
+ * Почему это здесь. isp_core_init должна узнать физические адреса регистров командой
+ * ioctl 0x0000690a (nr=10), но драйвер её не знает (в таблице есть nr=9 и nr=15, десятая
+ * пропущена). Структура остаётся незаполненной, и в mmap уходит мусор: 0x438 = 1080,
+ * высота кадра вместо адреса. Сами адреса зашиты в libispcore константами и на железе
+ * отображаются без нареканий — проверено пробником memtest.
+ *
+ * Поэтому шим подставляет адрес сам. Опознаём вызов по длине: она в коде задана
+ * константой (mov r2, #8960 и mov r2, #40960) и приходит неискажённой — ошибочен только
+ * адрес. Подменяем лишь при невыровненном смещении: правильное не трогаем, чтобы правка
+ * сама себя отключила, если библиотека однажды начнёт присылать верное значение.
+ */
+static const struct {
+    size_t        len;      /* длина отображения: ею и опознаём вызов */
+    unsigned long phys;     /* физический адрес регистров (константа из libispcore) */
+    const char   *what;
+} isp_reg_map[] = {
+    {  8960, 0xe8400000ul, "ispp_reg"  },
+    { 40960, 0xe8500000ul, "isp_reg"   },
+};
+#define NREGMAP (sizeof isp_reg_map / sizeof isp_reg_map[0])
+
+static int regmap_reported[NREGMAP];
+
 /* --------------------------------------------------------------- mmap: диагностика
  * isp_core_init падает на isp_mmap (ошибка 0xa008400b: источник 0xa0 — библиотека, то есть
  * до ядра не дошло). isp_mmap зовёт mmap напрямую, а дескриптор получает снаружи — ровно
@@ -208,6 +333,23 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
     if (!real_mmap)
         real_mmap = (void *(*)(void *, size_t, int, int, int, off_t))dlsym(RTLD_NEXT, "mmap");
 
+    /* Подмена адреса регистров: только на /dev/mem, только при невыровненном смещении
+     * и только для длин, которые libispcore задаёт константами. */
+    if (fd >= 0 && (off & 0xfff) && strcmp(fd_dev(fd), "/dev/mem") == 0) {
+        for (unsigned i = 0; i < NREGMAP; i++) {
+            if (isp_reg_map[i].len != len)
+                continue;
+            if (!regmap_reported[i]) {
+                fprintf(stderr, "isp_shim: %s: адрес 0x%lx -> 0x%lx "
+                        "(драйвер не знает ioctl nr=10, адрес не пришёл)\n",
+                        isp_reg_map[i].what, (unsigned long)off, isp_reg_map[i].phys);
+                regmap_reported[i] = 1;
+            }
+            off = (off_t)isp_reg_map[i].phys;
+            break;
+        }
+    }
+
     void *const rc = real_mmap(addr, len, prot, flags, fd, off);
 
     /* Невыровненное смещение на /dev/mem: ядро обязано ответить EINVAL (mmap требует
@@ -216,6 +358,14 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
      * кадра вместо адреса. Сами адреса зашиты в libispcore константами (0xe8400000 и
      * 0xe8500000) и на железе отображаются без вопросов — проверено пробником memtest.
      * Поэтому здесь подменять нечего вслепую: сначала показываем, что именно пришло. */
+    /* Диагностика: порядок аргументов mmap в ARM EABI — пятый (fd) и шестой (off) идут
+     * через стек, поэтому путаница именно в них наиболее вероятна. Печатаем всё. */
+    if (fd >= 0 && getenv("ISP_SHIM_MMAP") != NULL)
+        fprintf(stderr, "isp_shim: mmap(addr=%p, len=%zu, prot=0x%x, flags=0x%x, "
+                "fd=%d = %s, off=0x%lx)\n",
+                addr, len, (unsigned)prot, (unsigned)flags, fd, fd_dev(fd),
+                (unsigned long)off);
+
     if (fd >= 0 && rc == MAP_FAILED && (off & 0xfff))
         fprintf(stderr, "isp_shim: ВНИМАНИЕ mmap off=0x%lx не кратно 4096 "
                 "(0x%lx = %lu — похоже на размер кадра, а не адрес)\n",
@@ -282,6 +432,29 @@ int ioctl(int fd, int request_signed, ...)
         const int dev = vpss_dev();
         return real_ioctl(dev >= 0 ? dev : fd, (int)to, arg);
     }
+
+    /* Починка размера выключена: правка по величине задевает не то поле. Подробности
+     * в doc/fullhan-api.md — isp_malloc печатает 0xfe0f8100 как «свободный размер», то
+     * есть это внутренний счётчик библиотеки, а не аргумент выделения. Оставлено для
+     * истории; включать только вместе с точным знанием раскладки 80-байтовой структуры. */
+    if (request == VMM_IOC_ALLOC && getenv("ISP_SHIM_FIX_VMM") != NULL)
+        vmm_fix_size(arg);
+
+    /* Сперва посмотреть, что в структуре: длина с мусором видна в dmesg
+     * (do_mmap_pgoff ... 4043079680), найдём её слово и починим прицельно. */
+    if (request == VMM_IOC_REMAP && getenv("ISP_SHIM_DUMP_VMM") != NULL)
+        vmm_dump("vmm remap до отправки", arg);
+
+    /* Починка длины: и для alloc, и для remap — структура у них одна. */
+    if (request == VMM_IOC_REMAP || request == VMM_IOC_ALLOC)
+        vmm_fix_len(arg);
+
+    /* Диагностика чужих команд: нужно поймать номер выделения памяти в vmm (mmb_alloc
+     * приходит из libvmm, в ispcore его вызова нет). Только по просьбе, чтобы не шуметь. */
+    if (getenv("ISP_SHIM_ALL") != NULL)
+        fprintf(stderr, "isp_shim: ioctl fd=%d (%s) 0x%08lx: тип '%c' nr=%u размер=%u\n",
+                fd, fd_dev(fd), request, (char)IOC_TYPE(request),
+                (unsigned)IOC_NR(request), (unsigned)IOC_SIZE(request));
 
     /* Чужие команды (не ISP и не VPSS) пропускаем не глядя: шим должен быть незаметен
      * для кодера, vmm, i2c и всего остального. */

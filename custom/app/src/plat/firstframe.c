@@ -24,6 +24,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <linux/i2c.h>
+#include <linux/i2c-dev.h>
 
 /* ---------------------------------------------------------------------------
  * Прототипы SDK.
@@ -56,6 +58,9 @@ extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align
 #define T_GET_SYS_SIZE  0xc0085401u /* 8 б:  {size, cached} — сколько памяти нужно кодеру */
 #define T_QUERY_CHN_MEM 0xc0145402u /* 20 б: {chan, <out>, w, h, codec} — память канала */
 #define T_CREATE_CHN    0xc01c5403u /* 28 б: {chan, phys, virt, size, w, h, codec} */
+#define T_SET_CHN_CONFIG 0xc0485405u /* 72 б: настройка канала; без неё он не кодирует */
+#define T_SET_RC_ATTR    0xc06c540cu /* 108 б: канал + 26 слов структуры битрейта */
+#define T_START_RECV     0xc0045407u /* 4 б: &chan — начать приём картинки */
 
 /* codec в структурах драйвера: 0 = H.264, 1 = H.265. Это НЕ битовая маска enc_type
  * (0x14/0x28) — та живёт уровнем выше, в библиотеке, и разводит вызов по устройствам. */
@@ -260,8 +265,106 @@ static void create_chn(int fd)
         return;
     }
     printf("  ok    CREATE_CHN — канал создан\n");
-    printf("        Дальше по протоколу: SET_CHN_CONFIG (0xc0485405, 72 б) — без него\n"
-           "        канал не кодирует, — затем SET_RC_ATTR, BindVpu2Enc, START_RECV_PIC.\n");
+
+    /* SET_CHN_CONFIG, 72 байта = 18 слов. Без него канал не кодирует и не привязывается.
+     * Диапазоны полей сняты перебором, имена — из сообщений драйвера в dmesg:
+     *   codec  — здесь МАСКА (4 = H.264, 8 = H.265), не 0/1 как в CREATE_CHN;
+     *   profile — только 66/77/100 для H.264 ([H264]profile(N) not support!);
+     *   frame time (старшие 16 бит слова 9) — обязан быть != 0 (need:[1~65535]). */
+    uint32_t cfg[18];
+    memset(cfg, 0, sizeof cfg);
+    cfg[0] = CHAN;
+    cfg[1] = 4;                      /* маска H.264 */
+    cfg[2] = W;  cfg[3] = H;
+    cfg[4] = W;  cfg[5] = H;
+    cfg[6] = 25;                     /* gop, ненулевой */
+    cfg[7] = 66;                     /* profile baseline */
+    cfg[8] = 35;                     /* init qp, < 52 */
+    cfg[9] = 25u | (1u << 16);       /* fps | frame time << 16 */
+    rc = ioctl(fd, T_SET_CHN_CONFIG, cfg);
+    if (rc != 0) {
+        printf("  СБОЙ  SET_CHN_CONFIG: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        fails++;
+        return;
+    }
+    printf("  ok    SET_CHN_CONFIG\n");
+
+    /* SET_RC_ATTR, 108 байт = 27 слов (канал первым, дальше 26 слов структуры).
+     * На ЭТОМ чипе работает только hw_rc_type = 2 — остальные 0..6 дают 0x81024003.
+     * Слово 12 — max_delay, драйвер требует 1..60 ([INVALID_PARAM]max_delay:0,need:[1~60]).
+     * Это расходится с раскладкой из разбора прошивки 2024, где в слове 12 стоит min_qp:
+     * там другая сборка, поэтому проверять надо на своём железе. */
+    uint32_t rcattr[27];
+    memset(rcattr, 0, sizeof rcattr);
+    rcattr[0]  = CHAN;
+    rcattr[1]  = 2;                  /* hw_rc_type: единственный поддержанный */
+    rcattr[3]  = 1024;               /* битрейт, кбит/с */
+    rcattr[7]  = 25;                 /* framerate_num */
+    rcattr[8]  = 1;                  /* framerate_den */
+    rcattr[9]  = 25;                 /* gop */
+    rcattr[12] = 25;                 /* max_delay, 1..60 */
+    rc = ioctl(fd, T_SET_RC_ATTR, rcattr);
+    if (rc != 0) {
+        printf("  СБОЙ  SET_RC_ATTR: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        fails++;
+        return;
+    }
+    printf("  ok    SET_RC_ATTR (CBR 1024 кбит/с, 25 fps)\n");
+
+    uint32_t ch = CHAN;
+    rc = ioctl(fd, T_START_RECV, &ch);
+    if (rc != 0) {
+        printf("  СБОЙ  START_RECV_PIC: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        fails++;
+        return;
+    }
+    printf("  ok    START_RECV_PIC — кодер настроен и ждёт картинку\n");
+    printf("        Кадров пока не будет: на входе нет VPSS. Сенсор жив (Chip ID по I2C\n"
+           "        читается), но ISP не запущен — это пункт 4.3, hal_vi_start.\n");
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Жив ли сенсор на шине I2C.
+ *
+ * Кодер настроен, но кадров нет, потому что на входе нет картинки. Проверяем, что
+ * дело именно в софте захвата, а не в железе: читаем Chip ID cv2003 напрямую.
+ * Драйвер сенсора — наш (SDK его не содержит), таблицы в custom/sensor/cv2003_regs.txt.
+ */
+static void check_sensor(void)
+{
+    printf("\n== 5. Сенсор cv2003 на /dev/i2c-0 (адрес 0x35)\n");
+
+    int fd = open("/dev/i2c-0", O_RDWR);
+    if (fd < 0) {
+        printf("  СБОЙ  не открывается /dev/i2c-0\n");
+        fails++;
+        return;
+    }
+    ioctl(fd, I2C_TENBIT, 0);
+    ioctl(fd, I2C_SLAVE, 0x35);
+
+    /* Chip ID: 0x307a == 0x02 либо 0x20, 0x3138 == 0x03 (custom/sensor/cv2003_regs.txt) */
+    const uint16_t regs[2] = { 0x307a, 0x3138 };
+    uint8_t got[2] = { 0, 0 };
+    int ok = 1;
+    for (unsigned i = 0; i < 2; i++) {
+        uint8_t a[2] = { regs[i] >> 8, regs[i] & 0xff };
+        struct i2c_msg m[2] = {
+            { .addr = 0x35, .flags = 0,        .len = 2, .buf = a },
+            { .addr = 0x35, .flags = I2C_M_RD, .len = 1, .buf = &got[i] },
+        };
+        struct i2c_rdwr_ioctl_data d = { .msgs = m, .nmsgs = 2 };
+        if (ioctl(fd, I2C_RDWR, &d) < 0) ok = 0;
+    }
+    close(fd);
+
+    if (ok && (got[0] == 0x02 || got[0] == 0x20) && got[1] == 0x03)
+        printf("  ok    Chip ID сошёлся: 0x307a=0x%02x, 0x3138=0x%02x — сенсор жив\n",
+               got[0], got[1]);
+    else {
+        printf("  СБОЙ  Chip ID не сошёлся: 0x307a=0x%02x, 0x3138=0x%02x\n", got[0], got[1]);
+        fails++;
+    }
 }
 
 int main(void)
@@ -291,6 +394,8 @@ int main(void)
         create_chn(fd);
     }
     close(fd);
+
+    check_sensor();
 
     printf("\n== итог: %s\n", fails ? "есть сбои, см. выше" : "все шаги прошли");
     return fails ? 1 : 0;

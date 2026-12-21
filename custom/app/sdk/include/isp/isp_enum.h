@@ -11,9 +11,9 @@ extern "C"
 
 /*-------format setting------------*/
 /**
- * @brief bit[0]~bit[7]　传入帧率设置([0~199]12.5fps,15fps,20fps,25fps,30fps,40fps,50fps,60fps,120fps,240fps,220fps,110fps,180fps...;[200~255]user defined)
- *        bit[8]~bit[15]　传入幅面设置([0~199]720P,960P,1080P,1600*1200,1536*1536,1536P,400w,500w,800w,270P,540P,2304*1296,192*192,384*384,640*480,3072*1728,2592*1440,3840*2160;[200~255]:user defined)
- *        bit[16]~bit[23]　传入sensor属性(目前bit16配０代表非宽动态，１代表宽动态)
+ * @brief bit[0]~bit[7]   frame rate index ([0~199] 12.5fps,15fps,20fps,25fps,30fps,40fps,50fps,60fps,120fps,240fps,220fps,110fps,180fps...; [200~255] user defined)
+ *        bit[8]~bit[15]  frame size index ([0~199] 720P,960P,1080P,1600*1200,1536*1536,1536P,400w,500w,800w,270P,540P,2304*1296,192*192,384*384,640*480,3072*1728,2592*1440,3840*2160; [200~255] user defined)
+ *        bit[16]~bit[23] sensor attributes (currently bit16: 0 = linear, 1 = WDR)
  */
 
 enum FORMAT

@@ -19,7 +19,7 @@ int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value);
 /* Настройка приёмника MIPI (стоковый mipi_init). lanes — число линий MIPI,
  * mode_param — второй байт записи таблицы режимов; оба сток берёт из таблицы
  * своего драйвера сенсора. Открывает и закрывает свой дескриптор /dev/isp. */
-int isp_mipi_init(unsigned lanes, unsigned mode_param);
+int isp_mipi_init(unsigned lanes, unsigned rate_code, int wdr);
 
 /* Запуск ISP в драйвере (ioctl 0x690a -> isp_start). Стоковый isp_core_init
  * шлёт его первым, до отображения регистров. */

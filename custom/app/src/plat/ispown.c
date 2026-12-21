@@ -77,7 +77,9 @@
  * (tbl.byte13). Таблица лежит в .bss, значения в образе нет; нуль — то же,
  * что у остальных полей линейного режима. Если приёмник не заведётся, это
  * первое, что стоит перебрать (значения малые: 0..3). */
-#define MIPI_MODE_PARAM 0
+/* Код скорости передачи MIPI для регистра 0x28. Таблица из isp.ko
+ * (.rodata+0x2a9c): 9 = 800~999 Mbps — столько держит живой сток. */
+#define MIPI_RATE_CODE_DEFAULT 9
 
 struct isp_counters {
 	long ispp_start, ispp_end, ipf_start, ipf_end, overflow;
@@ -162,6 +164,7 @@ int main(int argc, char **argv)
 {
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
+	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
@@ -178,13 +181,16 @@ int main(int argc, char **argv)
 			no_start = 1;
 		else if (!strcmp(argv[i], "--no-mipi"))
 			no_mipi = 1;
+		else if (!strcmp(argv[i], "--rate-code") && i + 1 < argc)
+			rate_code = (unsigned)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
 				"использование: %s [--regs-only] [--no-sensor]"
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
-				" [--no-start] [--no-mipi] [--hold N]\n",
+				" [--no-start] [--no-mipi] [--rate-code N]"
+				" [--hold N]\n",
 				argv[0]);
 			return 2;
 		}
@@ -249,7 +255,7 @@ int main(int argc, char **argv)
 			if (attr(nm, &v) == 0 && v)
 				lanes = v;
 		}
-		if (isp_mipi_init(lanes, MIPI_MODE_PARAM) < 0) {
+		if (isp_mipi_init(lanes, rate_code, 0) < 0) {
 			isp_sensor_down();
 			isp_core_close();
 			close(ispfd);

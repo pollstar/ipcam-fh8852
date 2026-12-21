@@ -213,10 +213,32 @@ int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value)
 #define ISP_IOC_MIPI_CFG_A 0x40066955u	/* _IOR('i', 85, 6) */
 #define ISP_IOC_MIPI_CFG_B 0x40036954u	/* _IOR('i', 84, 3) */
 
-int isp_mipi_init(unsigned lanes, unsigned mode_param)
+int isp_mipi_init(unsigned lanes, unsigned rate_code, int wdr)
 {
-	uint8_t a[6] = { 0, 0, 0, 0, 0, 0 };
-	uint8_t b[3] = { 0, 0, 0 };
+	/* Сток держит один буфер на 8 байт (sub sp,sp,#8) и шлёт в него обе
+	 * команды подряд: вторая переписывает только байты [1] и [2], а
+	 * остальные остаются от первой.
+	 *
+	 * Раскладку задают обработчики в isp.ko:
+	 *   mipiWrap_Init (0x1a468), первая команда 0x40066955 —
+	 *     cfg[1] -> бит 0, cfg[2] -> бит 1, cfg[3] -> бит 2,
+	 *     cfg[5] -> биты 12..13, cfg[4] -> биты 16..17, плюс вшитое
+	 *     0x6800000;
+	 *   mipiCtrl_Init (0x1a38c), вторая команда 0x40036954 —
+	 *     cfg[2] = число линий, допустимы только 1, 2 и 4
+	 *     (ldrb r3,[r0,#2]; cmp r3,#4; cmpne (r3-1),#1; bhi отказ),
+	 *     cfg[1] -> регистр 0x28, размноженный по четырём байтам.
+	 *
+	 * Структуру заполняет драйвер сенсора (cv2003 — 0x3860c8):
+	 *   +0  = tbl.byte12        -> cfg[1] первой команды
+	 *   +4  = WDR ? 1 : 0      -> cfg[2]
+	 *   +8  = 1 (константа)    -> cfg[3]
+	 *   +12 = 0                -> cfg[4]
+	 *   +16 = WDR ? 1 : 0      -> cfg[5]
+	 *   +20 = tbl.byte13       -> число линий во второй команде
+	 * Таблица режимов лежит в .bss, поэтому byte12/byte13 в образе нет:
+	 * число линий знает сам драйвер сенсора, а phy_mode подбирается. */
+	uint8_t cfg[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	int fd, rc = 0;
 
 	/* Отдельный дескриптор — как у стока. */
@@ -226,28 +248,36 @@ int isp_mipi_init(unsigned lanes, unsigned mode_param)
 		return -1;
 	}
 
-	/* Линейный режим: WDR выключен, так что cfg[1] и cfg[4] нулевые,
-	 * а cfg[2] — стоковая константа 1. */
-	a[1] = 0;		/* WDR бит 0 */
-	a[2] = 0;		/* WDR бит 1 */
-	a[3] = 1;		/* cfg[2], константа стока */
-	a[4] = 0;		/* cfg[3] */
-	a[5] = 0;		/* cfg[4], WDR */
+	cfg[1] = 0;			/* tbl.byte12, бит 0 */
+	cfg[2] = wdr ? 1 : 0;		/* бит 1 */
+	cfg[3] = 1;			/* константа стока, бит 2 */
+	cfg[4] = 0;			/* биты 16..17 */
+	cfg[5] = wdr ? 1 : 0;		/* биты 12..13 */
 
-	b[1] = (uint8_t)lanes;		/* cfg[0] = tbl.byte12 */
-	b[2] = (uint8_t)mode_param;	/* cfg[5] = tbl.byte13 */
-
-	if (ioctl(fd, ISP_IOC_MIPI_CFG_A, a) != 0) {
+	if (ioctl(fd, ISP_IOC_MIPI_CFG_A, cfg) != 0) {
 		fprintf(stderr, "mipi: ioctl 0x%08x: %s\n",
 			ISP_IOC_MIPI_CFG_A, strerror(errno));
 		rc = -1;
-	} else if (ioctl(fd, ISP_IOC_MIPI_CFG_B, b) != 0) {
-		fprintf(stderr, "mipi: ioctl 0x%08x: %s\n",
-			ISP_IOC_MIPI_CFG_B, strerror(errno));
-		rc = -1;
 	} else {
-		printf("mipi: приёмник настроен (линий %u, параметр режима %u)\n",
-		       lanes, mode_param);
+		/* Вторая команда — в тот же буфер, поверх первой.
+		 * cfg[1] уходит в регистр 0x28, размноженный по четырём
+		 * байтам (mipiCtrl_Init, 1a420..1a434). Его младший байт —
+		 * код скорости передачи: mipi_proc_show (19c44) читает тот
+		 * же регистр и ищет код в таблице из 12 записей
+		 * (.rodata+0x2a9c). Живой сток держит 800~999 Mbps = код 9,
+		 * что сходится с 1920x1080@25, 10 бит, одна линия. */
+		cfg[1] = (uint8_t)rate_code;
+		cfg[2] = (uint8_t)lanes;	/* tbl.byte13 */
+
+		if (ioctl(fd, ISP_IOC_MIPI_CFG_B, cfg) != 0) {
+			fprintf(stderr, "mipi: ioctl 0x%08x: %s\n",
+				ISP_IOC_MIPI_CFG_B, strerror(errno));
+			rc = -1;
+		} else {
+			printf("mipi: приёмник настроен "
+			       "(линий %u, скорость код %u, WDR %s)\n",
+			       lanes, rate_code, wdr ? "вкл" : "выкл");
+		}
 	}
 
 	close(fd);

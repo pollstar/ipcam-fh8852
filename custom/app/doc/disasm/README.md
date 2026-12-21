@@ -10,6 +10,8 @@
 | `ispcore.txt` | наша `libispcore.so` V1.1.0.P12 | `custom/app/sdk/lib` |
 | `libisp.txt` | наша `libisp.so` | то же |
 | `isp_ioctl.txt` | `isp.ko`, таблица из 95 команд типа `'i'` | модуль с камеры |
+| `isp.ko` | сам модуль ISP | `/usr/app/driver/isp.ko` на камере |
+| `isp_ko.txt` | его дизассемблирование — обработчики команд целиком | `objdump -d isp.ko` |
 | `mp.txt` | `libdsp.so` (VENC/VPSS/SYS) | `custom/app/sdk/lib` |
 | `again_tbl.txt` | таблица усиления сенсора | снято со стока |
 

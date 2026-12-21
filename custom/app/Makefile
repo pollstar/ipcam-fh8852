@@ -56,7 +56,8 @@ LDLIBS := -lpthread -ldl -lrt -lm
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 # Пробники со своим main() в приложение не входят — у каждого своя цель.
 PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c \
-             $(APP)/src/plat/memsize.c $(APP)/src/plat/memtest.c $(APP)/src/plat/bufmap.c
+             $(APP)/src/plat/memsize.c $(APP)/src/plat/memtest.c $(APP)/src/plat/bufmap.c \
+             $(APP)/src/plat/ispown.c
 PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
@@ -66,7 +67,7 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe viprobe sensor-regs
+.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs
 all: $(OUT)/vrec
 
 # ---------- пробник видеотракта ----------
@@ -151,6 +152,29 @@ $(BUILD)/bufmap: $(BUFMAP_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(BUFMAP_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
 	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
 	@echo "собрано: $@"
+
+# ispown — свой ISP поверх /dev/mem, по стоковой схеме, БЕЗ libisp/libispcore.
+# Вендорские библиотеки V1.1.0.P12 на этой плате неработоспособны: требуют девять
+# отображений с неизвестными физадресами (doc/fullhan-api.md, «разбор стока
+# объяснил тупик»). Сток обходится одним отображением 0xe8400000+0x3240 и прямой
+# записью регистров — это и воспроизводит isp_core.c.
+#
+# Отсюда и состав: ни одной вендорской библиотеки, только libc. Это единственная
+# цель в проекте, которой не нужен ни SDK, ни обёртка над __assert.
+ISPOWN_SRC := $(APP)/src/plat/ispown.c $(APP)/src/plat/isp_core.c
+
+ispown: $(BUILD)/ispown
+$(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h | $(BUILD)
+	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(ISPOWN_SRC) $(LDFLAGS) -o $@
+	@echo "собрано: $@"
+
+# ---------- генерация таблиц регистров ISP ----------
+# Источник правды — дизассемблирование стокового ipcam; заголовок из него делает
+# скрипт. Руками 639 регистров и две кривые не переписываем. Сборка ispown
+# проверяет актуальность сама (--check), так что забыть пересоздать не выйдет.
+isp-regs:
+	python3 -I $(APP)/../tools/gen_isp_regs.py
 
 # ---------- генерация таблиц сенсора ----------
 # Источник правды — текстовые файлы в custom/sensor (там комментарии про VTS, fps и

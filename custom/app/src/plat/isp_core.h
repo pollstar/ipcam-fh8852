@@ -1,0 +1,28 @@
+/*
+ * isp_core.h — свой ISP поверх /dev/mem, минуя libisp/libispcore.
+ * Разбор схемы и происхождение чисел — в шапке isp_core.c.
+ */
+#ifndef ISP_CORE_H
+#define ISP_CORE_H
+
+#include <stdint.h>
+
+/* Отобразить блок регистров ISP (0xe8400000, 0x3240). Повторный вызов — не ошибка. */
+int isp_core_open(void);
+void isp_core_close(void);
+
+/* Залить стоковые таблицы регистров и задать геометрию. Отображает сам. */
+int isp_core_init(uint32_t width, uint32_t height);
+
+/* Только геометрия: вход, выход и обрезка. Требует уже отображённых регистров. */
+int isp_set_geometry(uint32_t width, uint32_t height);
+
+/* Пустить конвейер — стоковый Isp_PkgEnable. */
+int isp_core_start(void);
+
+/* Доступ к одному регистру: для пробников и отладки.
+ * read возвращает 0, если регистры не отображены или смещение за пределами. */
+uint32_t isp_core_read(uint32_t off);
+int isp_core_write(uint32_t off, uint32_t val);
+
+#endif /* ISP_CORE_H */

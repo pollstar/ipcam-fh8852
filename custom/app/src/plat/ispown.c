@@ -1,0 +1,196 @@
+/*
+ * ispown.c — пробник своего ISP: поднимает ISP через /dev/mem, без libispcore.
+ *
+ * Что проверяет и чем отличается от viprobe
+ * -----------------------------------------
+ * viprobe поднимает вход через вендорские libisp/libispcore и упирается в то,
+ * что те требуют девять отображений с неизвестными физадресами. Здесь ISP
+ * настраивается своим кодом по стоковой схеме (isp_core.c), а от вендорского
+ * SDK остаётся только сенсор и VPSS.
+ *
+ * Признак успеха — не «вызовы вернули 0», а движение счётчиков кадров в
+ * /proc/driver/isp: IPF PIC_START/PIC_END и ISPP PIC_START/PIC_END. Поэтому
+ * пробник читает их до и после и печатает разницу: если ISP считает кадры,
+ * тракт входа живой.
+ *
+ *   custom/tools/build.sh ispown        собрать
+ *   custom/tools/probe_run.sh ispown    залить и запустить
+ *
+ * Шаги:
+ *   --regs-only   только отобразить регистры и показать несколько, без записи;
+ *                 безопасная проверка, что адрес верен и железо отвечает
+ *   --no-sensor   настроить ISP, но сенсор не трогать: проверка, что запись
+ *                 регистров сама по себе не роняет ядро
+ *   (по умолчанию) полный путь: ISP -> сенсор -> пуск -> счётчики
+ *
+ * Осторожность не лишняя: запись в регистры ISP при неверном адресе или
+ * порядке уже вешала эту камеру намертво (см. doc/fullhan-api.md, «не
+ * подменять размер буфера ISP»), поэтому шаги разделены и по умолчанию
+ * пробник ничего не пишет дольше, чем нужно для замера.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "isp_core.h"
+
+/* Разрешение: ISP и VPSS у стока работают на 1080p, сенсор cv2003 больше не
+ * умеет (четыре таблицы режимов, все 1080p). 1440p — апскейл в VPSS. */
+#define ISP_W 1920
+#define ISP_H 1080
+
+struct isp_counters {
+	long ispp_start, ispp_end, ipf_start, ipf_end, overflow;
+	int ok;
+};
+
+/* Счётчики кадров из /proc/driver/isp. Разбираем по подстроке, а не по номеру
+ * строки: формат вывода зависит от версии драйвера. */
+static struct isp_counters read_counters(void)
+{
+	struct isp_counters c;
+	memset(&c, 0, sizeof(c));
+
+	FILE *f = fopen("/proc/driver/isp", "r");
+	if (!f) {
+		perror("/proc/driver/isp");
+		return c;
+	}
+
+	char line[256];
+	int in_history = 0;
+	while (fgets(line, sizeof(line), f)) {
+		/* В файле два блока с похожими именами: текущий и HISTORY TOTAL.
+		 * Нужен первый — он обнуляется при сбросе и показывает текущий ход. */
+		if (strstr(line, "HISTORY TOTAL"))
+			in_history = 1;
+		if (in_history)
+			continue;
+
+		long v;
+		const char *colon = strrchr(line, ':');
+		if (!colon || sscanf(colon + 1, "%ld", &v) != 1)
+			continue;
+
+		if (strstr(line, "ISPP PIC_START"))
+			c.ispp_start = v;
+		else if (strstr(line, "ISPP PIC_END"))
+			c.ispp_end = v;
+		else if (strstr(line, "IPF PIC_START"))
+			c.ipf_start = v;
+		else if (strstr(line, "IPF PIC_END"))
+			c.ipf_end = v;
+		else if (strstr(line, "ISPP OVERFLOW"))
+			c.overflow = v;
+	}
+	fclose(f);
+	c.ok = 1;
+	return c;
+}
+
+static void print_counters(const char *tag, const struct isp_counters *c)
+{
+	printf("%s: ISPP %ld/%ld  IPF %ld/%ld  overflow %ld\n", tag,
+	       c->ispp_start, c->ispp_end, c->ipf_start, c->ipf_end, c->overflow);
+}
+
+/* Несколько показательных регистров: ID, гамма-таблица, геометрия, пуск. */
+static void dump_regs(void)
+{
+	static const struct {
+		uint32_t off;
+		const char *what;
+	} probe[] = {
+		{ 0x0000, "ID ревизии" },
+		{ 0x0080, "гамма [0]" },
+		{ 0x0100, "pkg ctrl" },
+		{ 0x0034, "pkg mode" },
+		{ 0x0130, "размер входа" },
+		{ 0x0138, "размер ISP" },
+		{ 0x0694, "кривая гаммы [0]" },
+		{ 0x1a40, "кривая LTM [0]" },
+	};
+
+	for (size_t i = 0; i < sizeof(probe) / sizeof(probe[0]); i++)
+		printf("  [0x%04x] %-18s = 0x%08x\n", probe[i].off, probe[i].what,
+		       isp_core_read(probe[i].off));
+}
+
+int main(int argc, char **argv)
+{
+	int regs_only = 0, no_sensor = 0;
+
+	for (int i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--regs-only"))
+			regs_only = 1;
+		else if (!strcmp(argv[i], "--no-sensor"))
+			no_sensor = 1;
+		else {
+			fprintf(stderr, "использование: %s [--regs-only] [--no-sensor]\n",
+				argv[0]);
+			return 2;
+		}
+	}
+
+	if (isp_core_open() < 0)
+		return 1;
+
+	printf("\n-- регистры до настройки --\n");
+	dump_regs();
+
+	if (regs_only) {
+		printf("\n--regs-only: ничего не записано\n");
+		isp_core_close();
+		return 0;
+	}
+
+	struct isp_counters before = read_counters();
+	print_counters("\nсчётчики до", &before);
+
+	printf("\n-- настройка ISP --\n");
+	if (isp_core_init(ISP_W, ISP_H) < 0) {
+		isp_core_close();
+		return 1;
+	}
+
+	printf("\n-- регистры после настройки --\n");
+	dump_regs();
+
+	if (no_sensor) {
+		printf("\n--no-sensor: сенсор не трогаем, конвейер не пускаем\n");
+		isp_core_close();
+		return 0;
+	}
+
+	printf("\n-- пуск конвейера --\n");
+	if (isp_core_start() < 0) {
+		isp_core_close();
+		return 1;
+	}
+
+	/* Две секунды: при 25 к/с этого хватит, чтобы счётчики ушли заметно
+	 * вперёд, и мало, чтобы что-то переполнилось. */
+	sleep(2);
+
+	struct isp_counters after = read_counters();
+	print_counters("\nсчётчики после", &after);
+
+	if (before.ok && after.ok) {
+		long d_ipf = after.ipf_start - before.ipf_start;
+		long d_ispp = after.ispp_start - before.ispp_start;
+		printf("\nприрост за 2 с: IPF %+ld, ISPP %+ld\n", d_ipf, d_ispp);
+		if (d_ipf > 0 || d_ispp > 0)
+			printf("ISP СЧИТАЕТ КАДРЫ — вход живой\n");
+		else
+			printf("кадров нет: ISP настроен, но картинка в него не идёт"
+			       " (ожидаемо без сенсора — его поднимает viprobe)\n");
+	}
+
+	printf("\n-- регистры напоследок --\n");
+	dump_regs();
+
+	isp_core_close();
+	return 0;
+}

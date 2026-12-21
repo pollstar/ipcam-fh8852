@@ -118,23 +118,13 @@ int isp_core_get_buf_size(uint32_t width, uint32_t height)
             real_##name = (int (*)(__VA_ARGS__))dlsym(RTLD_NEXT, #name);        \
     }
 
-TRACE_WRAP(isp_core_alloc_buf_addr, void *, unsigned, unsigned)
 TRACE_WRAP(common_init, void *)
 TRACE_WRAP(isp_startup, void *, void *)
 
 static int trace_on(void) { return getenv("ISP_SHIM_TRACE_INIT") != NULL; }
 
-int isp_core_alloc_buf_addr(void *ctx, unsigned a, unsigned b)
-{
-    init_isp_core_alloc_buf_addr();
-    if (!real_isp_core_alloc_buf_addr)
-        return -1;
-    const int rc = real_isp_core_alloc_buf_addr(ctx, a, b);
-    if (trace_on())
-        fprintf(stderr, "isp_trace: isp_core_alloc_buf_addr(%p, %u, %u) = %d (0x%08x)%s\n",
-                ctx, a, b, rc, (unsigned)rc, rc ? "  <-- ОТКАЗ" : "");
-    return rc;
-}
+/* isp_core_alloc_buf_addr перехватывается в isp_alloc_shim.c: там и обход,
+ * и трассировка — две её реализации линковщик не примет. */
 
 int common_init(void *ctx)
 {

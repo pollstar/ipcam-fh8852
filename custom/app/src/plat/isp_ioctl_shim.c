@@ -450,6 +450,30 @@ int ioctl(int fd, int request_signed, ...)
     if (request == VMM_IOC_REMAP || request == VMM_IOC_ALLOC)
         vmm_fix_len(arg);
 
+    /* Три команды наполняют таблицу размеров модулей (Buffer_ModuleBufferSizeCacluate):
+     * nr=33, nr=38 (его размер чиним) и nr=58. Если какая-то вернёт ошибку, таблица
+     * останется с мусором, и Buffer_TotalSizeCacluate насчитает невозможное. Смотрим
+     * результаты: ISP_SHIM_TRACE_TBL=1. */
+    if (getenv("ISP_SHIM_TRACE_TBL") != NULL && IOC_TYPE(request) == 'i') {
+        const unsigned nr = (unsigned)IOC_NR(request);
+        if (nr == 33 || nr == 38 || nr == 58) {
+            const unsigned long to = (nr == 38) ? 0x80306926ul : request;
+            const int rc = real_ioctl(fd, (int)to, arg);
+            fprintf(stderr, "isp_tbl: nr=%u (0x%08lx) = %d%s\n",
+                    nr, to, rc, rc ? "  <-- ОШИБКА" : "");
+            /* Что драйвер положил в буфер: по этим числам и считается нужный размер. */
+            if (arg && IOC_SIZE(to) >= 4) {
+                const uint32_t *w = (const uint32_t *)arg;
+                const unsigned n = IOC_SIZE(to) / 4;
+                fprintf(stderr, "         данные (%u слов):", n);
+                for (unsigned k = 0; k < n && k < 12; k++)
+                    fprintf(stderr, " %08x", w[k]);
+                fprintf(stderr, "\n");
+            }
+            return rc;
+        }
+    }
+
     /* Диагностика чужих команд: нужно поймать номер выделения памяти в vmm (mmb_alloc
      * приходит из libvmm, в ispcore его вызова нет). Только по просьбе, чтобы не шуметь. */
     if (getenv("ISP_SHIM_ALL") != NULL)

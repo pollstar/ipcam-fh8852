@@ -100,8 +100,16 @@ static const struct {
     { 0x800c6929ul, 0x80086929ul,  8, "GET_CHIP_INFO"        },
     { 0x8010690eul, 0x8014690eul, 20, "VI_STAT/MIRROR"       },
     { 0x802c6926ul, 0x80306926ul, 48, "BUFFER_SIZE_CALC"     },
-    { 0x40486940ul, 0x40046940ul,  4, "CHECK_CORE_STATUS"    },
-    { 0x4048693ful, 0x4004693ful,  4, "BUFFER_ADDRESS"       },
+    /* Эти две подмены НЕВЕРНЫ и отключены. 0x40486940 — запрос 72-байтовой
+     * структуры с адресами буферов, а драйверная 0x40046940 с тем же nr —
+     * совсем другая команда: блокирующее ожидание прерывания
+     * (init_wait_entry/prepare_to_wait_event/schedule_timeout/finish_wait),
+     * принимает 4-байтовый таймаут. Подмена уводила isp_core_get_buffer_address
+     * в вечное ожидание. В обычном прогоне обе команды не вызываются вовсе
+     * (проверено трассировкой), поэтому вреда до сих пор не было.
+     * { 0x40486940ul, 0x40046940ul,  4, "CHECK_CORE_STATUS"    },
+     * { 0x4048693ful, 0x4004693ful,  4, "BUFFER_ADDRESS"       },
+     */
     { 0x40046936ul, 0xc0086936ul,  8, "CORE_RUN"             },
     { 0x00006941ul, 0x40026941ul,  2, "CLEAR_USER_BUF_INFO"  },
 };

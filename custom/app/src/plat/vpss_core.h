@@ -1,0 +1,40 @@
+/*
+ * vpss_core.h — свой VPSS поверх /dev/isp, мимо libdsp.
+ * Откуда взяты команды и почему порядок обязателен — в шапке vpss_core.c.
+ */
+#ifndef VPSS_CORE_H
+#define VPSS_CORE_H
+
+#include <stdint.h>
+
+/* Каналов пять: драйвер проверяет chn > 4 (сток 0x3349c4, 0x334f38). */
+#define VPSS_MAX_CHN 4
+
+/* Открыть /dev/isp: у стока VPSS живёт на том же устройстве, что и ISP. */
+int vpss_open(void);
+void vpss_close(void);
+
+/* Подъём памяти целиком, как FH_VPSS_SysInitMem у стока: системная, затем
+ * буферы всех используемых каналов. Звать ПЕРВОЙ: пока системная память не
+ * отдана драйверу, контекст канала нулевой и set_chn_attr роняет ядро. */
+int vpss_init_mem_all(void);
+
+/* Шаги подъёма памяти по отдельности — для пошаговой проверки. */
+int vpss_sys_init_mem(void);
+int vpss_get_chn_capality(unsigned chn, uint32_t out[2]);
+int vpss_query_use_cache(uint32_t *use_cache);
+int vpss_chn_init_mem(unsigned chn, uint32_t cap0, uint32_t cap1, int use_cache);
+
+/* Вход: размеры с сенсора. Оба должны быть чётными и больше 15. */
+int vpss_set_vi_attr(uint32_t width, uint32_t height);
+
+/* Канал: атрибуты -> включение -> открытие -> режим вывода. */
+int vpss_set_chn_attr(unsigned chn, uint32_t width, uint32_t height);
+int vpss_enable(unsigned chn);
+int vpss_open_chn(unsigned chn);
+int vpss_set_vo_mode(unsigned chn, uint32_t mode);
+
+/* Свернуть канал: закрыть и выключить. Ошибки игнорируются — это путь выхода. */
+void vpss_chn_down(unsigned chn);
+
+#endif /* VPSS_CORE_H */

@@ -159,18 +159,26 @@ $(BUILD)/bufmap: $(BUFMAP_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 # объяснил тупик»). Сток обходится одним отображением 0xe8400000+0x3240 и прямой
 # записью регистров — это и воспроизводит isp_core.c.
 #
-# Отсюда и состав: ни одной вендорской библиотеки, только libc. Это единственная
-# цель в проекте, которой не нужен ни SDK, ни обёртка над __assert.
+# Отсюда и состав: из вендорского только libvmm, и та нужна лишь для памяти VPSS
+# (vpss_core.c). libisp, libispcore и libdsp не нужны вовсе.
 # Сенсор добавляет cv2003_sensor.c (таблица isp_sensor_if) и uclibc_compat.c:
 # последний нужен потому, что драйвер сенсора зовёт __assert с сигнатурой uClibc.
+#
+# vpss_core.c — свой VPSS поверх того же /dev/isp, мимо libdsp: та шлёт команды с
+# типом 'V', а драйвер этой камеры знает их только с типом 'i'. libvmm — тонкая
+# обёртка над /dev/vmm, к libdsp отношения не имеет, и сток берёт память именно
+# через неё (buffer_malloc_withname).
 ISPOWN_SRC := $(APP)/src/plat/ispown.c $(APP)/src/plat/isp_core.c \
               $(APP)/src/plat/isp_sensor.c $(APP)/src/plat/cv2003_sensor.c \
-              $(APP)/src/plat/uclibc_compat.c
+              $(APP)/src/plat/vpss_core.c $(APP)/src/plat/uclibc_compat.c
 
 ispown: $(BUILD)/ispown
-$(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h | $(BUILD)
+$(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h $(BUILD)/libc.so.0 | $(BUILD)
 	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(ISPOWN_SRC) $(LDFLAGS) -o $@
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(ISPOWN_SRC) -L$(FH_LIB) -L$(BUILD) \
+	    -Wl,-rpath-link,$(FH_LIB) -Wl,-rpath-link,$(BUILD) \
+	    $(LDFLAGS) -lvmm -o $@
+	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED' || true
 	@echo "собрано: $@"
 
 # ---------- генерация таблиц регистров ISP ----------

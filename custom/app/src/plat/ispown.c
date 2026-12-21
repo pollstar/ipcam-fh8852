@@ -21,6 +21,12 @@
  *                 безопасная проверка, что адрес верен и железо отвечает
  *   --no-sensor   настроить ISP, но сенсор не трогать: проверка, что запись
  *                 регистров сама по себе не роняет ядро
+ *   --vpss-mem-only  дойти до поднятой памяти VPSS и остановиться, не касаясь
+ *                 атрибутов канала: именно set_chn_attr роняет ядро, если
+ *                 системная память не отдана драйверу
+ *   --no-vpss     не поднимать VPSS: ISP и сенсор как раньше, без канала вывода.
+ *                 Так пробник вёл себя до того, как появился vpss_core.c, —
+ *                 и так кадров не было: приёмник MIPI молчал
  *   --hold N      после замера подождать N секунд, НЕ останавливая поток, чтобы
  *                 состояние можно было посмотреть снаружи (/proc/driver/mipi,
  *                 i2ctransfer). Без него deinit гасит стрим (0x3000=1) сразу
@@ -31,10 +37,16 @@
  * Полный путь повторяет стоковый порядок (isp_core_resume, 0x354e30):
  *   сенсор: init -> сброс GPIO -> set_sns_fmt   (разрешение берётся у драйвера)
  *   ISP:    таблицы регистров -> геометрия
+ *   VPSS:   память -> вход -> канал -> открытие  (vpss_core.c, мимо libdsp)
  *   ioctl 0x6919 на /dev/isp                    (вооружить VI и статистику)
  *   Isp_PkgEnable                               (пуск конвейера)
  *   сенсор: kick                                (поток пошёл)
  * и только потом замер счётчиков.
+ *
+ * VPSS здесь не ради вывода картинки, а ради проверки гипотезы: сенсор исправен
+ * и стримит, но приёмник MIPI не считает ни кадра. У стока вход поднимается
+ * вместе с FH_VPSS_SetViAttr/OpenChn, и похоже, что приёмник включается лишь
+ * когда открыт канал, куда складывать кадры.
  *
  * Осторожность не лишняя: запись в регистры ISP при неверном адресе или
  * порядке уже вешала эту камеру намертво (см. doc/fullhan-api.md, «не
@@ -51,11 +63,15 @@
 
 #include "isp_core.h"
 #include "isp_sensor.h"
+#include "vpss_core.h"
 
 /* Разрешение: ISP и VPSS у стока работают на 1080p, сенсор cv2003 больше не
  * умеет (четыре таблицы режимов, все 1080p). 1440p — апскейл в VPSS. */
 #define ISP_W 1920
 #define ISP_H 1080
+
+/* Канал VPSS. Нулевой — основной тракт у стока. */
+#define VPSS_CHN 0
 
 struct isp_counters {
 	long ispp_start, ispp_end, ipf_start, ipf_end, overflow;
@@ -136,18 +152,24 @@ static void dump_regs(void)
 
 int main(int argc, char **argv)
 {
-	int regs_only = 0, no_sensor = 0, hold = 0;
+	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
+	int vpss_up = 0, vpss_mem_only = 0;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
 			regs_only = 1;
 		else if (!strcmp(argv[i], "--no-sensor"))
 			no_sensor = 1;
+		else if (!strcmp(argv[i], "--no-vpss"))
+			no_vpss = 1;
+		else if (!strcmp(argv[i], "--vpss-mem-only"))
+			vpss_mem_only = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
-				"использование: %s [--regs-only] [--no-sensor] [--hold N]\n",
+				"использование: %s [--regs-only] [--no-sensor]"
+				" [--no-vpss] [--vpss-mem-only] [--hold N]\n",
 				argv[0]);
 			return 2;
 		}
@@ -214,6 +236,43 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
+	/* VPSS. Порядок стоковый и обязательный: память (системная, затем все
+	 * каналы) -> вход -> атрибуты канала -> включение -> открытие. Нарушить
+	 * его нельзя: без системной памяти база контекста канала нулевая и
+	 * set_chn_attr роняет ядро по мусорному указателю. */
+	if (!no_vpss) {
+		printf("\n-- VPSS: память --\n");
+		if (vpss_open() < 0)
+			goto fail_vpss_open;
+		if (vpss_init_mem_all() < 0)
+			goto fail_vpss;
+
+		/* Шаг для осторожной проверки: память поднята, атрибутов канала
+		 * ещё не касались. Именно set_chn_attr роняет ядро, если база
+		 * контекста нулевая, — так что это граница безопасного. */
+		if (vpss_mem_only) {
+			printf("\n--vpss-mem-only: память поднята, дальше не идём\n");
+			vpss_close();
+			close(ispfd);
+			isp_sensor_down();
+			isp_core_close();
+			return 0;
+		}
+
+		printf("\n-- VPSS: вход %ux%u --\n", w, h);
+		if (vpss_set_vi_attr(w, h) < 0)
+			goto fail_vpss;
+
+		printf("\n-- VPSS: канал %u --\n", VPSS_CHN);
+		if (vpss_set_chn_attr(VPSS_CHN, w, h) < 0)
+			goto fail_vpss;
+		if (vpss_enable(VPSS_CHN) < 0)
+			goto fail_vpss;
+		if (vpss_open_chn(VPSS_CHN) < 0)
+			goto fail_vpss;
+		vpss_up = 1;
+	}
+
 	printf("\n-- пуск конвейера --\n");
 	if (isp_core_start() < 0) {
 		close(ispfd);
@@ -260,8 +319,19 @@ int main(int argc, char **argv)
 		print_counters("счётчики в конце удержания", &late);
 	}
 
+	if (vpss_up)
+		vpss_chn_down(VPSS_CHN);
+	vpss_close();
 	close(ispfd);
 	isp_sensor_down();
 	isp_core_close();
 	return 0;
+
+fail_vpss:
+	vpss_close();
+fail_vpss_open:
+	close(ispfd);
+	isp_sensor_down();
+	isp_core_close();
+	return 1;
 }

@@ -1,0 +1,325 @@
+/*
+ * vpss_core.c — свой VPSS поверх /dev/isp, мимо libdsp.
+ *
+ * Зачем: libdsp.so шлёт команды VPSS с типом 'V' на свой дескриптор, а драйвер
+ * на этой камере (V1.1.1 17.0.1) знает их только с типом 'i' (0x69) на /dev/isp.
+ * Отсюда отказ 0x80094081 на FH_VPSS_SetViAttr и oops ядра следом. Сток же
+ * никакого отдельного устройства VPSS не открывает: fh_vpu_init (0x336eb8)
+ * открывает /dev/isp и кладёт дескриптор в [глобаль+0]. Все 56 команд VPSS
+ * стока имеют тип 'i', а их номера на 100 больше библиотечных.
+ *
+ * Всё ниже снято с дизассемблирования стокового ipcam (doc/disasm), адреса
+ * указаны при каждой команде. Память — через libvmm (buffer_malloc_withname),
+ * как у стока: libvmm это тонкая обёртка над /dev/vmm и к libdsp отношения
+ * не имеет.
+ *
+ * ПОРЯДОК ОБЯЗАТЕЛЕН. vpu_set_chn_attr в драйвере (0x11e5c) адресует контекст
+ * как [глобаль+0x104] + 7056*chn + 800 + 1888*поле. Пока sys_init_mem не отдал
+ * драйверу системный буфер, база нулевая, и ldr r2,[r4,#640] идёт по мусору —
+ * ровно тот oops (Code: ... e5942280), что уже ловили на этой камере.
+ */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+
+#include "vpss_core.h"
+
+/* Команды. Кодировка _IOWR('i', nr, size) — проверена разбором стока:
+ * movw/movt перед каждым вызовом ioctl дают готовое 32-битное число. */
+#define VPSS_QUERY_SYS_MEM  0xc0046966u /* nr=102,  4 б — FH_VPSS_QuerySysMem  0x33489c */
+#define VPSS_SYS_INIT_MEM   0xc00c6964u /* nr=100, 12 б — FH_VPSS_SysInitMem   0x334b7c */
+#define VPSS_QUERY_CHN_MEM  0xc0106967u /* nr=103, 16 б — FH_VPSS_QueryChnMem  0x334900 */
+#define VPSS_CHN_INIT_MEM   0xc0186968u /* nr=104, 24 б — FH_VPSS_ChnInitMem   0x33497c */
+#define VPSS_SET_VI_ATTR    0xc0f4696au /* nr=106, 244 б — FH_VPSS_SetViAttr   0x333c44 */
+#define VPSS_SET_CHN_ATTR   0xc00c696cu /* nr=108, 12 б — FH_VPSS_SetChnAttr   0x334f38 */
+#define VPSS_ENABLE         0xc0046971u /* nr=113,  4 б — FH_VPSS_Enable       0x334cac */
+#define VPSS_DISABLE        0xc0046972u /* nr=114 */
+#define VPSS_OPEN_CHN       0xc0046973u /* nr=115 */
+#define VPSS_CLOSE_CHN      0xc0046974u /* nr=116 */
+#define VPSS_GET_CHN_CAP    0xc00c698eu /* nr=142, 12 б — FH_VPSS_GetChnCapality 0x334810 */
+#define VPSS_QUERY_USE_CACHE 0xc00469b5u /* nr=181, 4 б — FH_VPSS_QueryUseCache 0x334870 */
+#define VPSS_SET_VO_MODE    0xc00869a4u /* nr=164,  8 б */
+
+/* Из libvmm. Заголовка в SDK нет, сигнатура и раскладка сняты с кода самой
+ * библиотеки: buffer_malloc_withname (0x10c0) зовёт FH_SYS_VmmAllocEx с (r0+4)
+ * и дописывает размер в [r0+8], а первое слово не трогает вовсе —
+ * его заполняет уже вызывающий (это поле для виртуального адреса, которое
+ * получают отдельным mmap). FH_SYS_VmmAllocEx (0x1488) отдаёт наружу ровно
+ * одно слово — физический адрес.
+ *
+ * Кто есть кто, сказал сам драйвер: vpu_create_grp (isp.ko 0xd19c) берёт три
+ * слова (ldm r7, {r0,r1,r2}) и зовёт ioremap(r0, r2). Значит ПЕРВОЕ слово —
+ * физический адрес, третье — размер. Это сходится и с наблюдением: между
+ * запусками первое слово постоянно (0xa2580000 для vpu-sys), а второе гуляет,
+ * как и положено адресу отображения.
+ *
+ * Сток из буфера читает только два первых слова ([sp+32], [sp+36]), а размер
+ * драйверу передаёт запрошенный, а не возвращённый, — так же делаем и мы.
+ *
+ * Кэшируемый вариант смещён на слово (0x1080: (r0+8), размер в [r0+12]) —
+ * у него впереди ещё одно поле. Чтобы одна структура годилась обоим, держим
+ * запас и читаем поля по возвращаемому варианту. */
+struct vmm_buf {
+	unsigned long paddr;	/* физический адрес; его драйвер отдаёт в ioremap */
+	unsigned long uaddr;	/* отображение в процесс, его заполняет библиотека */
+	unsigned long size;	/* размер, дописанный библиотекой */
+	unsigned long spare;	/* у кэшируемого варианта поля сдвинуты на слово */
+};
+extern int buffer_malloc_withname(struct vmm_buf *out, unsigned long size,
+				  unsigned long align, const char *name);
+extern int buffer_malloc_withname_cached(struct vmm_buf *out, unsigned long size,
+					 unsigned long align, const char *name);
+
+static int vpss_fd = -1;
+
+/* Сток выравнивает оба буфера на 8 (mov r2, #8 перед обоими вызовами). */
+#define VMM_ALIGN 8
+
+static int vpss_ioctl(unsigned long cmd, void *arg, const char *what)
+{
+	if (ioctl(vpss_fd, cmd, arg) != 0) {
+		fprintf(stderr, "VPSS %s (cmd 0x%08lx): %s\n",
+			what, cmd, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+int vpss_open(void)
+{
+	vpss_fd = open("/dev/isp", O_RDWR);
+	if (vpss_fd < 0) {
+		fprintf(stderr, "VPSS: /dev/isp: %s\n", strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+void vpss_close(void)
+{
+	if (vpss_fd >= 0) {
+		close(vpss_fd);
+		vpss_fd = -1;
+	}
+}
+
+/* Системная память. Сток: QuerySysMem -> buffer_malloc_withname("vpu-sys")
+ * -> SysInitMem{vaddr, paddr, size}. Имя буфера взято из .rodata 0x54128c. */
+int vpss_sys_init_mem(void)
+{
+	unsigned long need = 0;
+	struct vmm_buf buf;
+	unsigned long arg[3];
+
+	if (vpss_ioctl(VPSS_QUERY_SYS_MEM, &need, "query_sys_mem") != 0)
+		return -1;
+	printf("VPSS: системе нужно %lu Б (%lu КиБ)\n", need, need / 1024);
+	if (need == 0) {
+		fprintf(stderr, "VPSS: драйвер просит 0 Б — отказ\n");
+		return -1;
+	}
+
+	memset(&buf, 0, sizeof buf);
+	if (buffer_malloc_withname(&buf, need, VMM_ALIGN, "vpu-sys") != 0) {
+		fprintf(stderr, "VPSS: не выделилась системная память\n");
+		return -1;
+	}
+	printf("VPSS: vpu-sys paddr=0x%08lx uaddr=0x%08lx size=%lu\n",
+	       buf.paddr, buf.uaddr, buf.size);
+
+	/* Два первых слова буфера как есть, затем ЗАПРОШЕННЫЙ размер: сток
+	 * передаёт именно его ([sp+4]), а не то, что дописала библиотека. */
+	arg[0] = buf.paddr;
+	arg[1] = buf.uaddr;
+	arg[2] = need;
+	return vpss_ioctl(VPSS_SYS_INIT_MEM, arg, "sys_init_mem");
+}
+
+/* Ёмкость канала. Драйвер возвращает два слова — сток берёт их как размеры
+ * буфера канала и передаёт дальше в chn_init_mem (0x334c74..0x334c88:
+ * нулевые оба слова означают «канал не нужен», такой пропускается). */
+int vpss_get_chn_capality(unsigned chn, uint32_t out[2])
+{
+	uint32_t arg[3] = { chn, 0, 0 };
+
+	if (vpss_ioctl(VPSS_GET_CHN_CAP, arg, "get_chn_capality") != 0)
+		return -1;
+	out[0] = arg[1];
+	out[1] = arg[2];
+	return 0;
+}
+
+/* То же, но без ругани в stderr: при обходе каналов отказ ожидаем и означает
+ * лишь, что каналы кончились. */
+static int vpss_get_chn_capality_quiet(unsigned chn, uint32_t out[2])
+{
+	uint32_t arg[3] = { chn, 0, 0 };
+
+	if (ioctl(vpss_fd, VPSS_GET_CHN_CAP, arg) != 0)
+		return -1;
+	out[0] = arg[1];
+	out[1] = arg[2];
+	return 0;
+}
+
+/* Кэшируемость. Драйвер отвечает одним словом: не 0 — брать кэшируемый буфер. */
+int vpss_query_use_cache(uint32_t *use_cache)
+{
+	uint32_t v = 0;
+
+	if (vpss_ioctl(VPSS_QUERY_USE_CACHE, &v, "query_use_cache") != 0)
+		return -1;
+	*use_cache = v;
+	return 0;
+}
+
+/* Память канала. Сток (0x33497c):
+ *   sprintf(name, "%s-%d", "vpu-ch", chn)      имена из .rodata 0x5411e8/0x50c468
+ *   chn > 4 -> отказ
+ *   QueryChnMem{chn, cap0, cap1} -> размер приходит в четвёртое слово
+ *   кэшируемый ? buffer_malloc_withname_cached : buffer_malloc_withname
+ *   ChnInitMem{chn, vaddr, paddr, size, cap0, cap1}
+ * Два последних слова — те самые cap0/cap1 от GetChnCapality, они проходят
+ * через всю цепочку насквозь (r9/r7 в стоке живут от входа до последнего str). */
+int vpss_chn_init_mem(unsigned chn, uint32_t cap0, uint32_t cap1, int use_cache)
+{
+	char name[32];
+	uint32_t q[4] = { chn, cap0, cap1, 0 };
+	struct vmm_buf buf;
+	uint32_t arg[6];
+	int rc;
+
+	if (chn > VPSS_MAX_CHN) {
+		fprintf(stderr, "VPSS: канал %u вне диапазона 0..%u\n",
+			chn, VPSS_MAX_CHN);
+		return -1;
+	}
+	snprintf(name, sizeof name, "%s-%d", "vpu-ch", chn);
+
+	if (vpss_ioctl(VPSS_QUERY_CHN_MEM, q, "query_chn_mem") != 0)
+		return -1;
+	printf("VPSS: каналу %u нужно %u Б (%u КиБ)\n", chn, q[3], q[3] / 1024);
+	if (q[3] == 0) {
+		fprintf(stderr, "VPSS: драйвер просит 0 Б на канал %u — отказ\n", chn);
+		return -1;
+	}
+
+	memset(&buf, 0, sizeof buf);
+	rc = use_cache
+		? buffer_malloc_withname_cached(&buf, q[3], VMM_ALIGN, name)
+		: buffer_malloc_withname(&buf, q[3], VMM_ALIGN, name);
+	if (rc != 0) {
+		fprintf(stderr, "VPSS: не выделилась память канала %u\n", chn);
+		return -1;
+	}
+	printf("VPSS: %s paddr=0x%08lx uaddr=0x%08lx size=%lu%s\n",
+	       name, buf.paddr, buf.uaddr, buf.size,
+	       use_cache ? " (кэшируемый)" : "");
+
+	arg[0] = chn;
+	arg[1] = (uint32_t)buf.paddr;
+	arg[2] = (uint32_t)buf.uaddr;
+	arg[3] = q[3];
+	arg[4] = cap0;
+	arg[5] = cap1;
+	return vpss_ioctl(VPSS_CHN_INIT_MEM, arg, "chn_init_mem");
+}
+
+/* Полный подъём памяти, как FH_VPSS_SysInitMem у стока: система, затем цикл
+ * по каналам 0..4 — у кого ёмкость нулевая, тот пропускается. */
+int vpss_init_mem_all(void)
+{
+	uint32_t use_cache = 0;
+	unsigned chn;
+
+	if (vpss_sys_init_mem() != 0)
+		return -1;
+	if (vpss_query_use_cache(&use_cache) != 0)
+		return -1;
+	printf("VPSS: буферы каналов %s\n",
+	       use_cache ? "кэшируемые" : "некэшируемые");
+
+	/* Сколько каналов на самом деле, задаёт конфигурация драйвера: он сверяет
+	 * номер с [глобаль+0x4c]-1 (vpu_chn_get_capacity, isp.ko 0x7c24), а не с
+	 * константой. На этой камере принимаются 0..2, на третьем приходит EINVAL.
+	 * Поэтому отказ get_chn_capality — не ошибка, а конец перечня: драйвер сам
+	 * сообщает, где каналы кончились. */
+	for (chn = 0; chn <= VPSS_MAX_CHN; chn++) {
+		uint32_t cap[2] = { 0, 0 };
+
+		if (vpss_get_chn_capality_quiet(chn, cap) != 0) {
+			printf("VPSS: каналов всего %u (драйвер отверг %u)\n",
+			       chn, chn);
+			break;
+		}
+		if (cap[0] == 0 || cap[1] == 0) {
+			printf("VPSS: канал %u не используется (%ux%u)\n",
+			       chn, cap[0], cap[1]);
+			continue;
+		}
+		printf("VPSS: канал %u ёмкость %ux%u\n", chn, cap[0], cap[1]);
+		if (vpss_chn_init_mem(chn, cap[0], cap[1], use_cache != 0) != 0)
+			return -1;
+	}
+	return 0;
+}
+
+/* Вход. Буфер 244 байта, значимы только два первых слова (0x333c44:
+ * lr=[r2+0]->[sp+12], r0=[r2+4]->[sp+16], остальное не трогается).
+ * Драйвер vpu_set_vi_attr (0x11904) требует оба > 15 и чётными. */
+int vpss_set_vi_attr(uint32_t width, uint32_t height)
+{
+	uint32_t arg[244 / 4];
+
+	if (width <= 15 || height <= 15 || (width & 1) || (height & 1)) {
+		fprintf(stderr, "VPSS: вход %ux%u отвергнут: нужно >15 и чётные\n",
+			width, height);
+		return -1;
+	}
+	memset(arg, 0, sizeof arg);
+	arg[0] = width;
+	arg[1] = height;
+	return vpss_ioctl(VPSS_SET_VI_ATTR, arg, "set_vi_attr");
+}
+
+int vpss_set_chn_attr(unsigned chn, uint32_t width, uint32_t height)
+{
+	uint32_t arg[3] = { chn, width, height };
+
+	if (chn > VPSS_MAX_CHN) {
+		fprintf(stderr, "VPSS: канал %u вне диапазона 0..%u\n",
+			chn, VPSS_MAX_CHN);
+		return -1;
+	}
+	return vpss_ioctl(VPSS_SET_CHN_ATTR, arg, "set_chn_attr");
+}
+
+int vpss_enable(unsigned chn)
+{
+	uint32_t arg = chn;
+	return vpss_ioctl(VPSS_ENABLE, &arg, "enable");
+}
+
+int vpss_open_chn(unsigned chn)
+{
+	uint32_t arg = chn;
+	return vpss_ioctl(VPSS_OPEN_CHN, &arg, "open_chn");
+}
+
+int vpss_set_vo_mode(unsigned chn, uint32_t mode)
+{
+	uint32_t arg[2] = { chn, mode };
+	return vpss_ioctl(VPSS_SET_VO_MODE, arg, "set_vo_mode");
+}
+
+void vpss_chn_down(unsigned chn)
+{
+	uint32_t arg = chn;
+
+	ioctl(vpss_fd, VPSS_CLOSE_CHN, &arg);
+	ioctl(vpss_fd, VPSS_DISABLE, &arg);
+}

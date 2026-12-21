@@ -57,6 +57,10 @@
  * Голая команда без размера: в стоке `movw r1,#0x6919` и никакого movt. */
 #define ISP_IOC_ARM_VI 0x6919
 
+/* Предел линий MIPI, который ISP объявляет сенсору. Значение из стока:
+ * isp_core_set_mipi_lane_num_to_sensor зовёт хук с r0 = 2. */
+#define ISP_MIPI_LANE_MAX 2
+
 static struct isp_sensor_if *sns;
 
 /* ----------------------------------------------------------------------- GPIO */
@@ -131,6 +135,23 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	}
 	*width = attr.u16PicWidth;
 	*height = attr.u16PicHeight;
+
+	/* Сколько линий MIPI разрешает ISP — сенсору надо СКАЗАТЬ, и до init.
+	 * Стоковый API_ISP_SensorInit (0x3445e0) состоит ровно из двух вызовов:
+	 *   isp_core_set_mipi_lane_num_to_sensor()   -> sns->set_lane_num_max(2)
+	 *   isp_core_init_sensor()                   -> sns->init()
+	 * Первый из них я раньше пропускал. Двойка зашита в сток намертво
+	 * (mov r0, #2 в 0x354c18), это предел ISP, а не желание сенсора: cv2003
+	 * ответит своей единицей через get_sns_reg_info("lane_num"). */
+	if (sns->set_lane_num_max) {
+		if (sns->set_lane_num_max(ISP_MIPI_LANE_MAX) != 0) {
+			fprintf(stderr, "сенсор: set_lane_num_max(%u) не прошёл\n",
+				ISP_MIPI_LANE_MAX);
+			return -1;
+		}
+		printf("сенсор: предел линий MIPI объявлен (%u)\n",
+		       ISP_MIPI_LANE_MAX);
+	}
 
 	if (sns->init && sns->init() != 0) {
 		fprintf(stderr, "сенсор: init не прошёл\n");

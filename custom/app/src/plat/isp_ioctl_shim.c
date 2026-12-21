@@ -335,7 +335,8 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 
     /* Подмена адреса регистров: только на /dev/mem, только при невыровненном смещении
      * и только для длин, которые libispcore задаёт константами. */
-    if (fd >= 0 && (off & 0xfff) && strcmp(fd_dev(fd), "/dev/mem") == 0) {
+    if (fd >= 0 && (off & 0xfff) && strcmp(fd_dev(fd), "/dev/mem") == 0 &&
+        getenv("ISP_SHIM_NO_REGMAP") == NULL) {
         for (unsigned i = 0; i < NREGMAP; i++) {
             if (isp_reg_map[i].len != len)
                 continue;

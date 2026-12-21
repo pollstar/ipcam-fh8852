@@ -73,6 +73,12 @@
 /* Канал VPSS. Нулевой — основной тракт у стока. */
 #define VPSS_CHN 0
 
+/* Второй байт записи таблицы режимов, который сток отдаёт mipi_init
+ * (tbl.byte13). Таблица лежит в .bss, значения в образе нет; нуль — то же,
+ * что у остальных полей линейного режима. Если приёмник не заведётся, это
+ * первое, что стоит перебрать (значения малые: 0..3). */
+#define MIPI_MODE_PARAM 0
+
 struct isp_counters {
 	long ispp_start, ispp_end, ipf_start, ipf_end, overflow;
 	int ok;
@@ -155,7 +161,7 @@ static void dump_regs(void)
 int main(int argc, char **argv)
 {
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
-	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0;
+	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
@@ -170,13 +176,15 @@ int main(int argc, char **argv)
 			no_arm = 1;
 		else if (!strcmp(argv[i], "--no-start"))
 			no_start = 1;
+		else if (!strcmp(argv[i], "--no-mipi"))
+			no_mipi = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
 				"использование: %s [--regs-only] [--no-sensor]"
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
-				" [--no-start] [--hold N]\n",
+				" [--no-start] [--no-mipi] [--hold N]\n",
 				argv[0]);
 			return 2;
 		}
@@ -221,6 +229,28 @@ int main(int argc, char **argv)
 	if (!no_sensor) {
 		printf("\n-- подъём сенсора --\n");
 		if (isp_sensor_up(&w, &h) < 0) {
+			isp_core_close();
+			close(ispfd);
+			return 1;
+		}
+	}
+
+	/* Приёмник MIPI. У стока это делает драйвер сенсора (cv2003 зовёт
+	 * mipi_init из своего set_sns_fmt-пути), то есть сразу после того, как
+	 * режим сенсора известен, и до настройки ISP. Число линий берём у
+	 * самого сенсора: cv2003 отдаёт его по имени "lane_num". */
+	if (!no_sensor && !no_mipi) {
+		printf("\n-- приёмник MIPI --\n");
+		unsigned lanes = 1;
+		int (*attr)(char *, uint32_t *) = isp_sensor_attr_hook();
+		if (attr) {
+			char nm[] = "lane_num";
+			uint32_t v = 0;
+			if (attr(nm, &v) == 0 && v)
+				lanes = v;
+		}
+		if (isp_mipi_init(lanes, MIPI_MODE_PARAM) < 0) {
+			isp_sensor_down();
 			isp_core_close();
 			close(ispfd);
 			return 1;

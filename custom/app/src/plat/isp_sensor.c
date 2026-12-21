@@ -187,6 +187,73 @@ int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value)
 	return (int (*)(char *, uint32_t *))sns->get_sensor_attribute;
 }
 
+/* Настройка приёмника MIPI — стоковый mipi_init (0x3873a0).
+ *
+ * Это и есть то, чего не хватало: приёмник настраивает ДРАЙВЕР по команде,
+ * регистров MIPI в адресном пространстве нет вовсе (у живого стока ровно одно
+ * отображение /dev/mem на 0xe8400000, как у нас).
+ *
+ * Сток открывает /dev/isp ОТДЕЛЬНЫМ дескриптором, шлёт две команды и закрывает
+ * его — отсюда второй fd /dev/isp, который видно в /proc/PID/fd живого стока.
+ * Повторяем ровно так же: чужой дескриптор мог бы быть в другом состоянии.
+ *
+ * Шесть слов конфигурации сток раскладывает по двум байтовым буферам:
+ *   cfg[0]    -> вторая команда, байт [1]
+ *   cfg[1]    -> первая: бит 0 в байт [1], бит 1 в байт [2]
+ *   cfg[2..4] -> первая, байты [3], [4], [5]
+ *   cfg[5]    -> вторая, байт [2]
+ * Байт [0] обоих буферов сток не заполняет (там мусор со стека), и обе команды
+ * объявлены _IOR, то есть драйвер их содержимое, похоже, не читает. Мы всё же
+ * обнуляем буферы: отдавать ядру мусор со своего стека незачем.
+ *
+ * Драйвер cv2003 стока заполняет cfg из таблицы режимов и флага WDR:
+ *   cfg = { tbl.byte12, WDR, 1, 0, WDR, tbl.byte13 }
+ * У нас WDR всегда выключен (сенсор линейный), а tbl.byte12 по сопоставлению с
+ * живым стоком (mipi lane: 1) — число линий MIPI. */
+#define ISP_IOC_MIPI_CFG_A 0x40066955u	/* _IOR('i', 85, 6) */
+#define ISP_IOC_MIPI_CFG_B 0x40036954u	/* _IOR('i', 84, 3) */
+
+int isp_mipi_init(unsigned lanes, unsigned mode_param)
+{
+	uint8_t a[6] = { 0, 0, 0, 0, 0, 0 };
+	uint8_t b[3] = { 0, 0, 0 };
+	int fd, rc = 0;
+
+	/* Отдельный дескриптор — как у стока. */
+	fd = open("/dev/isp", O_RDWR);
+	if (fd < 0) {
+		fprintf(stderr, "mipi: /dev/isp: %s\n", strerror(errno));
+		return -1;
+	}
+
+	/* Линейный режим: WDR выключен, так что cfg[1] и cfg[4] нулевые,
+	 * а cfg[2] — стоковая константа 1. */
+	a[1] = 0;		/* WDR бит 0 */
+	a[2] = 0;		/* WDR бит 1 */
+	a[3] = 1;		/* cfg[2], константа стока */
+	a[4] = 0;		/* cfg[3] */
+	a[5] = 0;		/* cfg[4], WDR */
+
+	b[1] = (uint8_t)lanes;		/* cfg[0] = tbl.byte12 */
+	b[2] = (uint8_t)mode_param;	/* cfg[5] = tbl.byte13 */
+
+	if (ioctl(fd, ISP_IOC_MIPI_CFG_A, a) != 0) {
+		fprintf(stderr, "mipi: ioctl 0x%08x: %s\n",
+			ISP_IOC_MIPI_CFG_A, strerror(errno));
+		rc = -1;
+	} else if (ioctl(fd, ISP_IOC_MIPI_CFG_B, b) != 0) {
+		fprintf(stderr, "mipi: ioctl 0x%08x: %s\n",
+			ISP_IOC_MIPI_CFG_B, strerror(errno));
+		rc = -1;
+	} else {
+		printf("mipi: приёмник настроен (линий %u, параметр режима %u)\n",
+		       lanes, mode_param);
+	}
+
+	close(fd);
+	return rc;
+}
+
 /* Запустить ISP в драйвере — стоковый первый шаг isp_core_init. */
 int isp_core_driver_start(int ispfd)
 {

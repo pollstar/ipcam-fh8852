@@ -656,6 +656,14 @@ custom/
       помещается (16.09 МиБ). Понижать разрешение и пересчитывать `mem=`/`mmz=` **не нужно**;
       остаток ещё примет буферы VPSS, OSD и NPU.
 
+> **Tuya IPC SDK проверен и для видеотракта бесполезен** (2026-12-21): в
+> [`tuya/tuya-iotos-embeded-sdk-multimedia`](https://github.com/tuya/tuya-iotos-embeded-sdk-multimedia)
+> нет ни MPP, ни FH8852 — только FH8626/8636/8632/8812, а сам SDK лежит **над** кодером
+> (`TUYA_APP_Put_Frame` принимает уже готовый H.264; ни одного упоминания VENC/VPSS/ISP
+> в 140 функциях его API). Косвенное подтверждение: SDK умеет лишь 720p/1080p 16:9,
+> а наш сток пишет 2560×1440 — значит вендорское приложение дергало MPP напрямую.
+> Разбор — `doc/fullhan-api.md` → «Tuya IPC SDK». Повторно не проверять.
+>
 > **Ещё из [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump), пригодится дальше:**
 > `ISP_BUF_ADDR_PROTOCOL_V201.md` и `ISP_REGISTER_TABLE_V201.md` — протокол буферов ISP
 > и регистровые таблицы именно V201 (для `hal_vi_start`); `sdk/lib/cv2003_driver.c` плюс

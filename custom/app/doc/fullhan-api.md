@@ -568,3 +568,32 @@ START_RECV_PIC 0xc0045407 &chan
   в `libdsp.so` — `_IORW('V',6,244)`: размер 244 тот же, type/nr разные. Разные сборки
   библиотеки; у нас проверять свой номер. Зато это объясняет вчерашнюю загадку «берёт
   только 8 байт»: у него `FH_VPSS_VI_ATTR` — это и есть `{width, height}`.
+
+## Tuya IPC SDK: для видеотракта бесполезен (проверено 2026-12-21)
+
+Камера тувовская (в стоковом `ipcam` есть `tuya p2p rtc sdk version: 0x%x`), поэтому
+[`tuya/tuya-iotos-embeded-sdk-multimedia`](https://github.com/tuya/tuya-iotos-embeded-sdk-multimedia)
+выглядел обещающе. **Проверено — MPP там нет совсем.** Чтобы к этому не возвращаться:
+
+- **Репозиторий — витрина, а не код.** 17 файлов: два README, `release_note`, `LICENSE` (MIT)
+  и `docs/` с `.docx`/`.xlsx`. Сами SDK лежат архивами `.rar`/`.tar.gz` на `images.tuyacn.com`,
+  в git их нет.
+- **FH8852 в списке платформ отсутствует.** Есть только FH8626V100, FH8626 (hard и soft float),
+  FH8636, а в `dowload_fac.md` — FH8812 и FH8632. Это другие, более старые чипы.
+  Совпадает лишь семейство тулчейна (`arm-fullhanv3-linux-uclibcgnueabi`) — то же, которым
+  собран наш сток, но само по себе это ничего не даёт.
+- **SDK лежит НАД кодером, а не под ним.** В `Tuya_IPC_SDK_Interface_specification.docx`
+  (106 КБ текста, 140 функций `tuya_ipc_*`) **ни одного** упоминания `VENC`, `VPSS`, `ISP`,
+  `MPP` или сенсора. Видео входит в SDK готовым: `TUYA_APP_Put_Frame` — «send the audio and
+  video data that the camera **collects** to the buffer», дальше `ring_buffer_append_data`,
+  а наружу `ring_buffer_get_video_frame`. То есть SDK — это кольцевой буфер, локальная
+  запись, облако и P2P поверх **уже закодированного** H.264.
+- Ограничения, которые заодно подтверждают вывод: «Currently, Tuya SDK only supports H.264»
+  и «Only the 16:9 video resolutions, namely, 720p and 1080p, are supported». Наш сток пишет
+  **2560×1440** — значит вендорское приложение работало с MPP Fullhan напрямую, мимо этих
+  ограничений, и слоя MPP в тувовском SDK искать незачем.
+
+Вывод: как источник сведений о видеотракте Fullhan — пусто. Нам он и не нужен по назначению:
+камера личная, в облако не ходит, тувовские службы и так вырезаются (пункт 4.4).
+Единственное, что из этого стоит помнить, — какой именно слой в стоковой прошивке чей:
+`FH_*` (MPP, наша задача) против `tuya_ipc_*` / `TUYA_APP_*` (транспорт и облако, выпиливаем).

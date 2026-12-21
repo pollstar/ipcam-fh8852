@@ -48,6 +48,10 @@ extern int isp_core_set_addr_to_reg(void);
 /* Главная структура ISP: экспортированная переменная libispcore, 10904 байта. */
 extern unsigned char isp_core[];
 
+/* Число буферов по модулям и таблица их размеров — обе из libispcore. */
+extern void Buffer_GetBufferNum(void *desc);
+extern uint32_t core_size[];
+
 static int (*real_alloc_buf_addr)(void *, unsigned, unsigned);
 
 int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
@@ -80,52 +84,64 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
     fprintf(stderr, "isp_alloc: сток держит этот блок по 0xa2f20000 — совпадение адреса "
             "%s\n", out[0] == 0xa2f20000u ? "ТОЧНОЕ" : "иное (пул разложен не так)");
 
-    /* Раскладка описателей по главной структуре. База — экспортированная переменная
-     * isp_core (10904 байта); смещения сняты с isp_core_set_addr_to_reg, все внутри неё.
-     * Четыре описателя: по разбору функция берёт адреса из 0x13d4 (основной, идёт в
-     * большинство регистров), 0x1404, 0x1500 и 0x1514. */
+    /* Раскладка описателей. Доли больше не выдумываем: число буферов и размеры модулей
+     * спрашиваем у самой библиотеки — Buffer_GetBufferNum (16 слов) и экспортированная
+     * таблица core_size (18 слов). Снято на железе пробником bufmap:
+     *
+     *   [ 0] 2073600 x1   <- кадр Y, ровно 1920*1080
+     *   [ 1]  129664 x1      статистика
+     *   [ 2]  129664 x1      статистика
+     *   [ 3]  691200 x0   <- буферов 0, но эталону стока соответствует 1 (см. ниже)
+     *   [ 4]     128 x1,  [ 5] 2048 x1,  [ 6] 256 x3,  [ 9] 7680 x1,  [13] 20480 x1
+     *
+     * Сумма произведений = 2 364 032. Эталон стока 3 088 384. Разница 724 352 почти
+     * равна модулю [3] (691 200), а остаток 33 152 — это поправки формулы из полей
+     * isp_core 0x678/0x6a0/0x6c8 с выравниванием на 128. То есть эталон сходится, если
+     * у модуля [3] один буфер, а не ноль: в нашей ветке библиотеки он отключён.
+     *
+     * Описатели раскладываем подряд, каждый на границе страницы. Первые четыре поля
+     * (0x13d4, 0x1404, 0x1500, 0x1514) — те, что читает isp_core_set_addr_to_reg.
+     */
     unsigned char *const base = (unsigned char *)&isp_core;
 
-    static const struct { unsigned off; unsigned share; const char *what; } slots[] = {
-        { 0x13d4, 2, "основной (в большинство регистров)" },
-        { 0x1404, 4, "второй"                             },
-        { 0x1500, 8, "третий"                             },
-        { 0x1514, 4, "четвёртый"                          },
-    };
-    enum { NSLOTS = sizeof slots / sizeof slots[0] };
+    uint32_t nums[16];
+    memset(nums, 0, sizeof nums);
+    Buffer_GetBufferNum(nums);
 
-    /* Делим выделенный блок между описателями. Доли взяты по тому, как часто каждый
-     * адрес встречается в set_addr_to_reg; точных размеров вендор не публикует, а
-     * расчёт библиотеки нам как раз и недоступен. Границы выравниваем на страницу. */
-    unsigned total_share = 0;
-    for (unsigned i = 0; i < NSLOTS; i++)
-        total_share += slots[i].share;
+    /* Размер под каждый из четырёх описателей: сколько просит соответствующий модуль.
+     * Соответствие полей и модулей взято по порядку, в котором set_addr_to_reg их
+     * использует; точного отображения вендор не публикует. */
+    static const unsigned slot_off[4] = { 0x13d4, 0x1404, 0x1500, 0x1514 };
+    static const unsigned slot_mod[4] = { 0, 1, 3, 2 };   /* кадр, стат., большой, стат. */
 
-    uint32_t paddr = out[0], vaddr = out[1];
-    uint32_t left = out[2];
+    uint32_t paddr = out[0], vaddr = out[1], left = out[2];
 
-    for (unsigned i = 0; i < NSLOTS; i++) {
-        uint32_t part = (uint32_t)(((uint64_t)out[2] * slots[i].share) / total_share);
-        part &= ~0xfffu;                       /* на страницу */
-        if (i == NSLOTS - 1 || part > left)
-            part = left & ~0xfffu;
-        if (part == 0) {
-            fprintf(stderr, "isp_alloc: доля %u вышла нулевой — раскладка не получилась\n", i);
+    for (unsigned i = 0; i < 4; i++) {
+        const unsigned m = slot_mod[i];
+        uint32_t want = core_size[m] * (nums[m] ? nums[m] : 1u);
+        want = (want + 0xfffu) & ~0xfffu;              /* на страницу */
+
+        if (want > left) {
+            fprintf(stderr, "isp_alloc: модулю %u нужно %u, осталось %u — не вмещается\n",
+                    m, want, left);
             return -1;
         }
 
-        struct sdk_buf *const slot = (struct sdk_buf *)(base + slots[i].off);
+        struct sdk_buf *const slot = (struct sdk_buf *)(base + slot_off[i]);
         slot->paddr = paddr;
         slot->vaddr = vaddr;
-        slot->size  = part;
+        slot->size  = want;
 
-        fprintf(stderr, "isp_alloc:   [0x%04x] paddr=0x%08x size=%-8u %s\n",
-                slots[i].off, paddr, part, slots[i].what);
+        fprintf(stderr, "isp_alloc:   [0x%04x] модуль %u: paddr=0x%08x size=%-8u "
+                "(core_size %u x %u)\n",
+                slot_off[i], m, paddr, want, core_size[m], nums[m] ? nums[m] : 1u);
 
-        paddr += part;
-        vaddr += part;
-        left  -= part;
+        paddr += want;
+        vaddr += want;
+        left  -= want;
     }
+
+    fprintf(stderr, "isp_alloc: осталось неразобранным %u байт из %u\n", left, out[2]);
 
     /* Теперь адреса можно разложить по регистрам — это делает сама библиотека. */
     const int rc2 = isp_core_set_addr_to_reg();

@@ -193,3 +193,30 @@ int Buffer_TotalSizeCacluate(void *desc)
     }
     return rc;
 }
+
+/* ------------------------------------------- трассировка подшагов isp_startup
+ * После обхода alloc_buf_addr падение сместилось внутрь isp_startup: common_init
+ * отрабатывает (вернула 0), а сама isp_startup до возврата не доходит. Перехватываем её
+ * пять подфункций, чтобы увидеть, на какой именно обрывается. Все они GLOBAL.
+ */
+#define STARTUP_TRACE(name)                                                      \
+    static int (*real_##name)(void *);                                           \
+    int name(void *a)                                                            \
+    {                                                                            \
+        if (!real_##name)                                                        \
+            real_##name = (int (*)(void *))dlsym(RTLD_NEXT, #name);              \
+        if (!real_##name)                                                        \
+            return -1;                                                           \
+        if (trace_on())                                                          \
+            fprintf(stderr, "isp_trace:   -> " #name "(%p)\n", a);               \
+        const int rc = real_##name(a);                                           \
+        if (trace_on())                                                          \
+            fprintf(stderr, "isp_trace:   <- " #name " = %d\n", rc);             \
+        return rc;                                                               \
+    }
+
+STARTUP_TRACE(isp_startup_pkg_init)
+STARTUP_TRACE(isp_startup_Isp_SetMode)
+STARTUP_TRACE(isp_startup_Ispp_Init)
+STARTUP_TRACE(isp_startup_Ispf_Init)
+STARTUP_TRACE(isp_startup_Chip_Adapt_Init)

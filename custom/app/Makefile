@@ -56,7 +56,7 @@ LDLIBS := -lpthread -ldl -lrt -lm
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 # Пробники со своим main() в приложение не входят — у каждого своя цель.
 PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c \
-             $(APP)/src/plat/memsize.c $(APP)/src/plat/memtest.c
+             $(APP)/src/plat/memsize.c $(APP)/src/plat/memtest.c $(APP)/src/plat/bufmap.c
 PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
@@ -141,6 +141,15 @@ $(BUILD)/memsize: $(MEM_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 memtest: $(BUILD)/memtest
 $(BUILD)/memtest: $(APP)/src/plat/memtest.c $(BUILD)/libc.so.0 | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(APP)/src/plat/memtest.c -L$(BUILD) -Wl,-rpath-link,$(BUILD) $(LDFLAGS) -o $@
+	@echo "собрано: $@"
+
+BUFMAP_SRC := $(APP)/src/plat/bufmap.c $(APP)/src/plat/uclibc_compat.c \
+              $(APP)/src/plat/isp_ioctl_shim.c $(APP)/src/plat/isp_bufsize_shim.c
+
+bufmap: $(BUILD)/bufmap
+$(BUILD)/bufmap: $(BUFMAP_SRC) $(BUILD)/libc.so.0 | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(BUFMAP_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
+	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
 	@echo "собрано: $@"
 
 # ---------- генерация таблиц сенсора ----------

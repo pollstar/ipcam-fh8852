@@ -45,20 +45,22 @@ extern int FH_SYS_Init_Post(void);
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
                                   const char *name);
 
-/* FH_VENC_QueryChnMem(enc_type, w, h, c, *out) — сигнатура снята с кода (f4b8): r1..r3
- * проходят во внутреннюю функцию как есть, пятый аргумент (sp+40) — указатель на ответ.
- * По enc_type запрос разводится по РАЗНЫМ устройствам: маски 0x14/0x28 → /dev/enc,
- * 0x02/0x01 → /dev/jpeg. Поэтому для JPEG зовём её, а не шлём ioctl самостоятельно. */
-extern int FH_VENC_QueryChnMem(uint32_t enc_type, uint32_t w, uint32_t h, uint32_t c,
-                               uint32_t *out);
+/* ioctl кодера, /dev/enc. Размеры — из номера: (cmd>>16)&0x3fff по правилам _IOWR.
+ *
+ * ВНИМАНИЕ про эвристическую таблицу doc/fh_ioctl.txt: в её шапке честно написано
+ * «возможен мусор», и это ровно тот случай. Там для nr=1 стоит 0xc0045401 (4 байта),
+ * а настоящий GET_SYS_SIZE — 0xc0085401 (8 байт). Из-за этой одной цифры весь тракт
+ * выглядел «несовместимым по версиям», пока не сверили с протоколом (fullhan-api.md →
+ * «Блокиратор VENC снят»). Номер из таблицы сверять с кодом вызывающей функции. */
+#define T_SET_SYS_ADDR  0xc00c5400u /* 12 б: {phys, 0, size} — отдать драйверу память системы */
+#define T_GET_SYS_SIZE  0xc0085401u /* 8 б:  {size, cached} — сколько памяти нужно кодеру */
+#define T_QUERY_CHN_MEM 0xc0145402u /* 20 б: {chan, <out>, w, h, codec} — память канала */
+#define T_CREATE_CHN    0xc01c5403u /* 28 б: {chan, phys, virt, size, w, h, codec} */
 
-/* ioctl кодера. Номера сняты с кода libdsp.so, размеры — из номера по правилам _IOWR. */
-#define T_SYS_INIT    0xc00c5400u   /* _IORW('T',0,12): отдать драйверу память системы */
-#define T_QUERY_SYS   0xc0045401u   /* _IORW('T',1,4):  _VENC_QuerySysMem — спросить размер */
-#define T_QUERY_CHN   0xc0145402u   /* _IORW('T',2,20): _VENC_QueryChnMem — память канала */
-
-#define ENC_H264      0x04u         /* маски enc_type из FH_VENC_CreateChn: tst #0x14 */
-#define ENC_MJPEG     0x02u         /* ... tst #0x02 -> _JPEG_QueryChnMem */
+/* codec в структурах драйвера: 0 = H.264, 1 = H.265. Это НЕ битовая маска enc_type
+ * (0x14/0x28) — та живёт уровнем выше, в библиотеке, и разводит вызов по устройствам. */
+#define CODEC_H264    0u
+#define CODEC_H265    1u
 
 static int fails;
 
@@ -109,66 +111,65 @@ static void init_mpp(void)
     if (rc == 0) {
         printf("  ok    FH_SYS_Init_Post\n");
     } else {
-        /* Ожидаемо на этой плате: Init_Post идёт через _VENC_QuerySysMem (_IORW('T',1,4)),
-         * а наш драйвер этот запрос отклоняет — отвечает 0x81024087 при любом входе и
-         * буфер не трогает. В ядре при этом: [VENC]hhe_sys_init: [INVALID_PARAM]sys-mem=null.
-         * Память драйвер принимает другим вызовом — шаг 2 это показывает. */
-        printf("  ожидаемо  FH_SYS_Init_Post: rc=0x%08x (%s) — этот драйвер не отдаёт\n"
-               "            размер через _VENC_QuerySysMem; инициализируем памятью сами\n",
+        /* Ожидаемо: библиотека (сборка 2021) шлёт 4-байтовый вариант GET_SYS_SIZE,
+         * а наш драйвер ждёт 8 байт {size, cached} — отсюда 0x81024087 и в ядре
+         * [VENC]hhe_sys_init: [INVALID_PARAM]sys-mem=null. Сам драйвер исправен:
+         * шаги 2 и 3 проходят целиком, если звать ioctl правильным номером.
+         * Поэтому системную память кодеру отдаём сами, минуя Init_Post. */
+        printf("  ожидаемо  FH_SYS_Init_Post: rc=0x%08x (%s) — библиотека шлёт GET_SYS_SIZE\n"
+               "            4 байтами, драйверу нужно 8; инициализируем кодер сами (шаг 2)\n",
                (unsigned)rc, errwho(rc));
     }
 }
 
 /* ---------------------------------------------------------------------------
- * 2. Отдать кодеру память напрямую.
+ * 2. Системная память кодера: GET_SYS_SIZE -> выделить -> SET_SYS_ADDR.
  *
- * _VENC_SysInit делает: QuerySysMem → buffer_malloc_withname("venc-sys") → _IORW('T',0,12).
- * Раз первый шаг не работает, проверяем, что работают остальные два: берём память сами
- * и отдаём драйверу. Раскладка буфера выяснена опытом: [size, paddr, vaddr] —
- * порядок [paddr, vaddr, size] драйвер отвергает с 0x8102400c.
+ * Это те же три шага, что делает _VENC_SysInit, но с правильным номером ioctl.
+ * Раскладки взяты из стороннего разбора того же SoC (pavliha/fh8852v201-dump,
+ * VENC_PROTOCOL_V201.md, декомпиляция ipcam) и проверены здесь своим вызовом:
+ * лицензии у того репозитория нет, поэтому код оттуда не берём — только сверяемся.
+ *
+ * Возвращает размер системной памяти или 0 при сбое.
  */
-static void venc_sys_init(void)
+static uint32_t venc_sys_init(int fd)
 {
-    printf("\n== 2. Инициализация памяти кодера напрямую (_IORW('T',0,12))\n");
+    printf("\n== 2. Системная память кодера\n");
 
-    int fd = open("/dev/enc", O_RDWR);
-    if (fd < 0) {
-        printf("  СБОЙ  open(/dev/enc)\n");
-        fails++;
-        return;
-    }
-
-    uint32_t size = 1024 * 1024;
-    uint32_t mem[3] = { 0, 0, 0 };
-    int rc = buffer_malloc_withname(mem, size, 8, "venc-sys");
+    uint32_t sys[2] = { 0, 0 };                 /* {size, cached} */
+    int rc = ioctl(fd, T_GET_SYS_SIZE, sys);
     if (rc != 0) {
-        printf("  СБОЙ  buffer_malloc_withname(%u): rc=%d\n", size, rc);
+        printf("  СБОЙ  GET_SYS_SIZE: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
-        close(fd);
-        return;
+        return 0;
     }
-    printf("  ok    видеопамять: %u байт, phys=0x%08x virt=0x%08x\n",
-           size, mem[0], mem[1]);
+    printf("  ok    GET_SYS_SIZE: %u байт (%.2f МиБ), cached=%u\n",
+           sys[0], sys[0] / 1048576.0, sys[1]);
 
-    uint32_t arg[3] = { size, mem[0], mem[1] };     /* порядок проверен опытом */
-    rc = ioctl(fd, T_SYS_INIT, arg);
-    step("ioctl _IORW('T',0,12) [size, paddr, vaddr]", rc);
-    if (rc != 0)
-        printf("        (%s) — если порядок полей изменится, смотреть _VENC_SysInit\n",
-               errwho(rc));
+    uint32_t mem[3] = { 0, 0, 0 };              /* {paddr, vaddr, size} */
+    if (buffer_malloc_withname(mem, sys[0], 8, "venc-sys") != 0) {
+        printf("  СБОЙ  buffer_malloc_withname(%u)\n", sys[0]);
+        fails++;
+        return 0;
+    }
+    printf("  ok    выделено: phys=0x%08x virt=0x%08x\n", mem[0], mem[1]);
 
-    close(fd);
+    uint32_t arg[3] = { mem[0], 0, sys[0] };    /* {phys, 0, size} */
+    rc = ioctl(fd, T_SET_SYS_ADDR, arg);
+    if (rc != 0) {
+        printf("  СБОЙ  SET_SYS_ADDR: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        fails++;
+        return 0;
+    }
+    printf("  ok    SET_SYS_ADDR\n");
+    return sys[0];
 }
 
 /* ---------------------------------------------------------------------------
- * 3. Сколько памяти просит канал кодера.
+ * 3. Сколько памяти просит канал — и влезает ли 1440p в mmz.
  *
- * Это ответ на вопрос этапа 4.3: влезает ли 1440p в mmz=26 МиБ. Память канала считается
- * ДО его создания (_VENC_QueryChnMem), так что проверка дешёвая и ничего не ломает.
- * Этот ioctl на нашем драйвере отвечает OK (в отличие от QuerySysMem).
- *
- * Буфер 20 байт, раскладка по коду _VENC_QueryChnMem: [in, OUT, in, in, in] —
- * результат возвращается во ВТОРОМ слове.
+ * Это и есть вопрос этапа 4.3. Память канала считается ДО его создания, так что
+ * померить можно все варианты сразу и ничего не ломая.
  */
 static const struct { const char *name; uint32_t w, h; } frames[] = {
     { "2560x1440 (основной поток стока)", 2560, 1440 },
@@ -176,57 +177,91 @@ static const struct { const char *name; uint32_t w, h; } frames[] = {
     { "640x480   (второй поток стока)",    640,  480 },
 };
 
-static void query_chn_mem(void)
+/* Возвращает размер памяти канала, 0 — если драйвер отказал. */
+static uint32_t query_chn_mem(int fd, uint32_t w, uint32_t h, uint32_t codec)
 {
-    printf("\n== 3. Память канала кодера (_IORW('T',2,20), H.264)\n");
-    printf("   mmz на этой плате — 26 МиБ; что в него влезет, решается здесь.\n");
+    uint32_t b[5];
+    memset(b, 0, sizeof b);
+    b[0] = 0;                                   /* chan */
+    b[2] = w;
+    b[3] = h;
+    b[4] = codec;
+    if (ioctl(fd, T_QUERY_CHN_MEM, b) != 0)
+        return 0;
+    return b[1];                                /* ответ — во ВТОРОМ слове */
+}
 
-    int fd = open("/dev/enc", O_RDWR);
-    if (fd < 0) {
-        printf("  СБОЙ  open(/dev/enc)\n");
+static void measure_memory(int fd, uint32_t sysmem)
+{
+    const uint32_t mmz = 26624u * 1024u;        /* README → «Карта памяти» */
+
+    printf("\n== 3. Память каналов кодера (mmz = %.0f МиБ, системная = %.2f МиБ)\n",
+           mmz / 1048576.0, sysmem / 1048576.0);
+    printf("   %s\n", "кадр / H.264 / H.265  (printf считает байты, а не буквы —");
+    printf("   %s\n", "кириллица в UTF-8 двухбайтовая, поэтому столбцы не выравниваем)");
+
+    uint32_t main264 = 0, sub264 = 0;
+    for (unsigned i = 0; i < sizeof frames / sizeof frames[0]; i++) {
+        uint32_t a = query_chn_mem(fd, frames[i].w, frames[i].h, CODEC_H264);
+        uint32_t b = query_chn_mem(fd, frames[i].w, frames[i].h, CODEC_H265);
+        if (a == 0 || b == 0) {
+            printf("   %s: драйвер отказал\n", frames[i].name);
+            fails++;
+            continue;
+        }
+        printf("   %s: H.264 %.2f МиБ, H.265 %.2f МиБ\n", frames[i].name,
+               a / 1048576.0, b / 1048576.0);
+        if (i == 0) main264 = a;
+        if (i == 2) sub264 = a;
+    }
+
+    if (main264 && sub264) {
+        uint32_t used = sysmem + main264 + sub264;
+        printf("\n   Два потока как у стока (1440p + 480p, H.264): %.2f из %.0f МиБ, "
+               "остаток %.2f МиБ\n", used / 1048576.0, mmz / 1048576.0,
+               (mmz - used) / 1048576.0);
+        printf("   %s\n", used < mmz
+               ? "1440p влезает: понижать разрешение и пересчитывать mem=/mmz= не нужно."
+               : "НЕ влезает: понижать разрешение либо пересчитывать mem=/mmz=.");
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. Создать канал кодера. Дальше этого пробник не идёт: создание канала —
+ * уже доказательство, что тракт VENC нам отвечает и раскладки верны.
+ */
+static void create_chn(int fd)
+{
+    const uint32_t W = 2560, H = 1440, CHAN = 0;
+
+    printf("\n== 4. Создание канала H.264 %ux%u\n", W, H);
+
+    uint32_t need = query_chn_mem(fd, W, H, CODEC_H264);
+    if (need == 0) {
+        printf("  СБОЙ  QUERY_CHN_MEM\n");
         fails++;
         return;
     }
 
-    for (unsigned i = 0; i < sizeof frames / sizeof frames[0]; i++) {
-        uint32_t buf[5];
-        memset(buf, 0, sizeof buf);
-        /* Какое слово — ширина, какое — высота, ещё предстоит развести; кладём обе
-         * и печатаем весь буфер, чтобы увидеть, что драйвер поменял. */
-        buf[0] = frames[i].w;
-        buf[2] = frames[i].h;
-        buf[3] = ENC_H264;               /* enc_type: h264 */
-
-        int rc = ioctl(fd, T_QUERY_CHN, buf);
-        if (rc != 0) {
-            printf("  %-34s  rc=0x%08x (%s)\n", frames[i].name, (unsigned)rc, errwho(rc));
-            fails++;
-            continue;
-        }
-        /* ВНИМАНИЕ: ioctl отвечает 0, а ошибку кладёт в выходное слово — проверять оба.
-         * На этом драйвере H.264/H.265 отклоняются (0x81024003), а JPEG отдаёт размер;
-         * причина — расхождение версий библиотеки (2021) и драйвера (2022),
-         * разбор в doc/fullhan-api.md → «Что упирается в расхождение версий». */
-        if (((buf[1] >> 24) & 0xff) == 0x81)
-            printf("  %-34s  отклонено: 0x%08x (%s)\n", frames[i].name,
-                   buf[1], errwho((int)buf[1]));
-        else
-            printf("  %-34s  %u байт (%.2f МиБ)\n", frames[i].name,
-                   buf[1], buf[1] / 1048576.0);
+    uint32_t mem[3] = { 0, 0, 0 };
+    if (buffer_malloc_withname(mem, need, 8, "venc-ch0") != 0) {
+        printf("  СБОЙ  buffer_malloc_withname(%u)\n", need);
+        fails++;
+        return;
     }
+    printf("  ok    память канала: %.2f МиБ, phys=0x%08x virt=0x%08x\n",
+           need / 1048576.0, mem[0], mem[1]);
 
-    /* Для сравнения — аппаратный JPEG на том же кадре. Тут важно звать библиотеку, а не
-     * слать ioctl самим: по enc_type она разводит запрос по РАЗНЫМ устройствам
-     * (маска 0x02/0x01 → _JPEG_QueryChnMem → /dev/jpeg, а 0x14/0x28 → /dev/enc).
-     * JPEG отвечает настоящим размером — значит кадр 1440p железу не велик,
-     * и отказ выше относится именно к тракту VENC, а не к разрешению. */
-    uint32_t mj = 0;
-    if (FH_VENC_QueryChnMem(ENC_MJPEG, 2560, 1440, 0, &mj) == 0
-        && ((mj >> 24) & 0xff) != 0x81)
-        printf("  для сравнения, mjpeg 2560x1440:     %u байт (%.2f МиБ) — через /dev/jpeg\n",
-               mj, mj / 1048576.0);
-
-    close(fd);
+    uint32_t c[7] = { CHAN, mem[0], mem[1], need, W, H, CODEC_H264 };
+    int rc = ioctl(fd, T_CREATE_CHN, c);
+    if (rc != 0) {
+        printf("  СБОЙ  CREATE_CHN: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        fails++;
+        return;
+    }
+    printf("  ok    CREATE_CHN — канал создан\n");
+    printf("        Дальше по протоколу: SET_CHN_CONFIG (0xc0485405, 72 б) — без него\n"
+           "        канал не кодирует, — затем SET_RC_ATTR, BindVpu2Enc, START_RECV_PIC.\n");
 }
 
 int main(void)
@@ -244,8 +279,18 @@ int main(void)
         return 1;
     }
 
-    venc_sys_init();
-    query_chn_mem();
+    int fd = open("/dev/enc", O_RDWR);
+    if (fd < 0) {
+        printf("\nне открывается /dev/enc — загружен ли enc.ko?\n");
+        return 1;
+    }
+
+    uint32_t sysmem = venc_sys_init(fd);
+    if (sysmem) {
+        measure_memory(fd, sysmem);
+        create_chn(fd);
+    }
+    close(fd);
 
     printf("\n== итог: %s\n", fails ? "есть сбои, см. выше" : "все шаги прошли");
     return fails ? 1 : 0;

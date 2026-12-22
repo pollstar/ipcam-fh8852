@@ -67,7 +67,7 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs
+.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab
 all: $(OUT)/vrec
 
 # ---------- пробник видеотракта ----------
@@ -183,6 +183,10 @@ $(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h $(BUILD)/libc.so
 
 # Срез регистров ISP для сверки с живым стоком. Только чтение, без
 # вендорских библиотек — статический, чтобы запускаться и на стоке.
+framegrab: $(BUILD)/framegrab
+$(BUILD)/framegrab: $(APP)/src/plat/framegrab.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
+
 ispdump: $(BUILD)/ispdump
 $(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@

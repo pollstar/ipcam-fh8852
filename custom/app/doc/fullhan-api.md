@@ -1931,3 +1931,49 @@ ispp_get_stat (isp.ko 0x128c):
 
 Пара `0x0008` = `0x07ffffff` и `0x0010` = `0x0003ffff` совпадает со
 стоком — это, по-видимому, константы разрядности.
+
+## Сверка порядка обращений к ISP со стоком
+
+Полная цепочка стока (`_media_driver_config`, зовёт по порядку):
+
+| шаг | что внутри |
+|---|---|
+| `API_ISP_MemInit` | `isp_core_set_mode`, `set_frame_max_size`, `get_buf_size`, `buffer_malloc_withname`, `isp_stat_buff_init` |
+| `API_ISP_SensorRegCb` | регистрация методов сенсора |
+| `API_ISP_SensorInit` | подъём сенсора |
+| `API_ISP_SetSensorFmt` | `isp_core_set_sensor_fmt`, `get_sensor_vi_attr`, **`API_ISP_SetViAttr`** |
+| `API_ISP_Init` | `GetViAttr`, `set_mode`, **`isp_core_init`**, `get_param_addr` |
+| `API_ISP_SensorKick` | запуск потока |
+
+А сам `isp_core_init` (0x355f0c) зовёт по порядку: `ioctl`, `isp_mmap`,
+`isp_core_get_buf_size`, **`isp_core_system_reset`**, `common_init`,
+`isp_core_set_init_flag`, **`isp_startup`**, `isp_module_bypass`,
+`stat_init`, `Fifo_Init`.
+
+### Шаги, которых мы не делаем, — и почему это неважно
+
+Проверены все; признак работы с регистрами — **двойное разыменование**
+(`+0x1000`, затем `ldr [rN, #888]` = `+0x378`), в отличие от работы со
+структурой, где разыменование одно:
+
+- `common_init`, `stat_init`, `isp_stat_buff_init` — только `malloc` и
+  указатели в структуре;
+- `isp_core_set_mode` — пишет тройки в `+0x580`/`+0x5a8`/`+0x5d0`
+  **структуры**, не регистров (по срезу эти регистры совпадают со стоком
+  и троек не содержат);
+- `isp_core_set_sensor_fmt`, `isp_core_kick_sensor` — переход на метод
+  сенсора (`bx r3`);
+- `isp_core_get_sensor_vi_attr` — чтение структуры настроек;
+- `isp_module_bypass` — **единственный**, кто пишет регистр: бит 10 в
+  `0x02c`, и только при нулевом первом аргументе. У стока этот бит
+  сброшен, значит вызов ушёл по ветке `bne` без записи.
+
+### Расхождения в порядке
+
+- **Буферы.** Сток выделяет их первым шагом (`MemInit`), мы — после
+  заливки таблиц и геометрии. Безразлично: при заливке таблиц
+  `isp_core_init` о буферах не знает, а `isp_stat_buff_init` регистров не
+  трогает.
+- **VPSS `SetViAttr`.** Сток зовёт его внутри `SetSensorFmt`, то есть
+  **до** `isp_core_init`; мы — после буферов. Размеры он берёт из
+  структуры настроек сенсора, регистров не трогает.

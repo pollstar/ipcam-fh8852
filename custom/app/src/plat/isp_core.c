@@ -137,6 +137,11 @@
 #define REG_PKG_CTRL 0x100u
 #define REG_PKG_MODE 0x034u
 
+/* Сброс ядра ISP: стоковый isp_core_system_reset (0x3528fc). Правит два
+ * поля, читая-изменяя-записывая, и больше ничего не делает. */
+#define REG_SYS_RESET_A 0x0f0u	/* биты 4..5 -> 1: выбор источника */
+#define REG_SYS_RESET_B 0x0f4u	/* биты 0..1 -> 2: режим работы */
+
 struct isp_core {
 	int memfd;
 	volatile uint8_t *regs;
@@ -381,6 +386,17 @@ int isp_core_init(uint32_t width, uint32_t height)
 {
 	if (isp_core_open() < 0)
 		return -1;
+
+	/* Сброс ядра до заливки таблиц — сток зовёт isp_core_system_reset
+	 * сразу после отображения регистров и до isp_startup. Без него
+	 * [0xf0] и [0xf4] остаются в послезагрузочном состоянии: биты
+	 * 4..5 и 0..1 отличаются от рабочих. */
+	{
+		uint32_t v = rd(REG_SYS_RESET_A);
+		wr(REG_SYS_RESET_A, (v & ~0x30u) | 0x10u);
+		v = rd(REG_SYS_RESET_B);
+		wr(REG_SYS_RESET_B, (v & ~0x03u) | 0x02u);
+	}
 
 	/* Порядок — стоковый: сперва Ispp (постобработка), затем Ispf (фронт),
 	 * затем кривые, затем геометрия, и только потом пуск конвейера.

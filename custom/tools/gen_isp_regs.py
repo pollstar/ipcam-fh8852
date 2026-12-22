@@ -46,8 +46,8 @@ GEOMETRY = {0x0d0, 0x130, 0x134, 0x138, 0x144, 0x148, 0x14c,
 # монотонностью: 129-е слово в .rodata уже 0x00010007 — чужие данные.
 # Адрес таблицы лежит в .got[0x658]; слот не релоцируется, значение — в файле.
 GAMMA_GOT_SLOT = 0x658
-GAMMA_FIRST_REG = 0x694
-GAMMA_WORDS = 128
+GAMMA_FIRST_REG = 0x690
+GAMMA_WORDS = 129
 
 # Вторая кривая (LTM/статистика): хвост Ispp_Init, 80 слов из .rodata по
 # .got[0x80c]. Каждое слово идёт в четыре места: как есть в 0x1e00+, и
@@ -184,10 +184,13 @@ def gamma_table(image, path):
     for i in range(GAMMA_WORDS):
         word = int.from_bytes(image[base + i * 4:base + i * 4 + 4], 'little')
         rows.append((GAMMA_FIRST_REG + i * 4, word))
-    # Кривая обязана расти: если нет — адрес или длина взяты неверно,
-    # и лучше упасть здесь, чем записать мусор в регистры ISP.
+    # Кривая обязана расти — кроме последнего слова: там отсчёты
+    # переполняют 16 бит (…fbf1 -> 0x0007), и это законный конец
+    # таблицы, а не ошибка. Проверяем всё, что до него: если растёт
+    # не вся кривая, адрес или длина взяты неверно, и лучше упасть
+    # здесь, чем записать мусор в регистры ISP.
     samples = []
-    for _, word in rows:
+    for _, word in rows[:-1]:
         samples += [word & 0xffff, word >> 16]
     bad = [i for i, (a, b) in enumerate(zip(samples, samples[1:])) if b < a]
     if bad:

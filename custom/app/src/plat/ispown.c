@@ -166,7 +166,7 @@ static void dump_regs(void)
 int main(int argc, char **argv)
 {
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
-	int no_run = 0;
+	int no_run = 0, no_kick = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
@@ -199,6 +199,8 @@ int main(int argc, char **argv)
 			no_grab = 1;
 		else if (!strcmp(argv[i], "--no-run"))
 			no_run = 1;
+		else if (!strcmp(argv[i], "--no-kick"))
+			no_kick = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
@@ -372,7 +374,13 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Поток с сенсора — последним, уже по запущенному конвейеру. */
+	/* Поток с сенсора — последним, уже по запущенному конвейеру.
+	 * --no-kick: конвейер поднят, а поток не пускаем. Нужно, чтобы
+	 * отделить переполнение от прихода кадров. */
+	if (no_kick) {
+		printf("\n--no-kick: поток не пускаю, конвейер работает вхолостую\n");
+		goto after_kick;
+	}
 	printf("\n-- поток с сенсора --\n");
 	if (isp_sensor_kick() < 0) {
 		close(ispfd);
@@ -381,6 +389,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
+after_kick:
 	/* Две секунды: при 25 к/с этого хватит, чтобы счётчики ушли заметно
 	 * вперёд, и мало, чтобы что-то переполнилось. */
 	sleep(2);

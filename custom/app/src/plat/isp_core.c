@@ -53,6 +53,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -460,10 +461,30 @@ int isp_core_write(uint32_t off, uint32_t val)
 #define ISP_FRAME_STRIDE 0x60c8u	/* шаг кадра в буфере ISPP */
 #define ISP_STAT_OFFSET	0x2030u		/* статистика внутри кадра */
 
-/* Команда выделения: _IOW('i', 32, 88), ветка isp_ioctl+0x1234 (0x58ec).
- * Драйвер копирует 88 байт, затем делает fh_ioremap на физадреса из полей
- * и зовёт ispp_set_stat_addr. */
-#define ISP_IOC_SET_BUFS 0x40016920u
+/* Две команды, и у каждой своя роль — разобрано по обработчикам:
+ *
+ *   0x40786904 (ветка isp_ioctl+0xc04, 0x52bc) — копирует 120 байт и
+ *     раскладывает их в глобаль драйвера ДВУМЯ блоками по 40 байт:
+ *       глобаль 0xac..0xd3 <- структура 0x00..0x27
+ *       глобаль 0xd4..0xfb <- структура 0x28..0x4f
+ *     Отсюда и берутся поля, из которых читает обработчик прерывания:
+ *       +0xb0 физадрес кадров      <- структура +0x04
+ *       +0xb4 его отображение      <- +0x08
+ *       +0xb8 индекс кадра         <- +0x0c
+ *       +0xd0 число кадров         <- +0x24
+ *       +0xd8 размер статистики    <- +0x2c
+ *       +0xdc физадрес статистики  <- +0x30
+ *       +0xe0 индекс статистики    <- +0x34
+ *       +0xf8 число записей        <- +0x4c
+ *
+ *   0x40016920 (ветка isp_ioctl+0x1234, 0x58ec) — копирует 88 байт,
+ *     раскладывает поля 0x18..0x3c по регистрам ISP (0x2ec, 0x304, 0x30c,
+ *     0x314 и далее) и делает ioremap области 512 Б из поля +0x3c,
+ *     после чего зовёт ispp_set_stat_addr.
+ *
+ * Падение в ispf_get_stat лечит ПЕРВАЯ: без неё +0xdc нулевой. */
+#define ISP_IOC_SET_ADDRS 0x40786904u
+#define ISP_IOC_SET_BUFS  0x40016920u
 
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
 				  const char *name);
@@ -471,7 +492,9 @@ extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align
 int isp_core_alloc_bufs(int ispfd, unsigned frames)
 {
 	uint32_t pool[3] = { 0, 0, 0 };
-	uint8_t req[88];
+	uint8_t addrs[120];	/* для 0x40786904 */
+	uint8_t bufs[88];	/* для 0x40016920 */
+	uint32_t frame_pa, frame_va, stat_pa, stat_sz;
 	int rc;
 
 	if (ispfd < 0) {
@@ -498,30 +521,50 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 		return -1;
 	}
 
-	/* Поля структуры: смещения сверены с тем, что драйвер читает после
-	 * копирования (+0xb0 физадрес кадров, +0xd0 их число, +0xd8 размер
-	 * статистики, +0xdc её физадрес, +0xf8 число записей). Остальное
-	 * нулями: сток туда тоже кладёт нули (поля +0x44/48/4c). */
-	memset(req, 0, sizeof req);
-	memcpy(&req[0x00], &pool[0], 4);		/* физадрес буфера кадров */
-	memcpy(&req[0x04], &pool[1], 4);		/* его отображение */
-	memcpy(&req[0x08], &pool[2], 4);		/* размер пула */
-	memcpy(&req[0x0c], &frames, 4);			/* число кадров */
+	frame_pa = pool[0];
+	frame_va = pool[1];
+	stat_pa  = pool[0] + ISP_STAT_OFFSET;
+	stat_sz  = ISP_FRAME_STRIDE - ISP_STAT_OFFSET;
 
-	{
-		const uint32_t stat_pa = pool[0] + ISP_STAT_OFFSET;
-		const uint32_t stat_sz = ISP_FRAME_STRIDE - ISP_STAT_OFFSET;
-		memcpy(&req[0x10], &stat_pa, 4);	/* физадрес статистики */
-		memcpy(&req[0x14], &stat_sz, 4);	/* её размер */
+	/* Первая команда: поля, из которых читает обработчик прерывания.
+	 * Смещения выведены из того, как драйвер раскладывает 120 байт
+	 * двумя блоками по 40 (0x5330..0x5360), см. комментарий выше. */
+	memset(addrs, 0, sizeof addrs);
+	memcpy(&addrs[0x04], &frame_pa, 4);	/* -> +0xb0 */
+	memcpy(&addrs[0x08], &frame_va, 4);	/* -> +0xb4 */
+	memcpy(&addrs[0x24], &frames,   4);	/* -> +0xd0 */
+	memcpy(&addrs[0x2c], &stat_sz,  4);	/* -> +0xd8 */
+	memcpy(&addrs[0x30], &stat_pa,  4);	/* -> +0xdc */
+	memcpy(&addrs[0x4c], &frames,   4);	/* -> +0xf8 */
+
+	if (ioctl(ispfd, ISP_IOC_SET_ADDRS, addrs) != 0) {
+		fprintf(stderr, "isp: ioctl 0x%08x (адреса): %s\n",
+			ISP_IOC_SET_ADDRS, strerror(errno));
+		return -1;
+	}
+	printf("isp: адреса буферов переданы (кадры 0x%08x, статистика 0x%08x)\n",
+	       frame_pa, stat_pa);
+
+	if (getenv("ISP_NO_REGS")) {
+		puts("isp: вторая команда пропущена (ISP_NO_REGS)");
+		return 0;
 	}
 
-	if (ioctl(ispfd, ISP_IOC_SET_BUFS, req) != 0) {
-		fprintf(stderr, "isp: ioctl 0x%08x (буферы): %s\n",
+	/* Вторая команда: раскладка по регистрам ISP. Поля с 0x18, плюс
+	 * область 512 Б в +0x3c — её драйвер отображает под ispp_set_stat_addr. */
+	memset(bufs, 0, sizeof bufs);
+	memcpy(&bufs[0x18], &frame_pa, 4);
+	memcpy(&bufs[0x1c], &stat_pa,  4);
+	memcpy(&bufs[0x20], &frame_pa, 4);
+	memcpy(&bufs[0x3c], &stat_pa,  4);
+
+	if (ioctl(ispfd, ISP_IOC_SET_BUFS, bufs) != 0) {
+		fprintf(stderr, "isp: ioctl 0x%08x (регистры): %s\n",
 			ISP_IOC_SET_BUFS, strerror(errno));
 		return -1;
 	}
 
-	printf("isp: буферы переданы драйверу (%u кадров по 0x%x, статистика +0x%x)\n",
-	       frames, ISP_FRAME_STRIDE, ISP_STAT_OFFSET);
+	printf("isp: буферы разложены по регистрам (%u кадров по 0x%x)\n",
+	       frames, ISP_FRAME_STRIDE);
 	return 0;
 }

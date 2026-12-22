@@ -19,6 +19,16 @@ struct isp_reg_init {
 	uint32_t val;
 };
 
+/* Правка битов поверх текущего значения: сток местами не пишет
+ * регистр целиком, а делает ldr -> orr/bic -> str. Записать такое
+ * таблицей нельзя (исходного значения мы не знаем), зато можно
+ * повторить саму операцию. */
+struct isp_reg_rmw {
+	uint32_t off;
+	uint32_t set;	/* биты поставить */
+	uint32_t clr;	/* биты сбросить */
+};
+
 /* isp_startup_Ispp_Init: 22 регистров */
 static const struct isp_reg_init ispp_init_regs[] = {
 	{ 0x0008, 0x07ffffff },
@@ -216,6 +226,11 @@ static const struct isp_reg_init ispf_init_regs[] = {
 	{ 0x0e24, 0x016403ac },
 	{ 0x0e28, 0x016401a4 },
 	{ 0x0e2c, 0x036401a4 },
+};
+
+/* isp_startup_Ispf_Init: 1 правок битов поверх текущего */
+static const struct isp_reg_rmw ispf_init_regs_rmw[] = {
+	{ 0x00e4, 0x00000002, 0x00000000 },
 };
 
 /* гамма-кривая из .rodata 0x547a64: 129 регистров */

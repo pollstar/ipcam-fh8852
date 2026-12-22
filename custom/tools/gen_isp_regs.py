@@ -60,6 +60,33 @@ LTM_REGS_SHIFTED = (0x1a40, 0x1b80, 0x1cc0)  # значение << 2
 UNKNOWN = object()   # значение, которого эмулятор не знает (чтение регистра и т. п.)
 
 
+class Rmw:
+    """Значение, прочитанное из регистра ISP и изменённое по битам.
+
+    Сток местами не записывает регистр целиком, а правит в нём биты:
+    ldr -> orr/bic -> str. Записать такое значение таблицей нельзя —
+    исходного мы не знаем, — но можно повторить саму операцию: сбросить
+    биты `clr` и поставить `set`. Эмулятор доводит такие записи до
+    заголовка отдельным списком, вместо того чтобы молча их терять.
+    """
+
+    __slots__ = ('src', 'set', 'clr')
+
+    def __init__(self, src, bits_set=0, bits_clr=0):
+        self.src = src          # смещение регистра, из которого читали
+        self.set = bits_set     # биты, которые ставятся
+        self.clr = bits_clr     # биты, которые сбрасываются
+
+    def orr(self, v):
+        return Rmw(self.src, self.set | v, self.clr & ~v)
+
+    def bic(self, v):
+        return Rmw(self.src, self.set & ~v, self.clr | v)
+
+    def and_(self, v):
+        return Rmw(self.src, self.set & v, self.clr | (~v & 0xffffffff))
+
+
 class Emulator:
     """Исполняет линейный ARM-код: только то, что встречается в этих функциях."""
 
@@ -91,17 +118,24 @@ class Emulator:
         elif op == 'movt':
             cur = self.get(a[0])
             hi = int(a[1][1:], 0) & 0xffff
-            self.regs[a[0]] = UNKNOWN if cur is UNKNOWN else (cur & 0xffff) | (hi << 16)
+            self.regs[a[0]] = (UNKNOWN if cur is UNKNOWN or isinstance(cur, Rmw)
+                               else (cur & 0xffff) | (hi << 16))
         elif op == 'mvn':
             v = self.get(a[1])
-            self.regs[a[0]] = UNKNOWN if v is UNKNOWN else (~v) & 0xffffffff
+            self.regs[a[0]] = (UNKNOWN if v is UNKNOWN or isinstance(v, Rmw)
+                               else (~v) & 0xffffffff)
         elif op in ('orr', 'and', 'bic', 'eor', 'add', 'sub', 'lsl', 'lsr', 'mul'):
             if a[1] == 'pc':                     # PC-относительный адрес данных
                 self.regs[a[0]] = UNKNOWN
                 return
             v1 = self.get(a[1])
             v2 = self.get(a[2]) if len(a) > 2 else None
-            if v1 is UNKNOWN or v2 is UNKNOWN or v2 is None:
+            if isinstance(v1, Rmw) and isinstance(v2, int) and op in ('orr', 'bic', 'and'):
+                self.regs[a[0]] = {'orr': v1.orr, 'bic': v1.bic,
+                                   'and': v1.and_}[op](v2)
+                return
+            if (v1 is UNKNOWN or v2 is UNKNOWN or v2 is None
+                    or isinstance(v1, Rmw) or isinstance(v2, Rmw)):
                 self.regs[a[0]] = UNKNOWN
                 return
             r = {'orr': lambda: v1 | v2,
@@ -117,7 +151,15 @@ class Emulator:
         elif op == 'ldr':
             mem = args[args.index('['):] if '[' in args else ''
             m = re.match(r'\[pc,\s*#(\d+)\]', mem)
-            self.regs[a[0]] = self.literal(addr + 8 + int(m.group(1))) if m else UNKNOWN
+            if m:
+                self.regs[a[0]] = self.literal(addr + 8 + int(m.group(1)))
+                return
+            # Чтение по базе регистров ISP: запоминаем, откуда, чтобы
+            # поймать правку битов. База — тот же регистр, через который
+            # идут записи; какой именно, эмулятор не знает, поэтому
+            # считаем базой любое [rN, #смещение].
+            m = re.match(r'\[(\w+),\s*#(\d+)\]$', mem)
+            self.regs[a[0]] = Rmw(int(m.group(2))) if m else UNKNOWN
         elif op == 'str':
             mem = args[args.index('['):]
             m = re.match(r'\[(\w+),\s*#(-?\d+)\]$', mem) or re.match(r'\[(\w+)\]$', mem)
@@ -234,8 +276,14 @@ def collect():
         for off, val in emu.writes:
             merged[off] = val
         rows = [(o, v) for o, v in sorted(merged.items())
-                if v is not UNKNOWN and o not in GEOMETRY]
+                if isinstance(v, int) and o not in GEOMETRY]
+        # Правка битов: записать таблицей нельзя, исходного значения не
+        # знаем, зато знаем сами маски — их применяем чтением-модификацией.
+        rmw = [(o, v.set, v.clr) for o, v in sorted(merged.items())
+               if isinstance(v, Rmw) and o == v.src and (v.set or v.clr)
+               and o not in GEOMETRY]
         tables[key] = rows
+        tables[key + '_rmw'] = rmw
         report[key] = (symbol, len(insns), len(merged), len(rows), emu.skipped)
     addr, rows = gamma_table(image, BINARY)
     tables['gamma'] = rows
@@ -269,6 +317,16 @@ def render(tables, report):
         '\tuint32_t val;',
         '};',
         '',
+        '/* Правка битов поверх текущего значения: сток местами не пишет',
+        ' * регистр целиком, а делает ldr -> orr/bic -> str. Записать такое',
+        ' * таблицей нельзя (исходного значения мы не знаем), зато можно',
+        ' * повторить саму операцию. */',
+        'struct isp_reg_rmw {',
+        '\tuint32_t off;',
+        '\tuint32_t set;\t/* биты поставить */',
+        '\tuint32_t clr;\t/* биты сбросить */',
+        '};',
+        '',
     ]
     names = {'ispp': 'ispp_init_regs', 'ispf': 'ispf_init_regs',
              'gamma': 'isp_gamma_regs', 'ltm': 'isp_ltm_regs'}
@@ -279,6 +337,13 @@ def render(tables, report):
         for off, val in tables[key]:
             lines.append(f'\t{{ 0x{off:04x}, 0x{val:08x} }},')
         lines += ['};', '']
+        rmw = tables.get(key + '_rmw')
+        if rmw:
+            lines += [f'/* {symbol}: {len(rmw)} правок битов поверх текущего */',
+                      f'static const struct isp_reg_rmw {names[key]}_rmw[] = {{']
+            for off, bset, bclr in rmw:
+                lines.append(f'\t{{ 0x{off:04x}, 0x{bset:08x}, 0x{bclr:08x} }},')
+            lines += ['};', '']
     lines += ['#endif /* ISP_REGS_STOCK_H */', '']
     return '\n'.join(lines)
 

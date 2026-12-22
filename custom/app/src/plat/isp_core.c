@@ -206,6 +206,23 @@ static size_t apply(const char *name, const struct isp_reg_init *tab, size_t n)
 
 #define APPLY(tab) apply(#tab, (tab), sizeof(tab) / sizeof((tab)[0]))
 
+/* Правка битов поверх текущего значения: сток местами не пишет регистр
+ * целиком, а делает ldr -> orr/bic -> str. Таблицей такое не записать —
+ * исходного значения мы не знаем, — поэтому повторяем саму операцию. */
+static void apply_rmw(const char *name, const struct isp_reg_rmw *tab, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		uint32_t was = rd(tab[i].off);
+		uint32_t now = (was & ~tab[i].clr) | tab[i].set;
+
+		wr(tab[i].off, now);
+		printf("isp: %s [0x%04x] 0x%08x -> 0x%08x (ставим 0x%08x)\n",
+		       name, tab[i].off, was, rd(tab[i].off), tab[i].set);
+	}
+}
+
+#define APPLY_RMW(tab) apply_rmw(#tab, (tab), sizeof(tab) / sizeof((tab)[0]))
+
 /* ------------------------------------------------------------------ отображение */
 
 int isp_core_open(void)
@@ -407,6 +424,7 @@ int isp_core_init(uint32_t width, uint32_t height)
 	total += sizeof(ispp_init_regs) / sizeof(ispp_init_regs[0]);
 	ok += APPLY(ispf_init_regs);
 	total += sizeof(ispf_init_regs) / sizeof(ispf_init_regs[0]);
+	APPLY_RMW(ispf_init_regs_rmw);
 	ok += APPLY(isp_gamma_regs);
 	total += sizeof(isp_gamma_regs) / sizeof(isp_gamma_regs[0]);
 	ok += APPLY(isp_ltm_regs);

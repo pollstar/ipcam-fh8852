@@ -114,6 +114,17 @@
 #define REG_BLK_GRID   0x4e0u	/* чтение-модификация: старшие 3 бита железа */
 #define REG_BLK_GRID_1 0x4e4u	/* 0 */
 #define REG_BLK_GRID_2 0x4e8u	/* 0x0001fff1 */
+
+/* Окна статистики: стоковый setStatWinSize (0x3646ac) пишет ровно эти
+ * восемь регистров двумя одинаковыми наборами. */
+#define REG_STATWIN_A0 0x2acu	/* (поле3 << 16) | (поле2 << 8) | поле1 */
+#define REG_STATWIN_A1 0x2b0u
+#define REG_STATWIN_A2 0x2b4u
+#define REG_STATWIN_A3 0x2b8u
+#define REG_STATWIN_A4 0x2bcu
+#define REG_STATWIN_B0 0x2d0u	/* второй набор, те же значения */
+#define REG_STATWIN_B1 0x2d4u
+#define REG_STATWIN_B2 0x2d8u
 #define REG_LINE_A     0x2e8u	/* (w*10+7)/8, округлённое вниз до 8 */
 #define REG_LINE_B     0x2f0u	/* то же со взведённым старшим битом */
 #define REG_LINE_C     0x2f8u	/* 0x280 */
@@ -358,6 +369,35 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 	wr(REG_LINE_J, line_q & 0xfff8u);
 	wr(REG_LINE_K, 0x80000348u);
 	wr(REG_LINE_L, 0x80000348u);
+
+	/* Окна статистики. Стоковый setStatWinSize (0x3646ac) считает их от
+	 * геометрии: читает [0x138], берёт из него высоту (верхние 12 бит) и
+	 * ширину (нижние 12), делит на размер окна и пакует частные по полям.
+	 *
+	 * Формулу я не восстановил. В функции две ветки по биту 5 поля +0x3cb
+	 * структуры настроек, и обе дают не те числа, что стоят у стока:
+	 * у него поля 14 и 24, а обе ветки дают их почти равными при любом
+	 * размере окна. Остальные входы (+0x3c9, +0x3ce, +0x3cf) тоже из
+	 * структуры, которой у нас нет.
+	 *
+	 * Поэтому значения сняты срезом с живого стока на 1920x1080 — то есть
+	 * это РАБОЧИЕ числа для нашего разрешения, а не вычисленные. Для
+	 * другого разрешения их придётся снимать заново или дочитать функцию.
+	 * Без этой записи регистры остаются в послезагрузочном состоянии
+	 * (0x000f1f1f — все поля в максимуме), чего сток не оставляет. */
+	if (width == 1920 && height == 1080) {
+		wr(REG_STATWIN_A0, 0x0006180eu);
+		wr(REG_STATWIN_A1, 0x00510051u);
+		wr(REG_STATWIN_A2, 0x000000cbu);
+		wr(REG_STATWIN_A3, 0x231e231eu);
+		wr(REG_STATWIN_A4, 0x00002682u);
+		wr(REG_STATWIN_B0, 0x0006180eu);
+		wr(REG_STATWIN_B1, 0x00510051u);
+		wr(REG_STATWIN_B2, 0x000000cbu);
+	} else {
+		printf("isp: окна статистики для %ux%u неизвестны, "
+		       "оставляю как есть\n", width, height);
+	}
 
 	core.width = width;
 	core.height = height;

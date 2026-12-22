@@ -34,6 +34,21 @@ int vpss_enable(unsigned chn);
 int vpss_open_chn(unsigned chn);
 int vpss_set_vo_mode(unsigned chn, uint32_t mode);
 
+/* Готовый кадр: что о нём сообщает драйвер. Полей в ответе больше, здесь
+ * только те, чьё назначение подтверждено сверкой с буфером канала. */
+struct vpss_frame {
+	uint32_t index;		/* его же вернуть в vpss_release_frame */
+	uint32_t paddr;		/* яркость */
+	uint32_t paddr_c;	/* цветность */
+	uint32_t width;
+	uint32_t height;
+};
+
+/* Забрать кадр (ждать не дольше timeout_ms) и вернуть буфер железу.
+ * Без возврата буфер остаётся занятым и вход переполняется. */
+int vpss_get_frame(unsigned chn, unsigned timeout_ms, struct vpss_frame *out);
+int vpss_release_frame(unsigned chn, uint32_t index);
+
 /* Свернуть канал: закрыть и выключить. Ошибки игнорируются — это путь выхода. */
 void vpss_chn_down(unsigned chn);
 

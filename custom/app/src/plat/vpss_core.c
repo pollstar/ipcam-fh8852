@@ -43,6 +43,8 @@
 #define VPSS_GET_CHN_CAP    0xc00c698eu /* nr=142, 12 б — FH_VPSS_GetChnCapality 0x334810 */
 #define VPSS_QUERY_USE_CACHE 0xc00469b5u /* nr=181, 4 б — FH_VPSS_QueryUseCache 0x334870 */
 #define VPSS_SET_VO_MODE    0xc00869a4u /* nr=164,  8 б */
+#define VPSS_GET_CHN_FRAME  0xc0686970u /* nr=112, 104 б — FH_VPSS_GetChnFrame_Ex 0x333e90 */
+#define VPSS_UNLOCK_FRAME   0xc0086976u /* nr=118,   8 б — FH_VPSS_UnlockChnFrameAdv 0x334518 */
 
 /* Из libvmm. Заголовка в SDK нет, сигнатура и раскладка сняты с кода самой
  * библиотеки: buffer_malloc_withname (0x10c0) зовёт FH_SYS_VmmAllocEx с (r0+4)
@@ -314,6 +316,48 @@ int vpss_set_vo_mode(unsigned chn, uint32_t mode)
 {
 	uint32_t arg[2] = { chn, mode };
 	return vpss_ioctl(VPSS_SET_VO_MODE, arg, "set_vo_mode");
+}
+
+/* Забрать готовый кадр и вернуть буфер.
+ *
+ * Зачем это вообще нужно. Пока кадр не забран, его буфер занят, и писать
+ * следующий железу некуда: вход переполняется (Vi Overflow), а драйвер по
+ * переполнению сбрасывает ISP (handle_isp_interrupt, ветка бита 2 слова
+ * состояния 0x0004 -> vpu_hook_reset). Отсюда и картина «обработка
+ * начинается тысячи раз, а завершается десяток»: первые кадры проходят,
+ * дальше буфер занят навсегда.
+ *
+ * Раскладка снята с FH_VPSS_GetChnFrame_Ex (0x333e90): буфер 104 байта,
+ * первое слово — номер канала, +0x58 — время ожидания в мс, +0x5c — ноль.
+ * Ответ железо складывает в тот же буфер; нам отсюда нужен только индекс
+ * (+0x08), который возвращается обратно в UnlockChnFrameAdv.
+ *
+ * Сток зовёт GetChnFrame с временем ожидания 1000 мс (mov r2, #1000). */
+int vpss_get_frame(unsigned chn, unsigned timeout_ms, struct vpss_frame *out)
+{
+	uint32_t arg[26] = {0};		/* 104 байта */
+
+	arg[0] = chn;
+	arg[22] = timeout_ms;		/* +0x58 */
+	arg[23] = 0;			/* +0x5c */
+
+	if (vpss_ioctl(VPSS_GET_CHN_FRAME, arg, "get_chn_frame") != 0)
+		return -1;
+
+	if (out) {
+		out->index = arg[2];	/* +0x08 — он же для разблокировки */
+		out->paddr = arg[4];	/* +0x10 */
+		out->paddr_c = arg[5];	/* +0x14 */
+		out->width = arg[6];	/* +0x18 */
+		out->height = arg[7];	/* +0x1c */
+	}
+	return (int)arg[2];
+}
+
+int vpss_release_frame(unsigned chn, uint32_t index)
+{
+	uint32_t arg[2] = { chn, index };
+	return vpss_ioctl(VPSS_UNLOCK_FRAME, arg, "unlock_frame");
 }
 
 void vpss_chn_down(unsigned chn)

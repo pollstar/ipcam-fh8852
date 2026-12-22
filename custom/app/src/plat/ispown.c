@@ -27,6 +27,8 @@
  *   --no-vpss     не поднимать VPSS: ISP и сенсор как раньше, без канала вывода.
  *                 Так пробник вёл себя до того, как появился vpss_core.c, —
  *                 и так кадров не было: приёмник MIPI молчал
+ *   --no-grab     в удержании не вычитывать кадры (как было раньше): буфер
+ *                 остаётся занятым, и видно переполнение входа.
  *   --hold N      после замера подождать N секунд, НЕ останавливая поток, чтобы
  *                 состояние можно было посмотреть снаружи (/proc/driver/mipi,
  *                 i2ctransfer). Без него deinit гасит стрим (0x3000=1) сразу
@@ -60,6 +62,7 @@
 #include <errno.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 
 #include "isp_core.h"
 #include "isp_sensor.h"
@@ -162,7 +165,7 @@ static void dump_regs(void)
 
 int main(int argc, char **argv)
 {
-	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
+	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
@@ -191,6 +194,8 @@ int main(int argc, char **argv)
 			no_bufs = 1;
 		else if (!strcmp(argv[i], "--frames") && i + 1 < argc)
 			frames = (unsigned)atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--no-grab"))
+			no_grab = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
@@ -199,7 +204,7 @@ int main(int argc, char **argv)
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
 				" [--no-start] [--no-mipi] [--rate-code N]"
 				" [--no-bufs] [--frames N]"
-				" [--hold N]\n",
+				" [--hold N] [--no-grab]\n",
 				argv[0]);
 			return 2;
 		}
@@ -397,7 +402,40 @@ int main(int argc, char **argv)
 	if (hold) {
 		printf("\n--hold %d: поток не останавливаю, смотрите снаружи\n", hold);
 		fflush(stdout);
-		sleep(hold);
+
+		/* Пока кадр не забран, его буфер занят, и следующий железу
+		 * писать некуда: вход переполняется, драйвер сбрасывает ISP.
+		 * Поэтому в удержании не просто спим, а вычитываем кадры —
+		 * ровно это и делает сток в своём потоке захвата. */
+		if (vpss_up && !no_grab) {
+			unsigned got = 0, failed = 0;
+			time_t end = time(NULL) + hold;
+
+			while (time(NULL) < end) {
+				struct vpss_frame fr;
+				int idx = vpss_get_frame(VPSS_CHN, 1000, &fr);
+
+				if (idx < 0) {
+					if (++failed <= 3)
+						puts("кадр не пришёл за 1 с");
+					if (failed > 20)
+						break;
+					continue;
+				}
+				if (got == 0)
+					printf("первый кадр: %ux%u, буфер %u, "
+					       "адрес 0x%08x\n",
+					       fr.width, fr.height, fr.index,
+					       fr.paddr);
+				got++;
+				vpss_release_frame(VPSS_CHN, fr.index);
+			}
+			printf("забрано кадров: %u, не дождались: %u\n",
+			       got, failed);
+		} else {
+			sleep(hold);
+		}
+
 		struct isp_counters late = read_counters();
 		print_counters("счётчики в конце удержания", &late);
 	}

@@ -181,6 +181,13 @@ $(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h $(BUILD)/libc.so
 	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED' || true
 	@echo "собрано: $@"
 
+# Срез регистров ISP для сверки с живым стоком. Только чтение, без
+# вендорских библиотек — статический, чтобы запускаться и на стоке.
+ispdump: $(BUILD)/ispdump
+$(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
+	@echo "собрано: $@"
+
 # ---------- генерация таблиц регистров ISP ----------
 # Источник правды — дизассемблирование стокового ipcam; заголовок из него делает
 # скрипт. Руками 639 регистров и две кривые не переписываем. Сборка ispown

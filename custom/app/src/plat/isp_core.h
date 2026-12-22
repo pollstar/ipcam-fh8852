@@ -36,3 +36,10 @@ int isp_core_write(uint32_t off, uint32_t val);
  * статистики (ioctl 0x40016920). Без этого первое прерывание ISP роняет
  * ядро в ispf_get_stat. ispfd — открытый /dev/isp. */
 int isp_core_alloc_bufs(int ispfd, unsigned frames);
+
+/* Один оборот рабочего цикла ISP: забрать статистику (0x80786905) и
+ * отпустить её (0x40016911). Команда статистики — единственное место,
+ * откуда драйвер зовёт triBuf_switch_out, то есть без неё тройные
+ * кольца буферов не проворачиваются и конвейер встаёт. Сток крутит это
+ * из своего потока через API_ISP_Run. */
+int isp_core_run_once(int ispfd);

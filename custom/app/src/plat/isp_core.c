@@ -585,6 +585,22 @@ int isp_core_write(uint32_t off, uint32_t val)
 #define ISP_IOC_SET_ADDRS 0x40786904u
 #define ISP_IOC_SET_BUFS  0x40016920u
 
+/* Рабочий цикл ISP. Сток дёргает его из своего потока через API_ISP_Run
+ * (0x34a8fc -> isp_core_run 0x35fbf0). Нам нужны три команды из него:
+ *
+ *   0x80786905 — забрать статистику, 120 Б (stat_update 0x3585b0).
+ *                В драйвере эта ветка (isp_ioctl 0x510c) вызывает
+ *                triBuf_switch_out для ДВУХ колец: +0xb8 и +0xe0.
+ *                Больше switch_out не зовёт никто, то есть без этой
+ *                команды кольца не проворачиваются.
+ *   0x40016911 — пометить статистику обработанной, 1 байт = 1
+ *                (isp_core_set_stat_ready 0x3545e4).
+ *   0x40046909 — счётчики для надзора за остановкой конвейера
+ *                (handle_no_pic_end 0x355be8). */
+#define ISP_IOC_GET_STAT   0x80786905u
+#define ISP_IOC_STAT_READY 0x40016911u
+#define ISP_IOC_GET_CNT    0x40046909u
+
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
 				  const char *name);
 
@@ -736,5 +752,36 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	}
 
 	printf("isp: буферы разложены по регистрам (%u кадров)\n", frames);
+	return 0;
+}
+
+/* Один оборот рабочего цикла ISP: забрать статистику и отпустить её.
+ * Без этого тройные кольца буферов (+0xb8 и +0xe0) не проворачиваются,
+ * и конвейер встаёт, заполнив их. Возвращает 0, если статистика
+ * забрана, -1 при ошибке команды. */
+int isp_core_run_once(int ispfd)
+{
+	unsigned char stat[120];
+	unsigned char ready = 1;
+	int r;
+
+	memset(stat, 0, sizeof stat);
+	errno = 0;
+	r = ioctl(ispfd, ISP_IOC_GET_STAT, stat);
+	if (r != 0) {
+		fprintf(stderr, "isp: ioctl 0x%08x (статистика): вернул %d (0x%08x), errno %d (%s)\n",
+			ISP_IOC_GET_STAT, r, (unsigned)r, errno,
+			errno ? strerror(errno) : "не выставлен");
+		return -1;
+	}
+
+	errno = 0;
+	r = ioctl(ispfd, ISP_IOC_STAT_READY, &ready);
+	if (r != 0) {
+		fprintf(stderr, "isp: ioctl 0x%08x (статистика обработана): вернул %d (0x%08x), errno %d (%s)\n",
+			ISP_IOC_STAT_READY, r, (unsigned)r, errno,
+			errno ? strerror(errno) : "не выставлен");
+		return -1;
+	}
 	return 0;
 }

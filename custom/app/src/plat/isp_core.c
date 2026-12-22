@@ -489,12 +489,53 @@ int isp_core_write(uint32_t off, uint32_t val)
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
 				  const char *name);
 
+/* Размеры кусков считает isp_core_get_buf_size (сток 0x352ed8); для
+ * 1920x1080 эмуляция дала эти значения, и они совпали с эталоном:
+ * сумма с выравниванием укладывается в 3016 КиБ блока "isp". */
+static uint32_t buf_size_frame(uint32_t w, uint32_t h)
+{
+	uint32_t line = (w * 10u + 7u) >> 3;
+	line = (line + 7u) & ~7u;
+	return h * line;			/* 2 592 000 при 1920x1080 */
+}
+
+static uint32_t buf_size_stat(uint32_t w, uint32_t h)
+{
+	uint32_t line = ((w / 4u) * 10u + 7u) >> 3;
+	line = (line + 7u) & ~7u;
+	return (h / 4u) * line;		/* 162 000 при 1920x1080 */
+}
+
+/* Нарезка внутри пула — тот же порядок, что у стокового isp_malloc:
+ * выравнивание 128 и подряд, без зазоров. */
+struct pool_cut {
+	uint32_t paddr, vaddr, left;
+};
+
+static int cut(struct pool_cut *pc, uint32_t size, uint32_t *pa_out)
+{
+	const uint32_t aligned = (size + 127u) & ~127u;
+
+	if (aligned > pc->left) {
+		fprintf(stderr, "isp: в пуле не осталось %u Б (есть %u)\n",
+			aligned, pc->left);
+		return -1;
+	}
+	*pa_out = pc->paddr;
+	pc->paddr += aligned;
+	pc->vaddr += aligned;
+	pc->left  -= aligned;
+	return 0;
+}
+
 int isp_core_alloc_bufs(int ispfd, unsigned frames)
 {
 	uint32_t pool[3] = { 0, 0, 0 };
-	uint8_t addrs[120];	/* для 0x40786904 */
-	uint8_t bufs[88];	/* для 0x40016920 */
-	uint32_t frame_pa, frame_va, stat_pa, stat_sz;
+	uint8_t addrs[120];	/* 0x40786904 — поля для обработчика прерывания */
+	uint8_t bufs[88];	/* 0x40016920 — раскладка по регистрам ISP */
+	struct pool_cut pc;
+	uint32_t pa18, pa1c, pa20, pa24, pa28, pa3c, pa50, pa54;
+	uint32_t sz_frame, sz_stat;
 	int rc;
 
 	if (ispfd < 0) {
@@ -515,48 +556,99 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 
 	if (frames == 0)
 		frames = 1;
-	if ((uint64_t)frames * ISP_FRAME_STRIDE > pool[2]) {
-		fprintf(stderr, "isp: %u кадров по 0x%x не влезают в %u Б\n",
-			frames, ISP_FRAME_STRIDE, pool[2]);
+
+	sz_frame = buf_size_frame(core.width ? core.width : 1920u,
+				  core.height ? core.height : 1080u);
+	sz_stat  = buf_size_stat(core.width ? core.width : 1920u,
+				 core.height ? core.height : 1080u);
+
+	/* Поля структуры — физадреса РАЗНЫХ кусков пула, а не один адрес на
+	 * всех: сток собирает их восемью вызовами __get_phy_addr из области
+	 * описателей (0x353b30..0x353b8c). Соответствие поля и куска снято
+	 * по адресам описателей, а размеры — по вызовам isp_malloc:
+	 *   поле 0x24 <- кадр      (размер [r5+0x00])
+	 *   поле 0x18 <- статистика ([r5+0x04])
+	 *   поле 0x1c <- статистика ([r5+0x08])
+	 *   поле 0x20 <- буфер [r5+0x34]
+	 *   поле 0x50 <- буфер [r5+0x34]
+	 * Порядок нарезки сохраняем стоковый. */
+	pc.paddr = pool[0];
+	pc.vaddr = pool[1];
+	pc.left  = pool[2];
+
+	/* Кусков статистики ТРИ, не четыре: кадр (2 592 000) плюс три по
+	 * 162 048 даёт 3 078 144 при пуле 3 088 384 — остаток 10 240 Б, куда
+	 * как раз укладывается область 512 Б второй команды. Четвёртый кусок
+	 * в пул не влезает, значит поля 0x20 и 0x50 делят один буфер. */
+	if (cut(&pc, sz_frame, &pa24) < 0 ||	/* r4+0x1440+28 — первым */
+	    cut(&pc, sz_stat,  &pa18) < 0 ||	/* r4+0x1400+44 */
+	    cut(&pc, sz_stat,  &pa1c) < 0 ||	/* r4+0x1400+60 */
+	    cut(&pc, sz_stat,  &pa20) < 0)	/* r4+0x1440+12 */
 		return -1;
-	}
+	pa50 = pa20;
 
-	frame_pa = pool[0];
-	frame_va = pool[1];
-	stat_pa  = pool[0] + ISP_STAT_OFFSET;
-	stat_sz  = ISP_FRAME_STRIDE - ISP_STAT_OFFSET;
+	/* Остальные поля сток тоже заполняет, но их куски в разобранной
+	 * цепочке не названы: отдаём им начало пула, как наименее опасное —
+	 * это всё равно наша собственная память. */
+	pa28 = pa24;
+	pa3c = pa18;
+	pa54 = pa1c;
 
-	/* Первая команда: поля, из которых читает обработчик прерывания.
-	 * Смещения выведены из того, как драйвер раскладывает 120 байт
-	 * двумя блоками по 40 (0x5330..0x5360), см. комментарий выше. */
+	printf("isp: нарезка пула: кадр 0x%08x (%u Б), статистика 0x%08x/0x%08x,"
+	       " осталось %u Б\n", pa24, sz_frame, pa18, pa1c, pc.left);
+
+	/* Первая команда: поля для обработчика прерывания (ispf_get_stat
+	 * читает +0xdc). Смещения — из раскладки двумя блоками по 40 байт. */
 	memset(addrs, 0, sizeof addrs);
-	memcpy(&addrs[0x04], &frame_pa, 4);	/* -> +0xb0 */
-	memcpy(&addrs[0x08], &frame_va, 4);	/* -> +0xb4 */
-	memcpy(&addrs[0x24], &frames,   4);	/* -> +0xd0 */
-	memcpy(&addrs[0x2c], &stat_sz,  4);	/* -> +0xd8 */
-	memcpy(&addrs[0x30], &stat_pa,  4);	/* -> +0xdc */
-	memcpy(&addrs[0x4c], &frames,   4);	/* -> +0xf8 */
+	/* +0xb0 — не буфер кадров, а буфер ЗАПИСЕЙ статистики: и
+	 * ispp_get_stat (0x1304), и ispp_set_stat_addr (0x115c) считают шаг
+	 * равным 0x60c8 на кадр, а полный кадр занимает 2 592 000 Б. Значит
+	 * сюда идёт кусок статистики, размером frames * 0x60c8. */
+	memcpy(&addrs[0x04], &pa18,    4);	/* -> +0xb0 записи статистики */
+	/* Поле +0xb4 НЕ заполняем: его ведёт сам драйвер. Перед ioremap он
+	 * читает оттуда прежнее отображение и делает на нём iounmap
+	 * (0x5968 -> fh_ioremap -> 0x5978). Виртуальный адрес из libvmm
+	 * отображением ЯДРА не является, и попытка его снять роняет
+	 * __vunmap. Проверено дважды на камере. */
+	memcpy(&addrs[0x24], &frames,  4);	/* -> +0xd0 число кадров */
+	memcpy(&addrs[0x2c], &sz_stat, 4);	/* -> +0xd8 размер статистики */
+	/* Поле +0xdc НЕ заполняем. Проверено на камере: туда вторая команда
+	 * кладёт результат ioremap, а перед вызовом читает старое значение и
+	 * делает на нём iounmap (fh_ioremap, 0x3b4). Положив туда физадрес,
+	 * мы заставляем ядро размапить то, что отображением не является —
+	 * падение в __vunmap из fh_ioremap (isp_ioctl+0x12bc). Физадрес для
+	 * отображения приходит из структуры ВТОРОЙ команды, поле 0x3c. */
+	memcpy(&addrs[0x4c], &frames,  4);	/* -> +0xf8 число записей */
 
 	if (ioctl(ispfd, ISP_IOC_SET_ADDRS, addrs) != 0) {
 		fprintf(stderr, "isp: ioctl 0x%08x (адреса): %s\n",
 			ISP_IOC_SET_ADDRS, strerror(errno));
 		return -1;
 	}
-	printf("isp: адреса буферов переданы (кадры 0x%08x, статистика 0x%08x)\n",
-	       frame_pa, stat_pa);
+	puts("isp: адреса буферов переданы обработчику прерывания");
 
 	if (getenv("ISP_NO_REGS")) {
 		puts("isp: вторая команда пропущена (ISP_NO_REGS)");
 		return 0;
 	}
 
-	/* Вторая команда: раскладка по регистрам ISP. Поля с 0x18, плюс
-	 * область 512 Б в +0x3c — её драйвер отображает под ispp_set_stat_addr. */
+	/* Вторая команда: раскладка по двенадцати регистрам ISP. Соответствие
+	 * «поле -> регистр» выписано из обработчика (0x59a8..0x5ad8):
+	 *   0x18 -> 0x2ec                      0x24 -> 0x2f4, 0x2fc
+	 *   0x1c -> 0x304, 0x30c               0x28 -> 0x644, 0x654
+	 *   0x20 -> 0x314, 0x31c, 0x418, 0xaa4 0x34 -> 0x2e4
+	 *   0x3c -> ioremap 512 Б -> +0xa4, затем ispp_set_stat_addr */
 	memset(bufs, 0, sizeof bufs);
-	memcpy(&bufs[0x18], &frame_pa, 4);
-	memcpy(&bufs[0x1c], &stat_pa,  4);
-	memcpy(&bufs[0x20], &frame_pa, 4);
-	memcpy(&bufs[0x3c], &stat_pa,  4);
+	memcpy(&bufs[0x18], &pa18, 4);
+	memcpy(&bufs[0x1c], &pa1c, 4);
+	memcpy(&bufs[0x20], &pa20, 4);
+	memcpy(&bufs[0x24], &pa24, 4);
+	memcpy(&bufs[0x28], &pa28, 4);
+	memcpy(&bufs[0x34], &pa18, 4);
+	memcpy(&bufs[0x3c], &pa3c, 4);
+	memcpy(&bufs[0x48], &pa24, 4);
+	memcpy(&bufs[0x50], &pa50, 4);
+	memcpy(&bufs[0x54], &pa54, 4);
 
 	if (ioctl(ispfd, ISP_IOC_SET_BUFS, bufs) != 0) {
 		fprintf(stderr, "isp: ioctl 0x%08x (регистры): %s\n",
@@ -564,7 +656,6 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 		return -1;
 	}
 
-	printf("isp: буферы разложены по регистрам (%u кадров по 0x%x)\n",
-	       frames, ISP_FRAME_STRIDE);
+	printf("isp: буферы разложены по регистрам (%u кадров)\n", frames);
 	return 0;
 }

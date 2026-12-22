@@ -31,3 +31,8 @@ uint32_t isp_core_read(uint32_t off);
 int isp_core_write(uint32_t off, uint32_t val);
 
 #endif /* ISP_CORE_H */
+
+/* Выделить пул "isp" через libvmm и передать драйверу буфер кадров и
+ * статистики (ioctl 0x40016920). Без этого первое прерывание ISP роняет
+ * ядро в ispf_get_stat. ispfd — открытый /dev/isp. */
+int isp_core_alloc_bufs(int ispfd, unsigned frames);

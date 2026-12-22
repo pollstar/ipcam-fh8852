@@ -431,3 +431,97 @@ int isp_core_write(uint32_t off, uint32_t val)
 	wr(off, val);
 	return 0;
 }
+
+/* --------------------------------------------------- буфер кадров и статистики */
+
+/*
+ * Без этого шага первое же прерывание ISP роняет ядро: обработчик
+ * ispf_get_stat (isp.ko 0x1478) пишет статистику по указателю из поля
+ * +0xdc глобали драйвера, а тот равен нулю.
+ *
+ * Цепочка снята со стока (API_ISP_MemInit, 0x344258):
+ *   isp_core_get_buf_size считает размеры (память не трогает), затем один
+ *   общий пул buffer_malloc_withname(size, align=0x10000, "isp"), а внутри
+ *   него куски нарезает isp_malloc — обычный распределитель, не системный
+ *   вызов. Отдельного буфера статистики нет: ispp_set_stat_addr (0x1124)
+ *   кладёт в железо адрес кадра и адрес кадра+0x2030, то есть статистика
+ *   лежит ВНУТРИ кадра, а шаг кадра равен 0x60c8.
+ *
+ * Размер пула посчитан эмуляцией isp_core_get_buf_size для 1920x1080 и
+ * совпал с живым стоком: /proc/driver/vmm показывает блок "isp" на
+ * 3016 КиБ по 0xa2f20000.
+ *
+ * Физадрес берём у libvmm и отдаём драйверу как есть — своих адресов тут
+ * выдумывать нельзя: подстановка произвольной памяти в поля отображений
+ * вешает ядро намертво (проверено, нужно снятие питания).
+ */
+#define ISP_POOL_BYTES	(3016u * 1024u)
+#define ISP_POOL_ALIGN	0x10000u
+#define ISP_FRAME_STRIDE 0x60c8u	/* шаг кадра в буфере ISPP */
+#define ISP_STAT_OFFSET	0x2030u		/* статистика внутри кадра */
+
+/* Команда выделения: _IOW('i', 32, 88), ветка isp_ioctl+0x1234 (0x58ec).
+ * Драйвер копирует 88 байт, затем делает fh_ioremap на физадреса из полей
+ * и зовёт ispp_set_stat_addr. */
+#define ISP_IOC_SET_BUFS 0x40016920u
+
+extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
+				  const char *name);
+
+int isp_core_alloc_bufs(int ispfd, unsigned frames)
+{
+	uint32_t pool[3] = { 0, 0, 0 };
+	uint8_t req[88];
+	int rc;
+
+	if (ispfd < 0) {
+		fputs("isp: буферы: /dev/isp не открыт\n", stderr);
+		return -1;
+	}
+
+	rc = buffer_malloc_withname(pool, ISP_POOL_BYTES, ISP_POOL_ALIGN, "isp");
+	if (rc != 0 || pool[0] == 0) {
+		fprintf(stderr, "isp: пул isp (%u Б) не выделен: rc=%d paddr=0x%08x\n",
+			ISP_POOL_BYTES, rc, pool[0]);
+		return rc ? rc : -1;
+	}
+
+	printf("isp: пул isp paddr=0x%08x vaddr=0x%08x size=%u (%u КиБ)%s\n",
+	       pool[0], pool[1], pool[2], pool[2] / 1024u,
+	       pool[0] == 0xa2f20000u ? ", как у стока" : "");
+
+	if (frames == 0)
+		frames = 1;
+	if ((uint64_t)frames * ISP_FRAME_STRIDE > pool[2]) {
+		fprintf(stderr, "isp: %u кадров по 0x%x не влезают в %u Б\n",
+			frames, ISP_FRAME_STRIDE, pool[2]);
+		return -1;
+	}
+
+	/* Поля структуры: смещения сверены с тем, что драйвер читает после
+	 * копирования (+0xb0 физадрес кадров, +0xd0 их число, +0xd8 размер
+	 * статистики, +0xdc её физадрес, +0xf8 число записей). Остальное
+	 * нулями: сток туда тоже кладёт нули (поля +0x44/48/4c). */
+	memset(req, 0, sizeof req);
+	memcpy(&req[0x00], &pool[0], 4);		/* физадрес буфера кадров */
+	memcpy(&req[0x04], &pool[1], 4);		/* его отображение */
+	memcpy(&req[0x08], &pool[2], 4);		/* размер пула */
+	memcpy(&req[0x0c], &frames, 4);			/* число кадров */
+
+	{
+		const uint32_t stat_pa = pool[0] + ISP_STAT_OFFSET;
+		const uint32_t stat_sz = ISP_FRAME_STRIDE - ISP_STAT_OFFSET;
+		memcpy(&req[0x10], &stat_pa, 4);	/* физадрес статистики */
+		memcpy(&req[0x14], &stat_sz, 4);	/* её размер */
+	}
+
+	if (ioctl(ispfd, ISP_IOC_SET_BUFS, req) != 0) {
+		fprintf(stderr, "isp: ioctl 0x%08x (буферы): %s\n",
+			ISP_IOC_SET_BUFS, strerror(errno));
+		return -1;
+	}
+
+	printf("isp: буферы переданы драйверу (%u кадров по 0x%x, статистика +0x%x)\n",
+	       frames, ISP_FRAME_STRIDE, ISP_STAT_OFFSET);
+	return 0;
+}

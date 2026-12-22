@@ -165,6 +165,10 @@ int main(int argc, char **argv)
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
+	int no_bufs = 0;
+	/* Сколько кадров держать в буфере ISPP: сток считает это из
+	 * полей, которых в разобранной цепочке нет, поэтому задаём ключом. */
+	unsigned frames = 2;
 
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--regs-only"))
@@ -183,6 +187,10 @@ int main(int argc, char **argv)
 			no_mipi = 1;
 		else if (!strcmp(argv[i], "--rate-code") && i + 1 < argc)
 			rate_code = (unsigned)atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--no-bufs"))
+			no_bufs = 1;
+		else if (!strcmp(argv[i], "--frames") && i + 1 < argc)
+			frames = (unsigned)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
 		else {
@@ -190,6 +198,7 @@ int main(int argc, char **argv)
 				"использование: %s [--regs-only] [--no-sensor]"
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
 				" [--no-start] [--no-mipi] [--rate-code N]"
+				" [--no-bufs] [--frames N]"
 				" [--hold N]\n",
 				argv[0]);
 			return 2;
@@ -285,6 +294,19 @@ int main(int argc, char **argv)
 		isp_core_close();
 		close(ispfd);
 		return 0;
+	}
+
+	/* Буфер кадров и статистики. У стока это API_ISP_MemInit — до
+	 * вооружения VI. Без него первое же прерывание ISP роняет ядро в
+	 * ispf_get_stat: обработчик пишет статистику по нулевому указателю. */
+	if (!no_bufs) {
+		printf("\n-- буфер кадров и статистики --\n");
+		if (isp_core_alloc_bufs(ispfd, frames) < 0) {
+			close(ispfd);
+			isp_sensor_down();
+			isp_core_close();
+			return 1;
+		}
 	}
 
 	/* Вооружить VI и статистику — ioctl 0x6919 к /dev/isp. В стоке он стоит

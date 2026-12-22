@@ -83,9 +83,17 @@ static int vpss_fd = -1;
 
 static int vpss_ioctl(unsigned long cmd, void *arg, const char *what)
 {
-	if (ioctl(vpss_fd, cmd, arg) != 0) {
-		fprintf(stderr, "VPSS %s (cmd 0x%08lx): %s\n",
-			what, cmd, strerror(errno));
+	int r;
+
+	errno = 0;
+	r = ioctl(vpss_fd, cmd, arg);
+	if (r != 0) {
+		/* Драйвер возвращает коды MPP (0x8009xxxx) прямо из ioctl.
+		   Такое значение не помещается в errno, поэтому печатаем
+		   и само возвращённое число, и errno по отдельности. */
+		fprintf(stderr, "VPSS %s (cmd 0x%08lx): вернул %d (0x%08x), errno %d (%s)\n",
+			what, cmd, r, (unsigned)r, errno,
+			errno ? strerror(errno) : "не выставлен");
 		return -1;
 	}
 	return 0;

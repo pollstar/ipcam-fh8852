@@ -193,6 +193,11 @@ $(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
 	@echo "собрано: $@"
 
+ispdetect: $(BUILD)/ispdetect
+$(BUILD)/ispdetect: $(APP)/src/plat/ispdetect.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
+	@echo "собрано: $@"
+
 # ---------- генерация таблиц регистров ISP ----------
 # Источник правды — дизассемблирование стокового ipcam; заголовок из него делает
 # скрипт. Руками 639 регистров и две кривые не переписываем. Сборка ispown

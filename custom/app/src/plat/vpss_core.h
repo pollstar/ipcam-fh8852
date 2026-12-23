@@ -32,6 +32,21 @@ int vpss_set_vi_attr(uint32_t width, uint32_t height);
 int vpss_set_chn_attr(unsigned chn, uint32_t width, uint32_t height);
 int vpss_enable(unsigned chn);
 int vpss_open_chn(unsigned chn);
+/* Режимы вывода канала. Числа — индексы в таблице имён из .rodata isp.ko
+ * (0x1aac0, шаг 10 байт); границы подтверждены проверками cmp #1 и cmp #5
+ * в vpu_set_chn_size_and_vomode (0x11658). */
+#define VPSS_VO_BLK      0u
+#define VPSS_VO_SCAN     1u
+#define VPSS_VO_TILE192  2u
+#define VPSS_VO_TILE224  3u
+#define VPSS_VO_TILE256  4u
+#define VPSS_VO_RGB888   5u
+#define VPSS_VO_YUYV     6u
+
+/* Задать режим вывода канала (nr=164). Имя обманчиво: команда зовёт
+ * vpu_set_chn_size_and_vomode, а тот — vpu_set_chn_output и
+ * vpu_loopbuf_init_cfg, то есть настраивает выход канала и его кольцевой
+ * буфер. Без неё канал открыт, но кольцо не настроено. */
 int vpss_set_vo_mode(unsigned chn, uint32_t mode);
 
 /* Готовый кадр: что о нём сообщает драйвер. Полей в ответе больше, здесь

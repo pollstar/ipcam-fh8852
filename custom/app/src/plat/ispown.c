@@ -200,7 +200,7 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
-	int no_run = 0, no_kick = 0;
+	int no_run = 0, no_kick = 0, no_frm_ctrl = 0;
 	/* --rearm N: переслать ARM_VI (0x6919) каждые N оборотов выборки.
 	 * Проверка версии: ARM_VI ставит [0x364] = 1, по которому первое же
 	 * прерывание зовёт init_isp, а тот ставит isp_pipeline_ok_flag = 1
@@ -244,6 +244,13 @@ int main(int argc, char **argv)
 			use_venc = 1;
 		else if (!strcmp(argv[i], "--all-chn"))
 			all_chn = 1;
+		/* Не включать ограничитель частоты кадров (nr=120). Проверка
+		 * версии: у стока NEXT_EXPECT_PTS равен нулю, то есть
+		 * ограничитель не взведён вовсе, а у нас после set_frm_ctrl
+		 * ожидаемая метка оказывается МЕНЬШЕ текущей — драйвер ждёт
+		 * момента, который уже прошёл. */
+		else if (!strcmp(argv[i], "--no-frm-ctrl"))
+			no_frm_ctrl = 1;
 		/* Формат ШxВ, например --chn0 2560x1440 */
 		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
 			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {
@@ -473,21 +480,41 @@ int main(int argc, char **argv)
 
 		printf("\n-- VPSS: канал %u, %ux%u%s --\n", VPSS_CHN, c0w, c0h,
 		       (c0w != w || c0h != h) ? " (апскейл)" : "");
-		/* Коррекция дисторсии (nr=185), шестнадцатый ioctl стока —
-		 * сразу после set_vi_attr и enable, до геометрии канала.
-		 * Выключаем: оптика у нас без заметных искажений, а команду
-		 * сток шлёт всегда, и порядок обращений важнее значения. */
-		/* Геометрия ВХОДА, не канала: драйвер сверяет ширину с
-		 * [dev+0x140], а там размер кадра до апскейла — на 2560
-		 * он ответил «need:[20~1920]». */
+
+		/* Порядок ниже снят с трассы стока (шаги 15-25) и отличается
+		 * от прежнего нашего по трём пунктам сразу.
+		 *
+		 * Первое: enable идёт ОДИН раз и ДО настройки каналов, а не
+		 * по разу на канал после set_chn_attr. Это включение всего
+		 * тракта, а не канала.
+		 *
+		 * Второе: за ним сразу set_ldc_cfg с геометрией ВХОДА —
+		 * драйвер сверяет ширину с [dev+0x140], где размер кадра до
+		 * апскейла, и на 2560 отвечает «need:[20~1920]».
+		 *
+		 * Третье, и самое важное: каждый канал настраивается ТРОЙКОЙ
+		 * set_chn_attr -> open_chn -> set_vomode, а не парой. Третья
+		 * команда (nr=164, vpu_usr_set_vomode 0x12380) — не «режим
+		 * видеовыхода», как можно решить по имени: она зовёт
+		 * vpu_set_chn_size_and_vomode (0x11658), а тот —
+		 * vpu_set_chn_output (0x13308) и vpu_loopbuf_init_cfg
+		 * (0x18954). То есть именно здесь настраиваются выход канала
+		 * и его кольцевой буфер. У нас они не настраивались вовсе:
+		 * память под каналы отводилась, а кольцо оставалось пустым. */
+		if (vpss_enable(VPSS_CHN) < 0)
+			goto fail_vpss;
 		vpss_set_ldc_off(w, h);
 		if (vpss_set_chn_attr(VPSS_CHN, c0w, c0h) < 0)
-			goto fail_vpss;
-		if (vpss_enable(VPSS_CHN) < 0)
 			goto fail_vpss;
 		if (vpss_open_chn(VPSS_CHN) < 0)
 			goto fail_vpss;
 		vpss_up = 1;
+		/* Режим SCAN = 1. Таблица имён лежит в .rodata isp.ko по
+		 * 0x1aac0, шаг 10 байт: BLK, SCAN, TILE192, TILE224, TILE256,
+		 * RGB888, YUYV. Сходится с проверками cmp #1 и cmp #5 в
+		 * vpu_set_chn_size_and_vomode. Сток держит на каналах 0 и 1
+		 * SCAN, на канале 2 RGB888 — видно в его /proc/driver/vpu. */
+		vpss_set_vo_mode(VPSS_CHN, VPSS_VO_SCAN);
 
 
 		/* --all-chn: настроить ещё два канала, как сток.
@@ -513,9 +540,12 @@ int main(int argc, char **argv)
 		 * забрать со всех выходов сразу. Если версия верна, PIC_END
 		 * перестанет замирать на двойке. */
 		if (all_chn) {
-			static const struct { unsigned chn; uint32_t w, h; } extra[] = {
-				{ 1, 704, 576 },
-				{ 2, 512, 288 },
+			static const struct {
+				unsigned chn;
+				uint32_t w, h, mode;
+			} extra[] = {
+				{ 1, 704, 576, VPSS_VO_SCAN },
+				{ 2, 512, 288, VPSS_VO_RGB888 },
 			};
 
 			for (unsigned i = 0; i < 2; i++) {
@@ -524,10 +554,12 @@ int main(int argc, char **argv)
 				if (vpss_set_chn_attr(extra[i].chn, extra[i].w,
 						      extra[i].h) < 0)
 					goto fail_vpss;
-				if (vpss_enable(extra[i].chn) < 0)
-					goto fail_vpss;
 				if (vpss_open_chn(extra[i].chn) < 0)
 					goto fail_vpss;
+				/* Тройка целиком, вместе с настройкой выхода
+				 * и кольца: без третьей команды канал открыт,
+				 * но писать ему некуда. */
+				vpss_set_vo_mode(extra[i].chn, extra[i].mode);
 			}
 		}
 	}
@@ -589,7 +621,10 @@ int main(int argc, char **argv)
 		/* 25 кадров за секунду — ровно то, что показывает MIPI.
 		 * Нули драйвер отвергает: верхняя граница числителя считается
 		 * как 600 * знаменатель. */
-		vpss_set_frm_ctrl(VPSS_CHN, 25, 1);
+		if (!no_frm_ctrl)
+			vpss_set_frm_ctrl(VPSS_CHN, 25, 1);
+		else
+			puts("VPSS: ограничитель частоты кадров не включаю");
 		/* Чтение (nr=164) только теперь: при [канал+0x284] == 0 ветка
 		 * 0x15dfc отвечает отказом 0x80094008, а поле взводится лишь
 		 * после того, как геометрия канала задана. Раньше вызов стоял

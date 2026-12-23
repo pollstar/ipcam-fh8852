@@ -68,6 +68,7 @@
 #include "isp_sensor.h"
 #include "vpss_core.h"
 #include "media_consumers.h"
+#include "venc_core.h"
 
 /* Разрешение: ISP и VPSS у стока работают на 1080p, сенсор cv2003 больше не
  * умеет (четыре таблицы режимов, все 1080p). 1440p — апскейл в VPSS. */
@@ -203,6 +204,11 @@ int main(int argc, char **argv)
 	int rearm = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	int no_consumers = 0;	/* --no-consumers: не открывать потребителей кадра */
+	/* --venc: поднять и запустить кодер H.264 перед пуском конвейера.
+	 * Проверяет версию о замкнутой петле «ISP -> кольцевой буфер ->
+	 * кодер -> прерывание обратно в VPU»: у стока в середине каждого
+	 * кадра идут события LP_WRSET/LP_DROP, которых у нас нет ни одного. */
+	int use_venc = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
 	/* Сколько кадров держать в буфере ISPP: сток считает это из
@@ -218,6 +224,8 @@ int main(int argc, char **argv)
 			no_vpss = 1;
 		else if (!strcmp(argv[i], "--no-consumers"))
 			no_consumers = 1;
+		else if (!strcmp(argv[i], "--venc"))
+			use_venc = 1;
 		else if (!strcmp(argv[i], "--vpss-mem-only"))
 			vpss_mem_only = 1;
 		else if (!strcmp(argv[i], "--no-arm"))
@@ -453,9 +461,46 @@ int main(int argc, char **argv)
 	else
 		puts("\n--no-consumers: потребителей кадра не открываю");
 
+	/* Кодер — ПОСЛЕ media_consumers_open(), и порядок здесь проверен
+	 * замером, а не выведен из общих соображений.
+	 *
+	 * Замер на чистой системе, одним запуском, двумя порядками:
+	 *   enc первым, без media_process -> open даёт EPERM, причём в
+	 *     dmesg НЕТ ни строки «ENC HW IRQ», то есть отказ наступает
+	 *     даже не внутри hhe_open;
+	 *   media_process, затем enc       -> открываются оба.
+	 * Стоковое приложение держит /dev/media_process открытым, поэтому у
+	 * него кодер открывается всегда; стоило убить сток и попробовать на
+	 * голой системе — EPERM. /dev/media_process поднимает общий слой, от
+	 * которого зависит fh_veu_register_interrupt: она шлёт сопроцессору
+	 * команду 0x00144307 (vbus_mesg_write), и без этого слоя получает
+	 * 0x8042FFD4, а hhe_open превращает это в -1 = EPERM.
+	 *
+	 * Это обратно правилу, записанному в памяти проекта под именем
+	 * st426-venc-device-order («media_process только после настройки
+	 * кодера»). Правило верно для ПОРЯДКА IOCTL: media_process, открытый
+	 * между SET_SYS_ADDR и настройкой канала, ломал SET_CHN_CONFIG. Для
+	 * самого open() порядок обязан быть обратным. Здесь media_consumers
+	 * открывает media_process один раз в начале и держит до конца, так
+	 * что внутрь настройки кодера открытие не попадает. */
+	if (use_venc && no_consumers) {
+		fputs("\n--venc несовместим с --no-consumers: кодер не откроется"
+		      " без /dev/media_process\n", stderr);
+		use_venc = 0;
+	}
+	if (use_venc) {
+		printf("\n-- кодер H.264 --\n");
+		if (venc_up(0, ISP_W, ISP_H) < 0) {
+			fputs("кодер не поднялся, дальше не иду\n", stderr);
+			media_consumers_close();
+			goto fail_vpss;
+		}
+	}
+
 	printf("\n-- пуск конвейера --\n");
 	if (isp_core_start() < 0) {
 		media_consumers_close();
+		venc_down();
 		close(ispfd);
 		isp_sensor_down();
 		isp_core_close();
@@ -473,6 +518,7 @@ int main(int argc, char **argv)
 	printf("\n-- поток с сенсора --\n");
 	if (isp_sensor_kick() < 0) {
 		media_consumers_close();
+		venc_down();
 		close(ispfd);
 		isp_sensor_down();
 		isp_core_close();
@@ -577,6 +623,7 @@ after_kick:
 	/* Потребителей закрываем ПОСЛЕ VPSS: пока канал жив, они могут
 	 * держать его буферы. */
 	media_consumers_close();
+	venc_down();
 	close(ispfd);
 	isp_sensor_down();
 	isp_core_close();
@@ -586,6 +633,7 @@ fail_vpss:
 	vpss_close();
 fail_vpss_open:
 	media_consumers_close();
+	venc_down();
 	close(ispfd);
 	isp_sensor_down();
 	isp_core_close();

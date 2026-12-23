@@ -171,7 +171,7 @@ $(BUILD)/bufmap: $(BUFMAP_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 ISPOWN_SRC := $(APP)/src/plat/ispown.c $(APP)/src/plat/isp_core.c \
               $(APP)/src/plat/isp_sensor.c $(APP)/src/plat/cv2003_sensor.c \
               $(APP)/src/plat/vpss_core.c $(APP)/src/plat/uclibc_compat.c \
-              $(APP)/src/plat/media_consumers.c
+              $(APP)/src/plat/media_consumers.c $(APP)/src/plat/venc_core.c
 
 ispown: $(BUILD)/ispown
 $(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h $(BUILD)/libc.so.0 | $(BUILD)

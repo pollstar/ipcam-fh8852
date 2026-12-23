@@ -209,6 +209,9 @@ int main(int argc, char **argv)
 	 * кодер -> прерывание обратно в VPU»: у стока в середине каждого
 	 * кадра идут события LP_WRSET/LP_DROP, которых у нас нет ни одного. */
 	int use_venc = 0;
+	/* --all-chn: настроить все три канала VPSS, а не только нулевой.
+	 * Сверка отчётов показала, что у стока инициализированы все три. */
+	int all_chn = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
 	/* Сколько кадров держать в буфере ISPP: сток считает это из
@@ -226,6 +229,8 @@ int main(int argc, char **argv)
 			no_consumers = 1;
 		else if (!strcmp(argv[i], "--venc"))
 			use_venc = 1;
+		else if (!strcmp(argv[i], "--all-chn"))
+			all_chn = 1;
 		else if (!strcmp(argv[i], "--vpss-mem-only"))
 			vpss_mem_only = 1;
 		else if (!strcmp(argv[i], "--no-arm"))
@@ -448,6 +453,47 @@ int main(int argc, char **argv)
 		if (vpss_open_chn(VPSS_CHN) < 0)
 			goto fail_vpss;
 		vpss_up = 1;
+
+		/* --all-chn: настроить ещё два канала, как сток.
+		 *
+		 * Зачем. Сверка нашего /proc/driver/vpu со стоковым дала
+		 * единственное расхождение по существу: у стока все три
+		 * канала инициализированы, у нас каналы 1 и 2 помечены
+		 * «PARAM INFO: NOT INIT». Память под них выделена (адреса в
+		 * отчёте есть, их отводит vpss_init_mem), а геометрия не
+		 * задана. Признак настроенности — поле [канал+0x284], его
+		 * ставит vpu_set_chn_attr (isp.ko 0x11e5c), то есть команда
+		 * VPSS_SET_CHN_ATTR, которую мы шлём только нулевому каналу.
+		 *
+		 * Геометрия взята из отчёта работающего стока:
+		 *   канал 1 — 704x576  SCAN,    25 к/с (второй поток);
+		 *   канал 2 — 512x288  RGB888,   5 к/с (вход детектора).
+		 * Режим вывода канала 2 у стока RGB888, но vpss_set_vo_mode
+		 * здесь не зовём: проверяем ровно одну вещь — влияет ли сама
+		 * инициализация каналов на остановку кадров. Лишние команды
+		 * смазали бы ответ.
+		 *
+		 * Проверяемая версия: ISPP встаёт, потому что кадр некому
+		 * забрать со всех выходов сразу. Если версия верна, PIC_END
+		 * перестанет замирать на двойке. */
+		if (all_chn) {
+			static const struct { unsigned chn; uint32_t w, h; } extra[] = {
+				{ 1, 704, 576 },
+				{ 2, 512, 288 },
+			};
+
+			for (unsigned i = 0; i < 2; i++) {
+				printf("\n-- VPSS: канал %u (%ux%u) --\n",
+				       extra[i].chn, extra[i].w, extra[i].h);
+				if (vpss_set_chn_attr(extra[i].chn, extra[i].w,
+						      extra[i].h) < 0)
+					goto fail_vpss;
+				if (vpss_enable(extra[i].chn) < 0)
+					goto fail_vpss;
+				if (vpss_open_chn(extra[i].chn) < 0)
+					goto fail_vpss;
+			}
+		}
 	}
 
 	/* Потребители кадра — ДО пуска конвейера, как у стока: в его трассе
@@ -617,8 +663,13 @@ after_kick:
 		print_counters("счётчики в конце удержания", &late);
 	}
 
-	if (vpss_up)
+	if (vpss_up) {
+		if (all_chn) {
+			vpss_chn_down(2);
+			vpss_chn_down(1);
+		}
 		vpss_chn_down(VPSS_CHN);
+	}
 	vpss_close();
 	/* Потребителей закрываем ПОСЛЕ VPSS: пока канал жив, они могут
 	 * держать его буферы. */

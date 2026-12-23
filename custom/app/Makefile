@@ -193,6 +193,11 @@ $(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
 	@echo "собрано: $@"
 
+snsregs: $(BUILD)/snsregs
+$(BUILD)/snsregs: $(APP)/src/plat/snsregs.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
+	@echo "собрано: $@"
+
 ispdetect: $(BUILD)/ispdetect
 $(BUILD)/ispdetect: $(APP)/src/plat/ispdetect.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@

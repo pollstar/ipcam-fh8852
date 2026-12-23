@@ -193,6 +193,13 @@ int main(int argc, char **argv)
 {
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
 	int no_run = 0, no_kick = 0;
+	/* --rearm N: переслать ARM_VI (0x6919) каждые N оборотов выборки.
+	 * Проверка версии: ARM_VI ставит [0x364] = 1, по которому первое же
+	 * прерывание зовёт init_isp, а тот ставит isp_pipeline_ok_flag = 1
+	 * (подтверждено: .LANCHOR0+8) и заново инициализирует кольца. Если
+	 * завершения кадров прекращаются потому, что флаг больше некому
+	 * поднять, переотправка должна дать новые ISPP PIC_END. */
+	int rearm = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
@@ -229,6 +236,8 @@ int main(int argc, char **argv)
 			no_kick = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--rearm") && i + 1 < argc)
+			rearm = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
 				"использование: %s [--regs-only] [--no-sensor]"
@@ -485,6 +494,7 @@ after_kick:
 		 * ровно это и делает сток в своём потоке захвата. */
 		if (vpss_up && !no_grab) {
 			unsigned got = 0, failed = 0, runs = 0, run_err = 0;
+			unsigned rearms = 0;
 			time_t end = time(NULL) + hold;
 
 			while (time(NULL) < end) {
@@ -499,6 +509,12 @@ after_kick:
 						runs++;
 					else if (++run_err > 3)
 						no_run = 1;
+				}
+
+				/* Переотправка ARM_VI, если просили. */
+				if (rearm && (failed + got) % rearm == 0) {
+					if (isp_sensor_arm(ispfd) == 0)
+						rearms++;
 				}
 
 				/* Ждём коротко: иначе рабочий цикл простаивает
@@ -527,8 +543,9 @@ after_kick:
 				vpss_release_frame(VPSS_CHN, fr.index);
 			}
 			printf("забрано кадров: %u, не дождались: %u, "
-			       "оборотов рабочего цикла: %u\n",
-			       got, failed, runs);
+			       "оборотов рабочего цикла: %u, "
+			       "переотправок ARM_VI: %u\n",
+			       got, failed, runs, rearms);
 		} else {
 			sleep(hold);
 		}

@@ -37,6 +37,21 @@
 #define VPSS_SET_VI_ATTR    0xc0f4696au /* nr=106, 244 б — FH_VPSS_SetViAttr   0x333c44 */
 #define VPSS_SET_CHN_ATTR   0xc00c696cu /* nr=108, 12 б — FH_VPSS_SetChnAttr   0x334f38 */
 #define VPSS_ENABLE         0xc0046971u /* nr=113,  4 б — FH_VPSS_Enable       0x334cac */
+/* nr=107, 12 б — чтение атрибутов входа. ВАЖЕН ПОБОЧНЫЙ ЭФФЕКТ: обработчик
+ * (isp.ko 0xa9a0) после vpu_get_vi_attr БЕЗУСЛОВНО зовёт vpu_unfreeze_video
+ * (0x10870), а та снимает признак заморозки [группа+0x318] и включает все
+ * открытые каналы через vpu_set_chn_enable(1).
+ *
+ * Пока [+0x318] взведён, ветка PIC_START обработчика прерывания (0x129e4)
+ * НЕ обновляет текущий индекс буфера [+0x180], то есть кадр некуда девать.
+ * Сток шлёт эту команду постоянно (55 раз за 30 с), мы не слали ни разу. */
+#define VPSS_GET_VI_ATTR    0xc00c696bu
+/* nr=164, 8 б — vpu_get_frm_ctrl_cfg. Сток шлёт её ПОСЛЕ КАЖДОГО открытия
+ * канала (трижды, по разу на канал). */
+#define VPSS_GET_FRM_CTRL   0xc00869a4u
+/* nr=165, 4 б — ветка зовёт vpu_disable(0). Сток шлёт один раз, между двумя
+ * чтениями атрибутов входа, прямо перед пуском. */
+#define VPSS_DISABLE_ALL    0xc00469a5u
 #define VPSS_DISABLE        0xc0046972u /* nr=114 */
 #define VPSS_OPEN_CHN       0xc0046973u /* nr=115 */
 #define VPSS_CLOSE_CHN      0xc0046974u /* nr=116 */
@@ -379,6 +394,49 @@ int vpss_release_frame(unsigned chn, uint32_t index)
 {
 	uint32_t arg[2] = { chn, index };
 	return vpss_ioctl(VPSS_UNLOCK_FRAME, arg, "unlock_frame");
+}
+
+/* Прочитать атрибуты входа и ЗАОДНО разморозить видео.
+ *
+ * Разморозка здесь — не фокус, а то, ради чего команда и зовётся: сток
+ * вызывает её регулярно, и только она снимает [группа+0x318]. Значения
+ * атрибутов возвращаются, если out не NULL (три слова: ширина, высота,
+ * третье не разобрано). */
+int vpss_get_vi_attr(uint32_t out[3])
+{
+	uint32_t arg[3] = { 0, 0, 0 };
+	int rc = vpss_ioctl(VPSS_GET_VI_ATTR, arg, "get_vi_attr");
+
+	if (rc == 0 && out) {
+		out[0] = arg[0];
+		out[1] = arg[1];
+		out[2] = arg[2];
+	}
+	return rc;
+}
+
+/* Прочитать настройку управления кадрами (nr=164).
+ * Сток зовёт её сразу после открытия каждого канала. Что именно читается,
+ * не разобрано; важен сам факт обращения — повторяем порядок стока. */
+int vpss_get_frm_ctrl(uint32_t out[2])
+{
+	uint32_t arg[2] = { 0, 0 };
+	int rc = vpss_ioctl(VPSS_GET_FRM_CTRL, arg, "get_frm_ctrl");
+
+	if (rc == 0 && out) {
+		out[0] = arg[0];
+		out[1] = arg[1];
+	}
+	return rc;
+}
+
+/* nr=165: обработчик (isp.ko 0xac04) зовёт vpu_disable(0).
+ * Сток делает это один раз перед пуском, между двумя vpss_get_vi_attr.
+ * Выглядит как сброс состояния перед стартом потока. */
+int vpss_disable_all(void)
+{
+	uint32_t arg = 0;
+	return vpss_ioctl(VPSS_DISABLE_ALL, &arg, "disable_all");
 }
 
 void vpss_chn_down(unsigned chn)

@@ -49,6 +49,18 @@ struct vpss_frame {
 int vpss_get_frame(unsigned chn, unsigned timeout_ms, struct vpss_frame *out);
 int vpss_release_frame(unsigned chn, uint32_t index);
 
+/* Прочитать атрибуты входа. Побочный эффект, ради которого это и нужно:
+ * драйвер при этом размораживает видео (vpu_unfreeze_video) — снимает
+ * признак [группа+0x318] и включает открытые каналы. Сток зовёт регулярно.
+ * out может быть NULL. */
+int vpss_get_vi_attr(uint32_t out[3]);
+
+/* Настройка управления кадрами (nr=164). Сток зовёт после открытия канала. */
+int vpss_get_frm_ctrl(uint32_t out[2]);
+
+/* nr=165 -> vpu_disable(0). Сток зовёт один раз перед пуском потока. */
+int vpss_disable_all(void);
+
 /* Свернуть канал: закрыть и выключить. Ошибки игнорируются — это путь выхода. */
 void vpss_chn_down(unsigned chn);
 

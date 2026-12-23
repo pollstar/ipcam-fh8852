@@ -212,6 +212,13 @@ int main(int argc, char **argv)
 	/* --all-chn: настроить все три канала VPSS, а не только нулевой.
 	 * Сверка отчётов показала, что у стока инициализированы все три. */
 	int all_chn = 0;
+	/* Размер канала 0 VPSS. Ноль = как вход ISP. Сток держит здесь
+	 * 2560x1440, то есть апскейл: сенсор cv2003 больше 1080p не умеет,
+	 * и вход ISP у стока тоже 1080p. Ключ нужен, чтобы сравнивать с
+	 * живым стоком в ОДИНАКОВОЙ геометрии выхода. */
+	uint32_t chn0_w = 0, chn0_h = 0;
+	/* Действующий размер канала 0: нужен и кодеру, поэтому не локальный. */
+	uint32_t c0w = 0, c0h = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
 	/* Сколько кадров держать в буфере ISPP: сток считает это из
@@ -231,6 +238,14 @@ int main(int argc, char **argv)
 			use_venc = 1;
 		else if (!strcmp(argv[i], "--all-chn"))
 			all_chn = 1;
+		/* Формат ШxВ, например --chn0 2560x1440 */
+		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
+			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {
+				fprintf(stderr, "ispown: --chn0 ждёт ШxВ, "
+					"например 2560x1440\n");
+				return 1;
+			}
+		}
 		else if (!strcmp(argv[i], "--vpss-mem-only"))
 			vpss_mem_only = 1;
 		else if (!strcmp(argv[i], "--no-arm"))
@@ -445,8 +460,14 @@ int main(int argc, char **argv)
 		if (vpss_set_vi_attr(w, h) < 0)
 			goto fail_vpss;
 
-		printf("\n-- VPSS: канал %u --\n", VPSS_CHN);
-		if (vpss_set_chn_attr(VPSS_CHN, w, h) < 0)
+		/* Канал 0 может быть больше входа: VPSS умеет апскейл, и
+		 * именно так работает сток (вход 1920x1080, канал 2560x1440). */
+		c0w = chn0_w ? chn0_w : w;
+		c0h = chn0_h ? chn0_h : h;
+
+		printf("\n-- VPSS: канал %u, %ux%u%s --\n", VPSS_CHN, c0w, c0h,
+		       (c0w != w || c0h != h) ? " (апскейл)" : "");
+		if (vpss_set_chn_attr(VPSS_CHN, c0w, c0h) < 0)
 			goto fail_vpss;
 		if (vpss_enable(VPSS_CHN) < 0)
 			goto fail_vpss;
@@ -536,7 +557,9 @@ int main(int argc, char **argv)
 	}
 	if (use_venc) {
 		printf("\n-- кодер H.264 --\n");
-		if (venc_up(0, ISP_W, ISP_H) < 0) {
+		/* Кодер кодирует то, что отдаёт канал VPSS, а не вход ISP:
+		 * при апскейле это разные размеры. */
+		if (venc_up(0, c0w ? c0w : ISP_W, c0h ? c0h : ISP_H) < 0) {
 			fputs("кодер не поднялся, дальше не иду\n", stderr);
 			media_consumers_close();
 			goto fail_vpss;

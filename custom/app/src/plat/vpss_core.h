@@ -57,6 +57,8 @@ struct vpss_frame {
 	uint32_t paddr_c;	/* цветность */
 	uint32_t width;
 	uint32_t height;
+	uint32_t planes;	/* число плоскостей: 1, либо 4 при формате 5 */
+	uint32_t format;	/* код формата из [канал+0x274] */
 };
 
 /* Забрать кадр (ждать не дольше timeout_ms) и вернуть буфер железу.

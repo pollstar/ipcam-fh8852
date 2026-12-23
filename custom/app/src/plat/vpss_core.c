@@ -417,14 +417,30 @@ int vpss_get_frame(unsigned chn, unsigned timeout_ms, struct vpss_frame *out)
 	if (vpss_ioctl(VPSS_GET_CHN_FRAME, arg, "get_chn_frame") != 0)
 		return -1;
 
+	/* Раскладка ответа снята декомпиляцией vpu_get_chn_frame (0xfa10),
+	 * а не угадана по обёртке: прежние поля давали мусор — в «ширине»
+	 * оказывался физический адрес буфера (0xa2dce000), а «индексом»
+	 * выходило 1440.
+	 *
+	 *   [0x18] индекс буфера  <- [канал+0x2cc], именно его берёт
+	 *                            vpu_lock_buf_with_idx для блокировки
+	 *   [3],[4] ширина,высота <- [канал+0x1e8], [+0x1ec]
+	 *   [6],[7],[8]  плоскость 0: адрес и две добавки (0x2ec,0x2f0,0x2f4)
+	 *   [9],[10],[11] плоскость 1 (0x2fc, 0x300, 0x304)
+	 *   [12],[13],[14] плоскость 2 (0x30c, 0x310, 0x314)
+	 *   [5]  <- [канал+0x2e0]
+	 *   [2]  НЕ индекс, а число плоскостей: 4 при формате 5, иначе 1
+	 *   [0x12] формат <- [канал+0x274] */
 	if (out) {
-		out->index = arg[2];	/* +0x08 — он же для разблокировки */
-		out->paddr = arg[4];	/* +0x10 */
-		out->paddr_c = arg[5];	/* +0x14 */
-		out->width = arg[6];	/* +0x18 */
-		out->height = arg[7];	/* +0x1c */
+		out->index = arg[0x18];
+		out->width = arg[3];
+		out->height = arg[4];
+		out->paddr = arg[6];	/* Y */
+		out->paddr_c = arg[9];	/* UV */
+		out->planes = arg[2];
+		out->format = arg[0x12];
 	}
-	return (int)arg[2];
+	return (int)arg[0x18];
 }
 
 int vpss_release_frame(unsigned chn, uint32_t index)

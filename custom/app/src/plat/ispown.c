@@ -63,6 +63,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+#include <sys/mman.h>	/* для снимка кадра: mmap на физическую память */
 
 #include "isp_core.h"
 #include "isp_sensor.h"
@@ -191,6 +192,58 @@ static void dump_regs(void)
 		       isp_core_read(probe[i].off));
 }
 
+/* Выгрузить кадр из физической памяти в файл.
+ *
+ * Плоскости лежат раздельно: Y размером ширина*высота и UV вполовину
+ * меньше (NV12-подобная упаковка, по 4:2:0). Пишем их подряд, чтобы
+ * файл можно было скормить обычному просмотрщику сырых кадров.
+ *
+ * Шаг строки берём равным ширине: у канала 0 он с ней совпадает, что
+ * видно в отчёте драйвера (поле «шаг строки» блока 0x1350 равно 0xa00
+ * при ширине 2560). Если когда-нибудь не совпадёт, картинка поедет
+ * косой лесенкой — это сразу заметно глазом.
+ */
+static void dump_frame(const char *path, const struct vpss_frame *fr)
+{
+	size_t y_size = (size_t)fr->width * fr->height;
+	size_t c_size = y_size / 2;
+	int memfd;
+	FILE *f;
+	void *y, *c;
+
+	memfd = open("/dev/mem", O_RDONLY | O_SYNC);
+	if (memfd < 0) {
+		fprintf(stderr, "снимок: /dev/mem: %s\n", strerror(errno));
+		return;
+	}
+	y = mmap(NULL, y_size, PROT_READ, MAP_SHARED, memfd, fr->paddr);
+	c = mmap(NULL, c_size, PROT_READ, MAP_SHARED, memfd, fr->paddr_c);
+	if (y == MAP_FAILED || c == MAP_FAILED) {
+		fprintf(stderr, "снимок: mmap: %s\n", strerror(errno));
+		if (y != MAP_FAILED)
+			munmap(y, y_size);
+		if (c != MAP_FAILED)
+			munmap(c, c_size);
+		close(memfd);
+		return;
+	}
+
+	f = fopen(path, "wb");
+	if (!f) {
+		fprintf(stderr, "снимок: %s: %s\n", path, strerror(errno));
+	} else {
+		fwrite(y, 1, y_size, f);
+		fwrite(c, 1, c_size, f);
+		fclose(f);
+		printf("снимок: %s, %ux%u, Y %zu Б + UV %zu Б\n",
+		       path, fr->width, fr->height, y_size, c_size);
+	}
+
+	munmap(y, y_size);
+	munmap(c, c_size);
+	close(memfd);
+}
+
 int main(int argc, char **argv)
 {
 	/* Построчный вывод. Без этого stdout буферизуется целиком, stderr —
@@ -201,6 +254,7 @@ int main(int argc, char **argv)
 
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
 	int no_run = 0, no_kick = 0, no_frm_ctrl = 0;
+	const char *dump_path = NULL;
 	/* --rearm N: переслать ARM_VI (0x6919) каждые N оборотов выборки.
 	 * Проверка версии: ARM_VI ставит [0x364] = 1, по которому первое же
 	 * прерывание зовёт init_isp, а тот ставит isp_pipeline_ok_flag = 1
@@ -256,6 +310,9 @@ int main(int argc, char **argv)
 		 * и без них он обязан встать обратно. */
 		else if (!strcmp(argv[i], "--no-extra-regs"))
 			isp_core_no_extra(1);
+		/* Куда выгрузить первый пойманный кадр. */
+		else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
+			dump_path = argv[++i];
 		/* Формат ШxВ, например --chn0 2560x1440 */
 		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
 			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {
@@ -771,11 +828,21 @@ after_kick:
 					 * ставит только время удержания. */
 					continue;
 				}
-				if (got == 0)
+				if (got == 0) {
 					printf("первый кадр: %ux%u, буфер %u, "
-					       "адрес 0x%08x\n",
+					       "Y 0x%08x, UV 0x%08x, "
+					       "плоскостей %u, формат %u\n",
 					       fr.width, fr.height, fr.index,
-					       fr.paddr);
+					       fr.paddr, fr.paddr_c,
+					       fr.planes, fr.format);
+					/* Снимок кадра: читаем Y и UV прямо из
+					 * физической памяти через /dev/mem.
+					 * Делаем это ДО разблокировки — пока
+					 * буфер за нами, железо его не трогает
+					 * и картинка не поедет. */
+					if (dump_path)
+						dump_frame(dump_path, &fr);
+				}
 				got++;
 				vpss_release_frame(VPSS_CHN, fr.index);
 			}

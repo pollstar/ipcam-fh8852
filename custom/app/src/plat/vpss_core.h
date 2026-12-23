@@ -55,11 +55,22 @@ int vpss_release_frame(unsigned chn, uint32_t index);
  * out может быть NULL. */
 int vpss_get_vi_attr(uint32_t out[3]);
 
+/* Коррекция дисторсии — выключить (nr=185). Ширину и высоту передавать
+ * настоящие: нулевую ширину драйвер отвергает и при выключённой коррекции. */
+int vpss_set_ldc_off(unsigned w, unsigned h);
+
+/* Частота кадров канала (nr=120): num кадров за den секунд. Ноль в любом
+ * из двух чисел драйвер отвергает. */
+int vpss_set_frm_ctrl(unsigned chn, unsigned num, unsigned den);
+
 /* Настройка управления кадрами (nr=164). Сток зовёт после открытия канала. */
 int vpss_get_frm_ctrl(uint32_t out[2]);
 
-/* nr=165 -> vpu_disable(0). Сток зовёт один раз перед пуском потока. */
-int vpss_disable_all(void);
+/* Средняя яркость кадра (ycmean). Порядок обязателен: open, затем get —
+ * get отказывает, пока режим не открыт. Сток зовёт get регулярно. */
+int vpss_open_ycmean(void);
+void vpss_close_ycmean(void);
+int vpss_get_ycmean(uint32_t out[7]);
 
 /* Свернуть канал: закрыть и выключить. Ошибки игнорируются — это путь выхода. */
 void vpss_chn_down(unsigned chn);

@@ -14,6 +14,10 @@ void isp_core_close(void);
 /* Залить стоковые таблицы регистров и задать геометрию. Отображает сам. */
 int isp_core_init(uint32_t width, uint32_t height);
 
+/* Не применять регистры, найденные сверкой срезов (--no-extra-regs).
+ * Нужен, чтобы отличить их действие от прочих изменений. */
+void isp_core_no_extra(int on);
+
 /* Только геометрия: вход, выход и обрезка. Требует уже отображённых регистров. */
 int isp_set_geometry(uint32_t width, uint32_t height);
 

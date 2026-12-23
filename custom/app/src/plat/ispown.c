@@ -251,6 +251,11 @@ int main(int argc, char **argv)
 		 * момента, который уже прошёл. */
 		else if (!strcmp(argv[i], "--no-frm-ctrl"))
 			no_frm_ctrl = 1;
+		/* Не применять регистры, найденные сверкой срезов. Нужен для
+		 * доказательства причинности: именно с ними конвейер пошёл,
+		 * и без них он обязан встать обратно. */
+		else if (!strcmp(argv[i], "--no-extra-regs"))
+			isp_core_no_extra(1);
 		/* Формат ШxВ, например --chn0 2560x1440 */
 		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
 			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {

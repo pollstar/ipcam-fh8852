@@ -67,6 +67,7 @@
 #include "isp_core.h"
 #include "isp_sensor.h"
 #include "vpss_core.h"
+#include "media_consumers.h"
 
 /* Разрешение: ISP и VPSS у стока работают на 1080p, сенсор cv2003 больше не
  * умеет (четыре таблицы режимов, все 1080p). 1440p — апскейл в VPSS. */
@@ -201,6 +202,7 @@ int main(int argc, char **argv)
 	 * поднять, переотправка должна дать новые ISPP PIC_END. */
 	int rearm = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
+	int no_consumers = 0;	/* --no-consumers: не открывать потребителей кадра */
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
 	/* Сколько кадров держать в буфере ISPP: сток считает это из
@@ -214,6 +216,8 @@ int main(int argc, char **argv)
 			no_sensor = 1;
 		else if (!strcmp(argv[i], "--no-vpss"))
 			no_vpss = 1;
+		else if (!strcmp(argv[i], "--no-consumers"))
+			no_consumers = 1;
 		else if (!strcmp(argv[i], "--vpss-mem-only"))
 			vpss_mem_only = 1;
 		else if (!strcmp(argv[i], "--no-arm"))
@@ -438,8 +442,20 @@ int main(int argc, char **argv)
 		vpss_up = 1;
 	}
 
+	/* Потребители кадра — ДО пуска конвейера, как у стока: в его трассе
+	 * fh_media_open/hhe_open/jpeg_open/bgm_open идут перед тем, как
+	 * пойдут кадры. Без них vpu_check_idle некого спросить про
+	 * освобождение буфера (media_object_is_buf_used обходит пустой
+	 * список потребителей), кадр не забирается и конвейер срывается в
+	 * переполнение. */
+	if (!no_consumers)
+		media_consumers_open();
+	else
+		puts("\n--no-consumers: потребителей кадра не открываю");
+
 	printf("\n-- пуск конвейера --\n");
 	if (isp_core_start() < 0) {
+		media_consumers_close();
 		close(ispfd);
 		isp_sensor_down();
 		isp_core_close();
@@ -456,6 +472,7 @@ int main(int argc, char **argv)
 	}
 	printf("\n-- поток с сенсора --\n");
 	if (isp_sensor_kick() < 0) {
+		media_consumers_close();
 		close(ispfd);
 		isp_sensor_down();
 		isp_core_close();
@@ -557,6 +574,9 @@ after_kick:
 	if (vpss_up)
 		vpss_chn_down(VPSS_CHN);
 	vpss_close();
+	/* Потребителей закрываем ПОСЛЕ VPSS: пока канал жив, они могут
+	 * держать его буферы. */
+	media_consumers_close();
 	close(ispfd);
 	isp_sensor_down();
 	isp_core_close();
@@ -565,6 +585,7 @@ after_kick:
 fail_vpss:
 	vpss_close();
 fail_vpss_open:
+	media_consumers_close();
 	close(ispfd);
 	isp_sensor_down();
 	isp_core_close();

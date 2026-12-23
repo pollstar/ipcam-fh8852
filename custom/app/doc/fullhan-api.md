@@ -4536,3 +4536,89 @@ puVar2[0xd] = vpu_kickoff_by_isp` и вызывается только чере�
 
 **Гипотезу не объявляю подтверждённой.** Нужен замер, который покажет
 значение счётчика, либо разбор того, какой веткой идёт сток.
+
+### Эталон с правильной маской: у стока работает кольцевой буфер
+
+Снята трасса стока с `zonelog_0` (542 кадра, PIC_END Total = 542,
+OVERFLOW = 0, 13023 строки). Сравнение последовательностей:
+
+| событие | сток | мы |
+|---|---|---|
+| `ISPP,START` | 711 | 286 |
+| `ISPP,END` | **710** | **2** |
+| `vd_hook` | 711 | 286 |
+| `ISPF,START/END` | 711/710 | 2/2 |
+| `VPU_BLK0,START/END` | 711/710 | 2/2 |
+| `SLOT_LINE_ENDP` | 711 | 2 |
+| **`LP_WRSET_BLK47,IRQ`** | **711** | **0** |
+| **`LP_DROP_BLK47`** | **711** | **0** |
+| **`LP_DROP_BLK54`** | **711** | **0** |
+| `isp_rst` | 3 | 285 |
+
+Полный цикл кадра у стока (40 мс):
+
+```
+ISPP,START -> vd_hook,START/END -> ISPF,START -> VPU_BLK0,START
+   -> LP_WRSET_BLK47,IRQ          <- У НАС НЕТ
+   -> LP_DROP_BLK54,START         <- У НАС НЕТ
+   -> LP_DROP_BLK47,START         <- У НАС НЕТ
+   -> SLOT_LINE_ENDP,START/END
+   -> ISPP,END -> ISPF,END -> VPU_BLK0,END
+   -> LP_DROP_BLK47,END -> LP_DROP_BLK54,END
+```
+
+У нас первые два кадра идут той же дорогой, но БЕЗ событий `LP_*`, а с
+третьего вместо `ISPF,START` приходит `VPU_RST,RESET`.
+
+### Что такое LP: кольцевой буфер и прерывание от кодера
+
+События печатают (найдено через `ghidra_xrefs.sh`):
+
+| событие | функция |
+|---|---|
+| `LP_WRSET` | `vpu_handle_loopbuf_irq` (0x291d0) |
+| `LP_DROP` | `vpu_handle_loopbuf_irq`, `vpu_loopbuf_drop_frm` (0x28ee4) |
+| `LP_RST` | `vpu_loopbuf_reset` |
+
+Суть обработчика:
+
+```c
+undefined4 vpu_handle_loopbuf_irq(param_1, param_2)
+{
+  iVar1 = param_2[2];
+  uVar3 = (uint)(*(int *)(iVar1 + 0x14) << 0x10) >> 0x18;   /* байт статуса */
+  if (((uVar3 & 1) != 0) && ((*(uint *)(iVar1 + 0x18) & 0x400) != 0)) {
+      fhk_mtrace(... "LP_WRSET" ...);
+      vpu_send_loopbuf2veu(param_1);      /* ОТДАТЬ КАДР В КОДЕР */
+  }
+  if (((uVar3 & 4) != 0) && (param_2[3] == 0) && (param_2[4] == 0)) {
+      fhk_mtrace(... "LP_DROP" ...);
+      vpu_loopbuf_drop_handle(param_2, 1);
+      __wake_up(param_2 + 10, 1, 1, 0);
+  }
+}
+```
+
+**Ключевое: кто его зовёт.** Не ISP, а ПРЕРЫВАНИЯ ОТ КОДЕРА:
+
+```
+vpu_loopbuf_veu_irq (0x192c8) -> vpu_handle_loopbuf_irq
+vpu_loopbuf_jpg_irq (0x192f0) -> vpu_handle_loopbuf_irq
+```
+
+Обе — экспортируемые, прямых вызовов внутри `isp.ko` нет. Зовёт их
+`enc.ko`, где есть парные функции: `hhe_loopbuf_start` (0x8bc),
+`hhe_loopbuf_end` (0x91c), `hhe_loopbuf_reset` (0x994),
+`hhe_loopbuf_drop` (0x95c), `hhe_reset_for_loopbuf` (0xb18).
+
+**Вывод.** Поток кадров держится не на одном ISP, а на ЗАМКНУТОЙ петле
+«ISP -> кольцевой буфер -> кодер -> прерывание обратно в VPU». Кодер,
+обработав кадр, прерыванием сообщает, что готов принять следующий, и
+по этому прерыванию `vpu_send_loopbuf2veu` отдаёт очередной кадр.
+
+Мы кодер ОТКРЫЛИ, но не НАСТРОИЛИ и не запустили, поэтому прерываний
+от него нет, петля разомкнута — и после первых кадров, прошедших на
+начальном запасе, конвейер встаёт.
+
+Это объясняет и загадку счётчика `[+0xf68]`: пополнять его, по всей
+видимости, должна как раз эта петля.

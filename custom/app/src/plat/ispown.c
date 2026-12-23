@@ -86,6 +86,8 @@
 
 struct isp_counters {
 	long ispp_start, ispp_end, ipf_start, ipf_end, overflow;
+	long resets;		/* ISP Soft Reset: по одному на переполнение */
+	int have_total;		/* нашли блок HISTORY TOTAL — значения надёжны */
 	int ok;
 };
 
@@ -103,30 +105,52 @@ static struct isp_counters read_counters(void)
 	}
 
 	char line[256];
-	int in_history = 0;
 	while (fgets(line, sizeof(line), f)) {
 		/* В файле два блока с похожими именами: текущий и HISTORY TOTAL.
-		 * Нужен первый — он обнуляется при сбросе и показывает текущий ход. */
-		if (strstr(line, "HISTORY TOTAL"))
-			in_history = 1;
-		if (in_history)
-			continue;
-
+		 *
+		 * Читаем ОБА, но «Total» имеет приоритет. Причина: текущие
+		 * счётчики обнуляются при каждом сбросе ISP, а сбросов идёт по
+		 * одному на кадр (измерено 400 на 401 кадр). Поэтому текущие
+		 * почти всегда показывают нули, хотя кадры идут, — и запуски
+		 * выглядят расходящимися на пустом месте.
+		 *
+		 * Строки блока Total отличаются словом «Total» перед «Count»,
+		 * по нему их и узнаём. */
 		long v;
 		const char *colon = strrchr(line, ':');
+		int is_total;
+
 		if (!colon || sscanf(colon + 1, "%ld", &v) != 1)
 			continue;
 
-		if (strstr(line, "ISPP PIC_START"))
-			c.ispp_start = v;
-		else if (strstr(line, "ISPP PIC_END"))
-			c.ispp_end = v;
-		else if (strstr(line, "IPF PIC_START"))
-			c.ipf_start = v;
-		else if (strstr(line, "IPF PIC_END"))
-			c.ipf_end = v;
-		else if (strstr(line, "ISPP OVERFLOW"))
-			c.overflow = v;
+		is_total = strstr(line, "Total") != NULL;
+
+		if (strstr(line, "ISPP PIC_START")) {
+			if (is_total || !c.have_total)
+				c.ispp_start = v;
+		} else if (strstr(line, "ISPP PIC_END")) {
+			if (is_total || !c.have_total)
+				c.ispp_end = v;
+		} else if (strstr(line, "IPF PIC_START")) {
+			if (is_total || !c.have_total)
+				c.ipf_start = v;
+		} else if (strstr(line, "IPF PIC_END")) {
+			if (is_total || !c.have_total)
+				c.ipf_end = v;
+		} else if (strstr(line, "ISPP OVERFLOW")) {
+			if (is_total || !c.have_total)
+				c.overflow = v;
+		} else if (strstr(line, "ISP Soft Reset")) {
+			/* Печатается дважды: вне блока Total и внутри него.
+			 * Берём последнее встреченное. */
+			c.resets = v;
+			continue;
+		} else {
+			continue;
+		}
+
+		if (is_total)
+			c.have_total = 1;
 	}
 	fclose(f);
 	c.ok = 1;
@@ -135,8 +159,10 @@ static struct isp_counters read_counters(void)
 
 static void print_counters(const char *tag, const struct isp_counters *c)
 {
-	printf("%s: ISPP %ld/%ld  IPF %ld/%ld  overflow %ld\n", tag,
-	       c->ispp_start, c->ispp_end, c->ipf_start, c->ipf_end, c->overflow);
+	printf("%s: ISPP %ld/%ld  IPF %ld/%ld  overflow %ld  сбросов %ld%s\n",
+	       tag, c->ispp_start, c->ispp_end, c->ipf_start, c->ipf_end,
+	       c->overflow, c->resets,
+	       c->have_total ? "" : "  (!) только текущие, Total не найден");
 }
 
 /* Несколько показательных регистров: ID, гамма-таблица, геометрия, пуск. */
@@ -482,8 +508,14 @@ after_kick:
 				if (idx < 0) {
 					if (++failed <= 3)
 						puts("кадр не пришёл за 60 мс");
-					if (failed > 200)
-						break;
+					/* Раньше здесь стоял выход по failed > 200.
+					 * Он срабатывал через ~12 с и обрывал опыт
+					 * ДО конца удержания, а дальше пробник
+					 * останавливал сенсор — из-за чего итог
+					 * выходил одинаковым (401/2) при --hold 20,
+					 * 30 и 50, и это легко было принять за
+					 * остановку самого тракта. Теперь границу
+					 * ставит только время удержания. */
 					continue;
 				}
 				if (got == 0)

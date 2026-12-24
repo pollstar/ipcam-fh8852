@@ -195,6 +195,8 @@ static inline uint32_t rd(uint32_t off)
 static int no_extra;
 static int no_gamma;
 static int no_curve3;
+static int no_ispp;
+static int no_ispf;
 
 void isp_core_no_gamma(int on)
 {
@@ -204,6 +206,16 @@ void isp_core_no_gamma(int on)
 void isp_core_no_curve3(int on)
 {
 	no_curve3 = on ? 1 : 0;
+}
+
+void isp_core_no_ispp(int on)
+{
+	no_ispp = on ? 1 : 0;
+}
+
+void isp_core_no_ispf(int on)
+{
+	no_ispf = on ? 1 : 0;
 }
 
 void isp_core_no_extra(int on)
@@ -240,12 +252,34 @@ static const struct isp_reg_init isp_extra_regs[] = {
 	{ 0x062c, 0x000006d9 },
 };
 
+/* Окно пропуска: регистры со смещением в [skip_lo, skip_hi] не пишутся.
+ * Нужно для половинного деления — когда известно, что пьедестал вносит
+ * таблица целиком, а какой именно регистр, неизвестно. Перебирать их по
+ * одному и долго, и рискованно, а так хватает нескольких прогонов. */
+static uint32_t skip_lo, skip_hi;
+static const char *skip_tab;	/* к какой таблице применять окно */
+
+void isp_core_skip_range(uint32_t lo, uint32_t hi)
+{
+	skip_lo = lo;
+	skip_hi = hi;
+	/* Только Ispf: окно на Ispp не ставим, там настройка самого
+	 * конвейера, и без неё тракт не стартует вовсе (проверено: 0
+	 * кадров при пропуске любой из половин адресов). */
+	skip_tab = "ispf_init_regs";
+}
+
 static size_t apply(const char *name, const struct isp_reg_init *tab, size_t n)
 {
-	size_t ok = 0, dead = 0, masked = 0;
+	size_t ok = 0, dead = 0, masked = 0, skipped = 0;
 	uint32_t first_dead = 0;
 
 	for (size_t i = 0; i < n; i++) {
+		if (skip_hi && skip_tab && !strcmp(name, skip_tab) &&
+		    tab[i].off >= skip_lo && tab[i].off <= skip_hi) {
+			skipped++;
+			continue;
+		}
 		wr(tab[i].off, tab[i].val);
 		uint32_t got = rd(tab[i].off);
 		if (got == tab[i].val) {
@@ -267,6 +301,8 @@ static size_t apply(const char *name, const struct isp_reg_init *tab, size_t n)
 	}
 
 	printf("isp: %-16s %zu из %zu принято", name, ok, n);
+	if (skipped)
+		printf(", %zu пропущено (0x%04x..0x%04x)", skipped, skip_lo, skip_hi);
 	if (masked)
 		printf(", %zu с маскированием", masked);
 	if (dead)
@@ -535,11 +571,23 @@ int isp_core_init(uint32_t width, uint32_t height)
 	 * Менять его нельзя: Ispf_Init переписывает часть регистров 0x28/0x2c,
 	 * которые Ispp_Init уже трогал. */
 	size_t ok = 0, total = 0;
-	ok += APPLY(ispp_init_regs);
-	total += sizeof(ispp_init_regs) / sizeof(ispp_init_regs[0]);
-	ok += APPLY(ispf_init_regs);
-	total += sizeof(ispf_init_regs) / sizeof(ispf_init_regs[0]);
-	APPLY_RMW(ispf_init_regs_rmw);
+	/* Ключи --no-ispp / --no-ispf: половинное деление при поиске того,
+	 * какая таблица вносит постоянную составляющую в яркость кадра.
+	 * Без них остаётся только перебирать регистры по одному, а это и
+	 * долго, и опасно. */
+	if (!no_ispp) {
+		ok += APPLY(ispp_init_regs);
+		total += sizeof(ispp_init_regs) / sizeof(ispp_init_regs[0]);
+	} else {
+		puts("isp: таблицу Ispp НЕ применяю (--no-ispp)");
+	}
+	if (!no_ispf) {
+		ok += APPLY(ispf_init_regs);
+		total += sizeof(ispf_init_regs) / sizeof(ispf_init_regs[0]);
+		APPLY_RMW(ispf_init_regs_rmw);
+	} else {
+		puts("isp: таблицу Ispf НЕ применяю (--no-ispf)");
+	}
 	/* Гамма-кривая (0x690..0x890, 129 записей). У ЖИВОГО СТОКА весь
 	 * этот блок нулевой — проверено срезом регистров, снятым при
 	 * работающем ipcam в тех же условиях. Таблица взята из Ispp_Init,

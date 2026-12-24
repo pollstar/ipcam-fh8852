@@ -22,6 +22,9 @@ void isp_core_no_extra(int on);
  * 0x690..0x890 нулевой, хотя таблица и взята из его Ispp_Init. */
 void isp_core_no_gamma(int on);
 void isp_core_no_curve3(int on);
+void isp_core_no_ispp(int on);
+void isp_core_no_ispf(int on);
+void isp_core_skip_range(uint32_t lo, uint32_t hi);
 
 /* Только геометрия: вход, выход и обрезка. Требует уже отображённых регистров. */
 int isp_set_geometry(uint32_t width, uint32_t height);

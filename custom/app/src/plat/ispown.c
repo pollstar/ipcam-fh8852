@@ -319,6 +319,15 @@ int main(int argc, char **argv)
 			isp_core_no_gamma(1);
 		else if (!strcmp(argv[i], "--no-curve3"))
 			isp_core_no_curve3(1);
+		else if (!strcmp(argv[i], "--no-ispp"))
+			isp_core_no_ispp(1);
+		else if (!strcmp(argv[i], "--no-ispf"))
+			isp_core_no_ispf(1);
+		else if (!strcmp(argv[i], "--skip") && i + 2 < argc) {
+			uint32_t lo = (uint32_t)strtoul(argv[++i], NULL, 0);
+			uint32_t hi = (uint32_t)strtoul(argv[++i], NULL, 0);
+			isp_core_skip_range(lo, hi);
+		}
 		/* Куда выгрузить первый пойманный кадр. */
 		else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
 			dump_path = argv[++i];

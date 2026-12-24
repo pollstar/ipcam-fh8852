@@ -257,6 +257,7 @@ int main(int argc, char **argv)
 	int no_run = 0, no_kick = 0, no_frm_ctrl = 0;
 	const char *dump_path = NULL;
 	unsigned exposure = 0;
+	unsigned gain = 0;	/* --gain: усиление сенсора в U.6, 64 = x1.0 */
 	int flipmirror = -1;		/* -1 = не трогать регистр */
 	/* --rearm N: переслать ARM_VI (0x6919) каждые N оборотов выборки.
 	 * Проверка версии: ARM_VI ставит [0x364] = 1, по которому первое же
@@ -326,6 +327,8 @@ int main(int argc, char **argv)
 		 * при свете кадр пересвечен. */
 		else if (!strcmp(argv[i], "--exposure") && i + 1 < argc)
 			exposure = (unsigned)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--gain") && i + 1 < argc)
+			gain = (unsigned)strtoul(argv[++i], NULL, 0);
 		/* Зеркало и переворот: бит 0 flip, бит 1 mirror. У стока 3. */
 		else if (!strcmp(argv[i], "--flipmirror") && i + 1 < argc) {
 			flipmirror = (int)strtoul(argv[++i], NULL, 0);
@@ -434,6 +437,14 @@ int main(int argc, char **argv)
 				printf("сенсор: выдержка %u строк\n", exposure);
 			else
 				fprintf(stderr, "сенсор: выдержку задать не "
+					"удалось\n");
+		}
+		if (gain) {
+			if (cv2003_gain_u6(gain) == 0)
+				printf("сенсор: усиление %u (x%u.%02u)\n",
+				       gain, gain / 64, (gain % 64) * 100 / 64);
+			else
+				fprintf(stderr, "сенсор: усиление задать не "
 					"удалось\n");
 		}
 	}

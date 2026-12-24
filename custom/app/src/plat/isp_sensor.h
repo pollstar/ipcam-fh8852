@@ -36,6 +36,7 @@ void isp_sensor_down(void);
  * инициализации выдержка равна почти всему кадру — при свете это
  * пересвет. Меньшее значение = более короткая экспозиция. */
 int cv2003_exposure_lines(unsigned lines);
+int cv2003_gain_u6(unsigned gain);
 
 /* Зеркало и переворот (--flipmirror): бит 0 flip, бит 1 mirror.
  * У стока 3; без этого снимок зеркальный. */

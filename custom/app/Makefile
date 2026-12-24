@@ -55,9 +55,14 @@ LDLIBS := -lpthread -ldl -lrt -lm
 # ---------- платформенное ----------
 HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 # Пробники со своим main() в приложение не входят — у каждого своя цель.
-PROBE_SRC := $(APP)/src/plat/firstframe.c $(APP)/src/plat/viprobe.c \
-             $(APP)/src/plat/memsize.c $(APP)/src/plat/memtest.c $(APP)/src/plat/bufmap.c \
-             $(APP)/src/plat/ispown.c
+# Самостоятельные программы: у каждой свой main, в vrec их линковать нельзя. Сюда же ispspy —
+# это библиотека для LD_PRELOAD, она подменяет ioctl и в приложении тоже не нужна.
+# Список обязан покрывать ВСЕ такие файлы: PLAT_SRC берётся подстановкой по каталогу, и забытый
+# пробник попадёт в сборку vrec и уронит её на "multiple definition of main".
+PROBE_SRC := $(addprefix $(APP)/src/plat/, \
+                 firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
+                 framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
+                 ispdetect.c ispspy.c)
 PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk

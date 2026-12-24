@@ -20,6 +20,7 @@
  */
 #define _GNU_SOURCE
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -133,9 +134,20 @@ static int vpss_fd = -1;
 /* Сток выравнивает оба буфера на 8 (mov r2, #8 перед обоими вызовами). */
 #define VMM_ALIGN 8
 
+/* Трассировка последовательности команд: включается VPSS_TRACE=1 в среде.
+ * Нужна, чтобы сверить ПОРЯДОК вызовов со стоком — значения регистров уже
+ * сверены и совпадают, расхождение надо искать в последовательности. */
+static int vpss_trace = -1;
+
 static int vpss_ioctl(unsigned long cmd, void *arg, const char *what)
 {
 	int r;
+
+	if (vpss_trace < 0)
+		vpss_trace = getenv("VPSS_TRACE") != NULL;
+	if (vpss_trace)
+		printf("ioctl: nr=%-3lu %-18s cmd=0x%08lx\n",
+		       (cmd >> 8) & 0xff, what, cmd);
 
 	errno = 0;
 	r = ioctl(vpss_fd, cmd, arg);
@@ -541,7 +553,47 @@ int vpss_get_frame(unsigned chn, unsigned timeout_ms, struct vpss_frame *out)
 		 * Значит, причина отсутствия цветности НЕ в значении какого-то
 		 * регистра ISP: по регистрам мы со стоком одинаковы. Искать
 		 * надо в том, чего мы не делаем вовсе, — в последовательности
-		 * команд драйверу (ioctl), а не в настройке железа. */
+		 * команд драйверу (ioctl), а не в настройке железа.
+		 *
+		 * Последовательность ioctl СВЕРЕНА (трассировка VPSS_TRACE=1
+		 * против разбора стока). Наш порядок инициализации:
+		 *   query_sys_mem, sys_init_mem, query_use_cache,
+		 *   (query_chn_mem, chn_init_mem) x3, set_vi_attr, enable,
+		 *   set_ldc_cfg, set_chn_attr, open_chn, set_vo_mode,
+		 *   set_frm_ctrl, get_frm_ctrl, get_vi_attr, open_ycmean,
+		 *   get_vi_attr, далее (get_chn_frame, unlock_frame) по кругу.
+		 *
+		 * Команд у стока 42, у нас 17. Из 27 недостающих проверено,
+		 * какие сток ЗОВЁТ на самом деле (а не просто имеет в API):
+		 *   - FH_VPSS_SetYCmeanMode  — НЕ зовёт ни разу (0 вызовов),
+		 *   - FH_VPSS_SetRGBPreAttr  — НЕ зовёт,
+		 *   - FH_VPSS_SetDefaultScalerSize — НЕ зовёт,
+		 *   - FH_VPSS_SetScalerCoeff — только через SET_API, то есть
+		 *     из таблицы обработчиков, а не из тракта настройки,
+		 *   - FH_VPSS_GetYCmean      — зовёт (4 раза): статистику
+		 *     цветности сток читает, но это ЧТЕНИЕ, не настройка.
+		 * Остальное — графы (GraphV2), буферы кадров, поворот и
+		 * геттеры; к формированию цветности отношения не имеют.
+		 *
+		 * Проверено на камере: ycmean_4 через /proc/driver/vpu
+		 * (режим 4, как требует vpu_set_ycmean_mode) на цветность
+		 * кадра не влияет — U и V по-прежнему ровно 128. Это
+		 * подтверждает, что ycmean — блок СТАТИСТИКИ яркости и
+		 * цветности, а не источник UV в кадре.
+		 *
+		 * Попутно выяснено про формат канала: драйвер сам называет
+		 * возможности в ответ на vofmt_0_0_0 —
+		 *   «Invalid format capability![User-0x0 vs IP-0x2 --> 0x0]»
+		 * То есть у канала 0 маска возможностей 0x2, единственный
+		 * допустимый формат по умолчанию — 1, и vofmt_0_2_1
+		 * принимается, а vofmt_0_2_0 отвергается. Наш формат 1 —
+		 * единственно возможный, подменить его нечем.
+		 *
+		 * Ещё: colorbar_[fps] у isp.ko (внутренний генератор полос,
+		 * ставится ДО инициализации) с нашей настройкой не уживается:
+		 * при colorbar_25 переполнение на каждом кадре (424 overflow,
+		 * 425 сбросов), кадры до канала не доходят вовсе. Как способ
+		 * проверить выходной тракт в обход сенсора — не годится. */
 	}
 	return (int)arg[0x18];
 }

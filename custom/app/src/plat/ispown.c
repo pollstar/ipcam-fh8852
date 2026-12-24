@@ -68,6 +68,7 @@
 #include "isp_core.h"
 #include "isp_sensor.h"
 #include "vpss_core.h"
+#include "isp_ae.h"
 #include "media_consumers.h"
 #include "venc_core.h"
 
@@ -267,6 +268,8 @@ int main(int argc, char **argv)
 	 * поднять, переотправка должна дать новые ISPP PIC_END. */
 	int rearm = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
+	int use_ae = 0;
+	unsigned ae_target = 0;
 	int no_consumers = 0;	/* --no-consumers: не открывать потребителей кадра */
 	/* --venc: поднять и запустить кодер H.264 перед пуском конвейера.
 	 * Проверяет версию о замкнутой петле «ISP -> кольцевой буфер ->
@@ -372,6 +375,14 @@ int main(int argc, char **argv)
 			no_kick = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
+
+		else if (!strcmp(argv[i], "--ae")) {
+			use_ae = 1;
+			/* Необязательное число следом — целевая яркость. */
+			if (i + 1 < argc && argv[i + 1][0] >= '0'
+			    && argv[i + 1][0] <= '9')
+				ae_target = (unsigned)strtoul(argv[++i], NULL, 0);
+		}
 		else if (!strcmp(argv[i], "--dump-every") && i + 1 < argc)
 			dump_every = (unsigned)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--rearm") && i + 1 < argc)
@@ -845,7 +856,14 @@ after_kick:
 		if (vpss_up && !no_grab) {
 			unsigned got = 0, failed = 0, runs = 0, run_err = 0;
 			unsigned rearms = 0;
+			unsigned ae_on = 0, ae_acts = 0;
 			time_t end = time(NULL) + hold;
+
+			/* Автоэкспозиция. Шаг делается не каждый оборот:
+			 * измерение отстаёт от действия на кадр-другой, и
+			 * частые шаги дают раскачку вместо схождения. */
+			if (use_ae && isp_ae_init(ae_target) == 0)
+				ae_on = 1;
 
 			while (time(NULL) < end) {
 				struct vpss_frame fr;
@@ -870,6 +888,19 @@ after_kick:
 				/* Ждём коротко: иначе рабочий цикл простаивает
 				 * целую секунду на каждом обороте. */
 				idx = vpss_get_frame(VPSS_CHN, 60, &fr);
+
+				/* Шаг регулятора раз в 8 оборотов. */
+				if (ae_on && (runs % 8) == 0) {
+					struct isp_ae_info ai;
+
+					if (isp_ae_step(&ai) > 0) {
+						ae_acts++;
+						printf("ae: яркость %3u -> цель %3u,"
+						       " выдержка %4u, усиление %4u\n",
+						       ai.luma, ai.target,
+						       ai.intt, ai.gain);
+					}
+				}
 
 				if (idx < 0) {
 					if (++failed <= 3)
@@ -922,6 +953,17 @@ after_kick:
 			       "оборотов рабочего цикла: %u, "
 			       "переотправок ARM_VI: %u\n",
 			       got, failed, runs, rearms);
+			if (ae_on) {
+				struct isp_ae_info ai;
+
+				if (isp_ae_step(&ai) >= 0)
+					printf("ae: итог — яркость %u при цели %u, "
+					       "выдержка %u, усиление %u/64, "
+					       "вмешательств %u\n",
+					       ai.luma, ai.target, ai.intt,
+					       ai.gain, ae_acts);
+				isp_ae_close();
+			}
 		} else {
 			sleep(hold);
 		}

@@ -521,6 +521,11 @@ dump/              дампы и разбор (только локально, в
                      со смещения 4385200 (`tail -c +4385201 Image | xz -dc --single-stream | cpio -id`)
   shadow_root.txt    хеш пароля root (локально)
 custom/            своё: config-init.sh, регистры сенсора cv2003
+  app/doc/           разбор стока:
+    stock-architecture.md  архитектура стоковой прошивки целиком (кто кого запускает,
+                           как приложение разговаривает с драйверами и железом)
+    fullhan-api.md         API Fullhan: структуры, ioctl, регистры, журнал реверса
+    disasm/                дизассемблированные ipcam и .ko
 ```
 
 ## Чего нет в стоковом busybox

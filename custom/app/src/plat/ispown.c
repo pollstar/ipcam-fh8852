@@ -253,6 +253,7 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
+	unsigned dump_every = 0;	/* --dump-every N: снимок каждого N-го кадра */
 	int no_run = 0, no_kick = 0, no_frm_ctrl = 0;
 	const char *dump_path = NULL;
 	unsigned exposure = 0;
@@ -312,6 +313,9 @@ int main(int argc, char **argv)
 		 * и без них он обязан встать обратно. */
 		else if (!strcmp(argv[i], "--no-extra-regs"))
 			isp_core_no_extra(1);
+		/* Не писать гамма-кривую: у живого стока она нулевая. */
+		else if (!strcmp(argv[i], "--no-gamma"))
+			isp_core_no_gamma(1);
 		/* Куда выгрузить первый пойманный кадр. */
 		else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
 			dump_path = argv[++i];
@@ -354,6 +358,8 @@ int main(int argc, char **argv)
 			no_kick = 1;
 		else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
 			hold = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--dump-every") && i + 1 < argc)
+			dump_every = (unsigned)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--rearm") && i + 1 < argc)
 			rearm = atoi(argv[++i]);
 		else {
@@ -362,7 +368,7 @@ int main(int argc, char **argv)
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
 				" [--no-start] [--no-mipi] [--rate-code N]"
 				" [--no-bufs] [--frames N]"
-				" [--hold N] [--no-grab]\n",
+				" [--hold N] [--no-grab] [--dump-every N]\n",
 				argv[0]);
 			return 2;
 		}
@@ -870,6 +876,22 @@ after_kick:
 					 * и картинка не поедет. */
 					if (dump_path)
 						dump_frame(dump_path, &fr);
+				} else if (dump_every && got % dump_every == 0) {
+					/* Серия снимков за ОДИН прогон. Нужна,
+					 * чтобы менять регистры сенсора снаружи
+					 * (snsregs w ...) прямо во время потока и
+					 * сравнивать кадры до и после. Перезапуск
+					 * пробника для этого не годится: он
+					 * переинициализирует весь ISP, и тогда
+					 * нельзя сказать, что подействовало —
+					 * новый регистр или новая настройка. */
+					char path[256];
+					snprintf(path, sizeof(path), "%s.%u",
+						 dump_path ? dump_path : "/tmp/frame",
+						 got);
+					dump_frame(path, &fr);
+					printf("снимок %u -> %s\n", got, path);
+					fflush(stdout);
 				}
 				got++;
 				vpss_release_frame(VPSS_CHN, fr.index);

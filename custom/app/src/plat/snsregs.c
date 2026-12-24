@@ -43,6 +43,19 @@ static int reg_read(uint16_t addr, uint8_t *val)
 	return ioctl(fd, I2C_RDWR, &d) < 0 ? -1 : 0;
 }
 
+/* Запись одного байта: адрес (2 байта, старший первым) и значение одним
+ * сообщением. Нужна, чтобы менять выдержку и усиление на ЖИВОМ потоке и
+ * сразу видеть отклик в кадре — перезапуск пробника сбрасывает весь ISP,
+ * и тогда непонятно, что именно подействовало. */
+static int reg_write(uint16_t addr, uint8_t val)
+{
+	uint8_t b[3] = { (uint8_t)(addr >> 8), (uint8_t)(addr & 0xff), val };
+	struct i2c_msg m = { .addr = SNS_ADDR, .flags = 0, .len = 3, .buf = b };
+	struct i2c_rdwr_ioctl_data d = { .msgs = &m, .nmsgs = 1 };
+
+	return ioctl(fd, I2C_RDWR, &d) < 0 ? -1 : 0;
+}
+
 /* Регистры, названные по разбору cv2003_sensor.c и стокового драйвера. */
 struct named { uint16_t addr; const char *name; };
 static const struct named want[] = {
@@ -75,6 +88,31 @@ int main(int argc, char **argv)
 		fprintf(stderr, "snsregs: I2C_SLAVE: %s\n", strerror(errno));
 		close(fd);
 		return 1;
+	}
+
+	/* snsregs w <адрес> <значение> [<адрес> <значение> ...] — запись.
+	 * Несколько пар за один запуск: выдержка лежит в трёх регистрах, и
+	 * между ними не должно быть лишнего кадра. */
+	if (argc > 3 && (argv[1][0] == 'w' || argv[1][0] == 'W')) {
+		int rc = 0;
+		for (i = 2; i + 1 < (unsigned)argc; i += 2) {
+			uint16_t a = (uint16_t)strtoul(argv[i], NULL, 0);
+			uint8_t v = (uint8_t)strtoul(argv[i + 1], NULL, 0);
+			if (reg_write(a, v) == 0) {
+				uint8_t back = 0;
+				if (reg_read(a, &back) == 0)
+					printf("  0x%04x <= 0x%02x  (читается 0x%02x)%s\n",
+					       a, v, back,
+					       back == v ? "" : "  <- НЕ СОВПАЛО");
+				else
+					printf("  0x%04x <= 0x%02x  (обратно не читается)\n", a, v);
+			} else {
+				printf("  0x%04x <= 0x%02x  ОШИБКА ЗАПИСИ\n", a, v);
+				rc = 1;
+			}
+		}
+		close(fd);
+		return rc;
 	}
 
 	if (argc > 2) {

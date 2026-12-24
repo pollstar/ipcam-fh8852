@@ -18,6 +18,10 @@ int isp_core_init(uint32_t width, uint32_t height);
  * Нужен, чтобы отличить их действие от прочих изменений. */
 void isp_core_no_extra(int on);
 
+/* Не применять гамма-кривую (--no-gamma). У живого стока блок
+ * 0x690..0x890 нулевой, хотя таблица и взята из его Ispp_Init. */
+void isp_core_no_gamma(int on);
+
 /* Только геометрия: вход, выход и обрезка. Требует уже отображённых регистров. */
 int isp_set_geometry(uint32_t width, uint32_t height);
 

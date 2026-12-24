@@ -193,6 +193,11 @@ $(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
 	@echo "собрано: $@"
 
+ispoke: $(BUILD)/ispoke
+$(BUILD)/ispoke: $(APP)/src/plat/ispoke.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
+	@echo "собрано: $@"
+
 memdump: $(BUILD)/memdump
 $(BUILD)/memdump: $(APP)/src/plat/memdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@

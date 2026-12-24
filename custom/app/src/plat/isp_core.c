@@ -193,6 +193,12 @@ static inline uint32_t rd(uint32_t off)
 /* Переключатель для проверки версии: при 1 недостающие регистры не
  * применяются. Ставится ключом --no-extra-regs, см. isp_core_no_extra(). */
 static int no_extra;
+static int no_gamma;
+
+void isp_core_no_gamma(int on)
+{
+	no_gamma = on ? 1 : 0;
+}
 
 void isp_core_no_extra(int on)
 {
@@ -528,8 +534,17 @@ int isp_core_init(uint32_t width, uint32_t height)
 	ok += APPLY(ispf_init_regs);
 	total += sizeof(ispf_init_regs) / sizeof(ispf_init_regs[0]);
 	APPLY_RMW(ispf_init_regs_rmw);
-	ok += APPLY(isp_gamma_regs);
-	total += sizeof(isp_gamma_regs) / sizeof(isp_gamma_regs[0]);
+	/* Гамма-кривая (0x690..0x890, 129 записей). У ЖИВОГО СТОКА весь
+	 * этот блок нулевой — проверено срезом регистров, снятым при
+	 * работающем ipcam в тех же условиях. Таблица взята из Ispp_Init,
+	 * то есть сток её пишет при инициализации, но потом обнуляет или
+	 * не применяет. Ключ --no-gamma отключает её для проверки. */
+	if (!no_gamma) {
+		ok += APPLY(isp_gamma_regs);
+		total += sizeof(isp_gamma_regs) / sizeof(isp_gamma_regs[0]);
+	} else {
+		puts("isp: гамма-кривую НЕ применяю (--no-gamma)");
+	}
 	ok += APPLY(isp_ltm_regs);
 	total += sizeof(isp_ltm_regs) / sizeof(isp_ltm_regs[0]);
 	/* Недостающие регистры — после основных таблиц, до геометрии:

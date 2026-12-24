@@ -255,6 +255,8 @@ int main(int argc, char **argv)
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
 	int no_run = 0, no_kick = 0, no_frm_ctrl = 0;
 	const char *dump_path = NULL;
+	unsigned exposure = 0;
+	int flipmirror = -1;		/* -1 = не трогать регистр */
 	/* --rearm N: переслать ARM_VI (0x6919) каждые N оборотов выборки.
 	 * Проверка версии: ARM_VI ставит [0x364] = 1, по которому первое же
 	 * прерывание зовёт init_isp, а тот ставит isp_pipeline_ok_flag = 1
@@ -313,6 +315,15 @@ int main(int argc, char **argv)
 		/* Куда выгрузить первый пойманный кадр. */
 		else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
 			dump_path = argv[++i];
+		/* Выдержка в строках. Автоэкспозиции нет: после инициализации
+		 * сенсор стоит на почти полном кадре (1347 строк из 1350), и
+		 * при свете кадр пересвечен. */
+		else if (!strcmp(argv[i], "--exposure") && i + 1 < argc)
+			exposure = (unsigned)strtoul(argv[++i], NULL, 0);
+		/* Зеркало и переворот: бит 0 flip, бит 1 mirror. У стока 3. */
+		else if (!strcmp(argv[i], "--flipmirror") && i + 1 < argc) {
+			flipmirror = (int)strtoul(argv[++i], NULL, 0);
+		}
 		/* Формат ШxВ, например --chn0 2560x1440 */
 		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
 			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {
@@ -399,6 +410,23 @@ int main(int argc, char **argv)
 			isp_core_close();
 			close(ispfd);
 			return 1;
+		}
+		/* Выдержка — сразу после подъёма сенсора: таблица режима уже
+		 * применена, и наше значение ляжет поверх её 1347 строк. */
+		if (flipmirror >= 0) {
+			if (cv2003_flipmirror((unsigned)flipmirror) == 0)
+				printf("сенсор: зеркало/переворот = %d\n",
+				       flipmirror);
+			else
+				fprintf(stderr, "сенсор: зеркало задать не "
+					"удалось\n");
+		}
+		if (exposure) {
+			if (cv2003_exposure_lines(exposure) == 0)
+				printf("сенсор: выдержка %u строк\n", exposure);
+			else
+				fprintf(stderr, "сенсор: выдержку задать не "
+					"удалось\n");
 		}
 	}
 

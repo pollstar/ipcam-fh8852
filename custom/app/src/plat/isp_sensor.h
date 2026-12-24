@@ -32,6 +32,15 @@ int isp_sensor_kick(void);
 
 void isp_sensor_down(void);
 
+/* Задать выдержку в строках (--exposure). Автоэкспозиции нет, после
+ * инициализации выдержка равна почти всему кадру — при свете это
+ * пересвет. Меньшее значение = более короткая экспозиция. */
+int cv2003_exposure_lines(unsigned lines);
+
+/* Зеркало и переворот (--flipmirror): бит 0 flip, бит 1 mirror.
+ * У стока 3; без этого снимок зеркальный. */
+int cv2003_flipmirror(unsigned bits);
+
 /* Из cv2003_sensor.c. */
 struct isp_sensor_if;
 extern struct isp_sensor_if *Sensor_Create(void);

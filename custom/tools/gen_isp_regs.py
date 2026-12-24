@@ -57,6 +57,24 @@ LTM_WORDS = 80
 LTM_REG_RAW = 0x1e00                       # значение без сдвига
 LTM_REGS_SHIFTED = (0x1a40, 0x1b80, 0x1cc0)  # значение << 2
 
+# Третья кривая: 0x0b4c..0x0c28, 56 слов из .rodata по .got[0x52c].
+# По два 16-битных отсчёта в слове, младшее полуслово первым; всего 112
+# точек, монотонно УБЫВАЮЩИХ от 1023 до 0 (две другие кривые растут).
+#
+# Почему её тут не было. Эмулятор Ispp_Init/Ispf_Init её не видит: сток
+# заполняет этот блок не в них, и в сгенерированной таблице адреса прыгали
+# с 0x0b48 сразу на 0x0c2c. У работающего стока все 56 регистров заполнены,
+# у нас оставались нули — расхождение нашлось сверкой срезов живого стока
+# с нашим прогоном. Это та же ловушка генератора, что раньше дала 11
+# недостающих регистров.
+#
+# Границу подтверждают три вещи: монотонность всех 112 точек без единого
+# нарушения; 56-е слово 0x00000001 (конец спуска); 57-е слово 0x00020000 —
+# кривая разворачивается вверх, то есть началась следующая таблица.
+CURVE3_GOT_SLOT = 0x52c
+CURVE3_FIRST_REG = 0x0b4c
+CURVE3_WORDS = 56
+
 UNKNOWN = object()   # значение, которого эмулятор не знает (чтение регистра и т. п.)
 
 
@@ -260,6 +278,30 @@ def ltm_table(image, path):
     return addr, sorted(rows)
 
 
+def curve3_table(image, path):
+    """Третья кривая из .rodata: 0x0b4c..0x0c28, монотонно убывает."""
+    slot = section_offset(path, 0x5ab000 + CURVE3_GOT_SLOT)
+    addr = int.from_bytes(image[slot:slot + 4], 'little')
+    if not addr:
+        sys.exit(f'.got[{CURVE3_GOT_SLOT:#x}] пуст — адрес третьей кривой не найден')
+    base = section_offset(path, addr)
+    rows = []
+    for i in range(CURVE3_WORDS):
+        word = int.from_bytes(image[base + i * 4:base + i * 4 + 4], 'little')
+        rows.append((CURVE3_FIRST_REG + i * 4, word))
+    # Эта кривая, в отличие от двух других, УБЫВАЕТ. Проверяем всю: если
+    # где-то пошла вверх, значит адрес или длина взяты неверно и дальше
+    # идут чужие данные — лучше упасть здесь, чем записать их в ISP.
+    samples = []
+    for _, word in rows:
+        samples += [word & 0xffff, word >> 16]
+    bad = [i for i, (a, b) in enumerate(zip(samples, samples[1:])) if b > a]
+    if bad:
+        sys.exit(f'таблица по {addr:#x} не убывает монотонно (отсчёт {bad[0]}) — '
+                 'это не та кривая')
+    return addr, rows
+
+
 def collect():
     if not (os.path.exists(DISASM) and os.path.exists(BINARY)):
         sys.exit(f'нет разбора стока: {DISASM}\nвосстановите по custom/app/doc/disasm/README.md')
@@ -291,6 +333,9 @@ def collect():
     addr, rows = ltm_table(image, BINARY)
     tables['ltm'] = rows
     report['ltm'] = (f'вторая кривая из .rodata {addr:#x}', 0, len(rows), len(rows), [])
+    addr, rows = curve3_table(image, BINARY)
+    tables['curve3'] = rows
+    report['curve3'] = (f'третья кривая из .rodata {addr:#x}', 0, len(rows), len(rows), [])
     return tables, report
 
 
@@ -329,8 +374,9 @@ def render(tables, report):
         '',
     ]
     names = {'ispp': 'ispp_init_regs', 'ispf': 'ispf_init_regs',
-             'gamma': 'isp_gamma_regs', 'ltm': 'isp_ltm_regs'}
-    for key in ('ispp', 'ispf', 'gamma', 'ltm'):
+             'gamma': 'isp_gamma_regs', 'ltm': 'isp_ltm_regs',
+             'curve3': 'isp_curve3_regs'}
+    for key in ('ispp', 'ispf', 'gamma', 'ltm', 'curve3'):
         symbol, _, _, kept, _ = report[key]
         lines += [f'/* {symbol}: {kept} регистров */',
                   f'static const struct isp_reg_init {names[key]}[] = {{']
@@ -366,7 +412,7 @@ def main():
 
     with open(OUT, 'w', encoding='utf-8') as fh:
         fh.write(text)
-    for key in ('ispp', 'ispf', 'gamma', 'ltm'):
+    for key in ('ispp', 'ispf', 'gamma', 'ltm', 'curve3'):
         symbol, insns, merged, kept, skipped = report[key]
         if insns:
             print(f'{symbol}: {insns} инструкций -> {merged} регистров, '

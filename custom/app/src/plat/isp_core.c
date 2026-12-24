@@ -194,10 +194,16 @@ static inline uint32_t rd(uint32_t off)
  * применяются. Ставится ключом --no-extra-regs, см. isp_core_no_extra(). */
 static int no_extra;
 static int no_gamma;
+static int no_curve3;
 
 void isp_core_no_gamma(int on)
 {
 	no_gamma = on ? 1 : 0;
+}
+
+void isp_core_no_curve3(int on)
+{
+	no_curve3 = on ? 1 : 0;
 }
 
 void isp_core_no_extra(int on)
@@ -547,6 +553,16 @@ int isp_core_init(uint32_t width, uint32_t height)
 	}
 	ok += APPLY(isp_ltm_regs);
 	total += sizeof(isp_ltm_regs) / sizeof(isp_ltm_regs[0]);
+	/* Третья кривая, 0x0b4c..0x0c28. Генератор её не извлекал: эмулятор
+	 * Ispp_Init/Ispf_Init этот блок не заполняет, и 56 регистров
+	 * оставались нулями, тогда как у живого стока они заданы. Найдено
+	 * сверкой срезов. Ключ --no-curve3 отключает её для проверки. */
+	if (!no_curve3) {
+		ok += APPLY(isp_curve3_regs);
+		total += sizeof(isp_curve3_regs) / sizeof(isp_curve3_regs[0]);
+	} else {
+		puts("isp: третью кривую НЕ применяю (--no-curve3)");
+	}
 	/* Недостающие регистры — после основных таблиц, до геометрии:
 	 * геометрия часть из них может переписать, и так же поступает сток. */
 	if (!no_extra) {

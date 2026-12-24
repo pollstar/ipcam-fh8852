@@ -316,6 +316,8 @@ int main(int argc, char **argv)
 		/* Не писать гамма-кривую: у живого стока она нулевая. */
 		else if (!strcmp(argv[i], "--no-gamma"))
 			isp_core_no_gamma(1);
+		else if (!strcmp(argv[i], "--no-curve3"))
+			isp_core_no_curve3(1);
 		/* Куда выгрузить первый пойманный кадр. */
 		else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
 			dump_path = argv[++i];

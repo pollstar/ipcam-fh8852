@@ -857,6 +857,7 @@ after_kick:
 			unsigned got = 0, failed = 0, runs = 0, run_err = 0;
 			unsigned rearms = 0;
 			unsigned ae_on = 0, ae_acts = 0;
+			unsigned last_frame_luma = 0;
 			time_t end = time(NULL) + hold;
 
 			/* Автоэкспозиция. Шаг делается не каждый оборот:
@@ -895,10 +896,16 @@ after_kick:
 
 					if (isp_ae_step(&ai) > 0) {
 						ae_acts++;
+						/* Яркость САМОГО кадра — чтобы
+						 * видеть, следует ли выход за
+						 * статистикой. Считаем по той же
+						 * плоскости Y, что отдаёт VPSS. */
 						printf("ae: яркость %3u -> цель %3u,"
-						       " выдержка %4u, усиление %4u\n",
+						       " выдержка %4u, усиление %4u,"
+						       " кадр %3u\n",
 						       ai.luma, ai.target,
-						       ai.intt, ai.gain);
+						       ai.intt, ai.gain,
+						       last_frame_luma);
 					}
 				}
 
@@ -915,6 +922,38 @@ after_kick:
 					 * ставит только время удержания. */
 					continue;
 				}
+				/* Яркость кадра — для сверки со статистикой.
+				 * Берём редкую выборку (каждый 997-й пиксель,
+				 * число простое, чтобы не попасть в шаг строки):
+				 * полный проход по 2 МиБ на каждом обороте съел
+				 * бы весь рабочий цикл. */
+				if (ae_on && (got % 8) == 0) {
+					int mf = open("/dev/mem", O_RDONLY | O_SYNC);
+
+					if (mf >= 0) {
+						size_t len = (size_t)fr.width * fr.height;
+						const unsigned char *p8 =
+							mmap(NULL, len, PROT_READ,
+							     MAP_SHARED, mf, fr.paddr);
+
+						if (p8 != MAP_FAILED) {
+							unsigned long acc = 0;
+							unsigned n = 0;
+							size_t k;
+
+							for (k = 0; k < len; k += 997) {
+								acc += p8[k];
+								n++;
+							}
+							if (n)
+								last_frame_luma =
+									(unsigned)(acc / n);
+							munmap((void *)p8, len);
+						}
+						close(mf);
+					}
+				}
+
 				if (got == 0) {
 					printf("первый кадр: %ux%u, буфер %u, "
 					       "Y 0x%08x, UV 0x%08x, "

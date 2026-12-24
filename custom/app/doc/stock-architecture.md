@@ -466,4 +466,5 @@ run.sh шаг 11: exit по config/debug ← ipcam не стартует
   `/proc/driver/*`), 2026-12-20…21.
 
 Подробности по каждому пункту — в [README.md](../../../README.md) и
-[fullhan-api.md](fullhan-api.md).
+[fullhan-api.md](fullhan-api.md). Как устроено наше приложение взамен стокового —
+в парном документе [own-architecture.md](own-architecture.md).

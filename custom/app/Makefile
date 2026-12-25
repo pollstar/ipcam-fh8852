@@ -62,7 +62,7 @@ HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
-                 ispdetect.c ispspy.c)
+                 ispdetect.c ispspy.c isptrace.c)
 PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
@@ -72,7 +72,7 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab
+.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace
 all: $(OUT)/vrec
 
 # ---------- пробник видеотракта ----------
@@ -196,6 +196,11 @@ $(BUILD)/framegrab: $(APP)/src/plat/framegrab.c | $(BUILD)
 
 ispdump: $(BUILD)/ispdump
 $(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
+	@echo "собрано: $@"
+
+isptrace: $(BUILD)/isptrace
+$(BUILD)/isptrace: $(APP)/src/plat/isptrace.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
 	@echo "собрано: $@"
 

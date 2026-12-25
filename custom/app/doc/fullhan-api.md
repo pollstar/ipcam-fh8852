@@ -7002,6 +7002,46 @@ echo vofmt_0_2_5  -> Invalid channel default format![User-0x5 vs Cap-0x2]
 Вывод: цветность обнуляется НЕ настройкой цвета в ISP. Настройка верна.
 Искать надо в том, что в ISP приходит, либо в порядке запуска тракта.
 
+### `STAT AWB0`/`STAT AWB1` — это флаги модулей, а не адреса статистики
+
+Искал, где лежит статистика AWB. Ответ: нигде — я принял за указатель на
+данные то, что данными не является.
+
+Обе строки лежат в `.rodata.str1.4` (`STAT AWB0:` по `+0x08d8`,
+`STAT AWB1:` по `+0x08e4`), и ни одна релокация на них не указывает. В
+секции они стоят в ряду имён модулей ISP — `DPC`, `GB`, `LSC`, `GAIN`,
+`NR3D`, `NR2D`, `WB`, `DRC`, `CFA`, `HLR`, `RGBB`, `CGAMMA`, `YGAMMA`,
+`YNR`, `CNR`, `APC`, `PURPLE`, `CHROMA`, `YIE`, `CIE`, `STAT MD`,
+`STAT GLB`, `SHARP STAT` — прямо перед `ISP FUNC TRACE:` и форматом
+`\t%-20s \t%s\n`. Это подписи для команды `mod`, печатающей включённость
+модулей.
+
+**Зато сама команда `mod` полезна.** Отчёт читается из `/proc/driver/isp`
+(НЕ из `dmesg`) после `echo mod > /proc/driver/isp`:
+
+```
+MODULES:
+	CLP(OBR): ON   CLP(DC): ON   VI2YCLP(OBR)/(DC)   Hmir: OFF
+	DPC GB LSC GAIN NR3D NR2D WB DRC CFA HLR RGBB CGAMMA YGAMMA
+	YNR CNR APC PURPLE CHROMA YIE CIE
+	STAT MD, STAT GLB, SHARP STAT, STAT AWB0, STAT AWB1
+Status:
+	ISP FUNC TRACE, AUTO RESET, NR3D SEL, AE LOG
+```
+
+**Сверка состояния модулей, сток против нас.** Под потоком у обоих
+выключаются ровно одни и те же четыре: `VI2YCLP(OBR)`, `VI2YCLP(DC)`,
+`LSC`, `STAT AWB1` (на простое все четыре ON). Полный `diff` отчётов даёт
+**единственное расхождение — `ISP FUNC TRACE`**, и то потому, что его
+включил я сам при разборе трассы.
+
+То есть весь цветовой тракт включён одинаково: `WB`, `CFA`, `CHROMA`,
+`CNR`, `CIE`, `RGBB`, `CGAMMA`, обе статистики AWB. Ещё один способ
+сравнения исчерпан, и снова без расхождений.
+
+Попутно: `STAT AWB1` выключен и у стока, при том что цветность у него
+живая — значит для цвета этот блок не нужен, и включать его смысла нет.
+
 ### Трассировка через `isp.ko`: как включить и что она даёт
 
 Трасса драйвера живёт НЕ в `dmesg`, а в `/proc/driver/trace`, и буфер надо

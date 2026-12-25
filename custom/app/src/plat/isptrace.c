@@ -25,7 +25,11 @@
  *
  * Только чтение: ничего не пишет в регистры, безопасно поверх стока.
  *
- *   isptrace <секунд> [файл] [период_мкс]   — трассировать N секунд
+ *   isptrace <секунд> [файл] [период_мкс] [--all-regs]
+ *
+ * По умолчанию пропускаются два свободно бегущих счётчика железа
+ * (0x0114 и 0x1420): они меняются на каждом опросе и топят трассу.
+ * --all-regs возвращает их.
  *
  * ВНИМАНИЕ: период опроса меньше ~500 мкс вешает камеру насмерть (опрос
  * соревнуется за шину с конвейером ISP). По умолчанию 2000 мкс.
@@ -40,6 +44,15 @@
 #include <errno.h>
 #include <time.h>
 #include <sys/mman.h>
+
+/* Свободно бегущие счётчики железа: меняются на КАЖДОМ опросе и топят
+ * трассу (14954 изменения за 20 с на простое, и все — эти два). К
+ * настройке отношения не имеют, поэтому по умолчанию пропускаются;
+ * ключ --all-regs возвращает их в трассу. */
+static int skip_reg(unsigned off)
+{
+	return off == 0x0114 || off == 0x1420;
+}
 
 #define ISP_REG_PHYS 0xe8400000u
 #define ISP_REG_SIZE 0x3240u
@@ -66,6 +79,7 @@ int main(int argc, char **argv)
 	unsigned long polls = 0, events = 0;
 	int secs = 10, fd;
 	unsigned poll_us = 2000;
+	int all_regs = 0;
 
 	if (argc > 1)
 		secs = atoi(argv[1]);
@@ -79,7 +93,11 @@ int main(int argc, char **argv)
 		poll_us = v < 500 ? 500 : (unsigned)v;
 	}
 
-	if (argc > 2) {
+	for (int i = 1; i < argc; i++)
+		if (!strcmp(argv[i], "--all-regs"))
+			all_regs = 1;
+
+	if (argc > 2 && strcmp(argv[2], "--all-regs")) {
 		out = fopen(argv[2], "w");
 		if (!out) {
 			fprintf(stderr, "isptrace: %s: %s\n", argv[2],
@@ -134,6 +152,10 @@ int main(int argc, char **argv)
 
 			if (v == prev[i])
 				continue;
+			if (!all_regs && skip_reg(i * 4)) {
+				prev[i] = v;   /* следим, но не печатаем */
+				continue;
+			}
 			fprintf(out, "%6lld  %04x  %08x -> %08x\n",
 				now_ms() - t0, i * 4, prev[i], v);
 			prev[i] = v;

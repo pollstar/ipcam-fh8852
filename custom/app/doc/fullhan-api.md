@@ -7002,6 +7002,58 @@ echo vofmt_0_2_5  -> Invalid channel default format![User-0x5 vs Cap-0x2]
 Вывод: цветность обнуляется НЕ настройкой цвета в ISP. Настройка верна.
 Искать надо в том, что в ISP приходит, либо в порядке запуска тракта.
 
+### Трассировка через `isp.ko`: как включить и что она даёт
+
+Трасса драйвера живёт НЕ в `dmesg`, а в `/proc/driver/trace`, и буфер надо
+создать заранее. Порядок (всё — ДО запуска стока, справка прямо требует
+«before system init»):
+
+```
+echo create_0_2097152    > /proc/driver/trace   # base=0 -> память у ядра
+echo zonelog_0xffffffff  > /proc/driver/trace   # все зоны
+echo autoclear_0         > /proc/driver/trace   # не чистить после чтения
+echo trace_on            > /proc/driver/isp
+echo awblog_1            > /proc/driver/isp
+```
+
+Команды узлов (из их же `help`): у `/proc/driver/isp` — `info`, `addr`,
+`mod`, `trace_[on/off]`, `rst`, `autoreset_[on/off]`, `nr3d_[on/off]`,
+`colorbar_[fps]`, `breakpoint_[event]`, `aelog_[маска 9 бит]`,
+`awblog_[0/1]`; у `/proc/driver/trace` — `modall_[lev]_[mlev]`,
+`zonelog_[mask]`, `zonelev_`, `errno_`, `create_[base]_[size]`, `destroy`,
+`color_`, `autoclear_`, `limitdisp_`, `timing_`.
+
+**Что получено.** Трасса стока с самого запуска воспроизводит уже известную
+последовательность (двойной пуск VPU, JPEG через cmdline, открытие
+`media_process`/`hhe`/`jpeg`/`bgm`, три сброса) и на `reset_done`
+ЗАКАНЧИВАЕТСЯ: за 35 с потока — ни одной новой строки, даже при
+`modall_9_9` и `zonelev_9_9`. То есть драйвер во время работы не печатает
+ничего, и `aelog`/`awblog` молчат У ОБОИХ — и у стока, и у нас.
+
+Это само по себе ответ: **AE и AWB в драйвере не крутятся.** Регулятор
+живёт в приложении (у стока — в `ipcam`, у нас — свой `isp_ae.c`), а
+драйвер только отдаёт статистику.
+
+**Где лежит статистика AE/AWB.** `media_get_aestat` (isp.ko 0x0) копирует
+9 слов из объекта со смещения `0x244`..`0x268`. Наполняют этот блок:
+
+| функция | смещения |
+|---|---|
+| `vpu_open_ycmean`, `vpu_close_ycmean` | 0x248 |
+| `vpu_set_ycmean_mode` | 0x24c |
+| `vpu_set_vi_attr` | 0x248, 0x24c |
+| `vpu_set_chn_attr` | 0x24c, 0x250 |
+| `vpu_get_ycmean_frame`, `vpu_hook_interrupt` | 0x244 |
+
+В `.rodata` драйвера есть строки `STAT AWB0:` и `STAT AWB1:` — статистика
+AWB существует отдельно от CMEAN.
+
+**Чего трассировка НЕ дала.** Записи регистров ISP она не показывает (их
+делает приложение мимо драйвера), и причины потери цветности в ней нет.
+Прежний разбор `ycmean` подтверждается: это блок СТАТИСТИКИ, режим 4
+(`ycmean_4`) на цветность кадра не влияет, а `FH_VPSS_SetYCmeanMode` сток
+не зовёт ни разу.
+
 ### Срезы в точках запуска: порядок восстановлен, метод безопасен
 
 Вместо непрерывного опроса — одиночные проходы `ispdump --all` в точках

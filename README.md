@@ -464,31 +464,37 @@ ARC-сопроцессор, и отпускается только после �
 | `enc.ko` | `/dev/enc`, `/proc/driver/enc` | Видеоэнкодер H.264/H.265 (`ENC_CORE`, `fh_register_hevc_callback`, VEU, `fh_rc_*` — rate control, GOP, QP) | `enc_mode:string` (аналогично — через proc) |
 | `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Аппаратный JPEG-энкодер (снапшоты, превью) | `jpeg_mode:string` |
 | `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в формате VeriSilicon NBG | `nna_mode:string` |
-| `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | Шаговые двигатели PTZ. **Два интерфейса:** ioctl'ы, которыми пользуется `ipcam` (`MOTOR_SET_GPIO`, `MOTOR_SET_DRV_CONFIG`, `MOTOR_SET_MAX_STEP`, `MOTOR_CALL_POS`, `MOTOR_GET/SET_CURRENT_POS`, `MOTOR_GET_IS_MOVING`), и **текстовый — `write()`**, который драйвер сам описывает строками внутри `.ko` (см. ниже). GPL, `author=wangyx@fullhan.com` | нет |
+| `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | Шаговые двигатели PTZ. Управляется ioctl'ами (см. ниже). GPL, `author=wangyx@fullhan.com` | нет |
 | `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: аппаратное моделирование фона (гауссовы смеси `bgm_*GauAttr`, разность кадров) для детекции движения. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
 
-#### PTZ без реверса ioctl'ов
+#### PTZ: драйвер `motor.ko`
 
-`motor.ko` принимает команды обычным `write()` в `/dev/motor-N`, и формат описан строками
-в самом модуле (`strings motor.ko`):
+Декомпилирован целиком (`custom/tools/ghidra_decomp.sh dump/appfs/driver/motor.ko`), числа `ipcam` —
+из `p_ptz_init` и соседних функций. Проверено на камере 2026-12-26.
 
-```
-"eg. echo '22,26,27,28,4' > /dev/motor-%d"        назначить GPIO (пять чисел)
-"cmd, enable, reverse, num of step(pulse), time of pulse(ns)"
-"eg. echo '0,1,1,100,1000000' > /dev/motor-%d"    ход
-```
+| ioctl | Данные | Что делает |
+|---|---|---|
+| `0x40106da1` SET_GPIO | 4 × int | выводы обмоток, порядок — порядок фаз |
+| `0x40106da3` SET_DRV_CONFIG | enable, reverse, период нс, шаги | начать ход; `enable=0` — остановить. Период 100000..10000000 |
+| `0x80046da5` GET_IS_MOVING | int | 1 — едет |
+| `0x40046da6` SET_MAX_STEP | int | верхний предел счётчика; **пока не задан, он 0, и вверх мотор не едет** |
+| `0x80046da7` / `0x40046da9` | int | прочитать / задать счётчик положения |
+| `0x40046da8` CALL_POS | int | ехать в положение |
 
-То есть поворот делается пятью числами, **номера ioctl'ов реверсить не нужно**: `cmd` (0 — ход),
-`enable`, `reverse`, число шагов, длительность импульса в нс. Проверки драйвера — оттуда же:
-`"step_num shouldn't be less than 0"`, `"set pulse width is out of range"`, а без назначения
-выводов он честно отказывается работать (`"please set motor gpio firstly"`).
+- **Выводы:** pan — GPIO **38, 37, 42, 41**; tilt — GPIO **0, 1, 2, 3**.
+- **Скорость:** период = 6.5 мс − 0.5 мс × скорость. Стоковые 9 и 6 — это 2 мс (pan) и 3.5 мс (tilt);
+  хоминг сток делает на 1.5 мс, быстрее не ездит.
+- Ход асинхронный, по таймеру ядра; дойдя, драйвер сам обесточивает обмотки. Счётчик живёт в ядре и
+  переживает перезапуск приложения. Концевиков нет.
+- Направления у нормально стоящей камеры: счётчик pan растёт влево, tilt — вверх.
+- Текстовый `write()` тоже есть, но им одним не обойтись: предел через него не задать. Его формат —
+  `22,g1,g2,g3,g4` (выводы; 22 здесь — код команды, а не GPIO) и `0,enable,reverse,шаги,период`.
+- **Пока мотор крутится, теряется до 40 % кадров** (пропуски до 0.17 с), после остановки сразу снова 25 к/с.
+  Похоже на помехи от моторов на MIPI, как у V851SE; причина не доказана.
 
-Чего не хватает: **номеров GPIO моторов**. `load_driver.sh` грузит модуль без параметров,
-назначение делает `ipcam` через `MOTOR_SET_GPIO`, поэтому стоковые номера надо либо снять
-из `ipcam`, либо подобрать на живой камере. Известны только 13 (сброс сенсора) и 47 (Wi-Fi) —
-эти трогать нельзя.
-
-Реализация на этом интерфейсе: [`custom/app/src/hal/hal_ptz.c`](custom/app/src/hal/hal_ptz.c).
+Реализация: [`hal_ptz.c`](custom/app/src/hal/hal_ptz.c), пробник без `vrec` — `ptzprobe`
+([`ptzprobe.c`](custom/app/src/plat/ptzprobe.c)). Команды и пресеты — `ptz` в HTTP API и стрелки на странице.
+Если камера стоит вверх ногами, в `vrec.conf` нужен `rotate=1`: он меняет направления обеих осей (картинку — нет).
 
 ### Карта памяти (сходится с `mem=38400K` в bootargs)
 
@@ -591,8 +597,8 @@ id `0x201…0x204`, число регистров 52, указатель на т
 
 | Ключ | Значение | Что это |
 |---|---|---|
-| `max_ptz_horizontal_step` | **8000** | полный ход pan в шагах |
-| `max_ptz_vertical_step` | **1200** | полный ход tilt в шагах |
+| `max_ptz_horizontal_step` | **8000** | полный ход pan в шагах (замер: от упора до упора ~8200) |
+| `max_ptz_vertical_step` | **1200** | полный ход tilt в шагах (замер: 1200) |
 | `ptz_horizontal_speed` / `ptz_vertical_speed` | 9 / 6 | скорости вендора |
 | `ptz_home_pos` | **4849,1003** | стоковое исходное положение (pan, tilt) |
 | `ptz_horizontal_convert` / `ptz_vertical_convert` | 0 / 0 | направления не инвертированы |
@@ -633,8 +639,7 @@ img_day_night_lux=3    img_ircut_delay=5   img_day_night_mode=0
 
 Через `sysfs`, а не через `/dev/mem`: в бинарнике есть `/sys/class/gpio/export`,
 `/sys/class/gpio/GPIO%d/value`, `/sys/class/gpio/GPIO%d/direction` (имя каталога —
-`GPIO<N>`, не `gpio<N>`). Значит **номера моторов можно подобрать прямо
-из shell на живой камере**, не реверсируя `ipcam`.
+`GPIO<N>`, не `gpio<N>`). Моторы — исключение: их выводы держит `motor.ko`.
 
 ## Дамп флеша на SD (как делалось)
 

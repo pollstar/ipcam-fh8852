@@ -62,7 +62,7 @@ HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
-                 ispdetect.c ispspy.c isptrace.c lightprobe.c)
+                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c)
 # Подмена ioctl и выделения памяти под вендорские libisp/libispcore: нужна пробникам, которые с ними
 # линкуются (viprobe, memsize, bufmap). В приложении этих библиотек нет, а подмена ioctl задела бы своё.
 SHIM_SRC  := $(addprefix $(APP)/src/plat/, isp_alloc_shim.c isp_bufsize_shim.c isp_ioctl_shim.c)
@@ -260,6 +260,12 @@ $(BUILD)/ispdetect: $(APP)/src/plat/ispdetect.c | $(BUILD)
 # Свет без vrec: проверяет сам hal_light.c. Запуск — в шапке lightprobe.c.
 lightprobe: $(BUILD)/lightprobe
 $(BUILD)/lightprobe: $(APP)/src/plat/lightprobe.c $(APP)/src/hal/hal_light.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -o $@
+	@echo "собрано: $@"
+
+# Моторы без vrec: проверяет сам hal_ptz.c. Запуск — в шапке ptzprobe.c.
+ptzprobe: $(BUILD)/ptzprobe
+$(BUILD)/ptzprobe: $(APP)/src/plat/ptzprobe.c $(APP)/src/hal/hal_ptz.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -o $@
 	@echo "собрано: $@"
 

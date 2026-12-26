@@ -167,7 +167,7 @@ int hal_vi_start(struct pipe *p)
     uint32_t w = 0, h = 0, vi[3];
 
     if (p->rot180)
-        vlog("rotate=1 is not implemented: cv2003 mirror/flip registers do not work, picture stays as is");
+        vlog("rotate=1 is not implemented: cv2003 mirror/flip registers do not work, picture stays as is, only PTZ directions change");
     if (media_process_open() < 0 || isp_up(&w, &h) || vpss_up(w, h, p)) {
         vlog("capture failed to start");
         hal_vi_stop(p);

@@ -292,7 +292,7 @@ cat /proc/driver/mipi                             # счётчики приём�
 
 | Подсистема | Интерфейс | Как работает в стоке |
 |---|---|---|
-| PTZ | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | `ipcam` — через ioctl (`MOTOR_SET_GPIO`, `MOTOR_CALL_POS`, …). Есть и текстовый `write()`: `echo '0,1,1,100,1000000' > /dev/motor-N`. Ход: pan 8000, tilt 1200, home `4849,1003` |
+| PTZ | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | `ipcam` — через ioctl (`MOTOR_SET_GPIO`, `MOTOR_CALL_POS`, …). GPIO: pan 38,37,42,41, tilt 0,1,2,3; разбор — README, «PTZ: драйвер `motor.ko`». Ход: pan 8000, tilt 1200, home `4849,1003` |
 | Звук | `FH_AC_AI_*` / `FH_AC_AO_*` | Внутри MPP, отдельного `/dev/dsp` нет. Кодеки программные: `fh_pcm_2_g711A/U`, `g726_16K/32K`, плюс AAC. Сток: `aenc_type=4`, 8 кГц, `ai_volume=80`, `ao_volume=100` |
 | NPU | `/dev/nna` | Исполняет `model/persondet.nbg` (VeriSilicon NBG), кадры получает привязкой `FH_SYS_BindVpu2Nn` |
 | GPIO | **sysfs**, `/sys/class/gpio/GPIO<N>/value` | Не через `/dev/mem`. Имя каталога `GPIO<N>`, не `gpio<N>`. Номера назначает `ipcam` по модели (`WS03T`) |
@@ -496,7 +496,7 @@ run.sh шаг 11: exit по config/debug ← ipcam не стартует
 
 Честный список белых пятен, чтобы схему не принимали за полную:
 
-- **Номера GPIO** моторов и LED. Свет и IR-cut сняты (3.7), 13 (сброс сенсора) и 47
+- **Номера GPIO** LED. Моторы (README), свет и IR-cut (3.7) сняты, 13 (сброс сенсора) и 47
   (Wi-Fi) — из `load_driver.sh`.
 - **Протокол ARC-сопроцессора**. Что именно считает `rtthread_arc.bin` и какие
   команды ходят по `/dev/rtxbus` — не разобрано. Прикладной код к нему не обращается,

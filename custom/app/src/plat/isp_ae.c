@@ -49,10 +49,14 @@
 #define FLICKER_STEPS	4u
 #define FLICKER_LINES(n) ((n) * 675u / 2u)
 
-/* Короче первой ступени — только если на ней кадр заметно ярче цели: полосы
- * тогда неизбежны, но пересвет хуже. Уходим вниз при 85% ступени,
- * возвращаемся при 100%, чтобы не прыгать на границе. */
-#define SHORT_ENTER_PCT	85u
+/* Короче первой ступени — только при сильном пересвете. Полосы и пересвет
+ * разом не убрать: лампа в кадре давала на 337 строках яркость 580 при цели 40
+ * (белый кадр, ложные цвета), а выдержка под цель — 5 строк, полосы и провал
+ * теней (2026-12-26). Поэтому до SHORT_ENTER целей терпим пересвет без полос,
+ * дальше укорачиваем, но лишь до SHORT_LUMA целей. Назад — когда и на 337
+ * строках выйдет не ярче SHORT_LUMA; зазор между числами держит от скачков. */
+#define SHORT_ENTER	3u
+#define SHORT_LUMA	2u
 
 /* Усиление в формате U.6: 64 = 1.0x, 2048 = 32.0x. */
 #define GAIN_MIN	64u
@@ -78,7 +82,7 @@ struct ae_state {
 	unsigned	intt;		/* текущая выдержка (строки) */
 	unsigned	gain;		/* текущее усиление U.6 */
 	int		settled;	/* сколько шагов подряд в зоне */
-	int		short_mode;	/* выдержка короче ступени 10 мс */
+	int		short_mode;	/* сильный пересвет: выдержка короче 10 мс */
 	unsigned long	steps;
 };
 
@@ -136,22 +140,19 @@ static int measure_luma(void)
 /*
  * Разложить экспозицию (строки * усиление U.6) на выдержку и усиление.
  * Сперва самая длинная ступень 10 мс, которая помещается, остаток —
- * усилением: выдержка не добавляет шума, усиление добавляет.
+ * усилением: выдержка не добавляет шума, усиление добавляет. Меньше первой
+ * ступени — только в коротком режиме.
  */
 static void split_exposure(uint32_t ev, unsigned *intt, unsigned *gain)
 {
-	const uint32_t first = FLICKER_LINES(1) * GAIN_MIN;
 	unsigned n, lines = FLICKER_LINES(1);
-
-	if (ev >= first)
-		ae.short_mode = 0;
-	else if (ev < first / 100u * SHORT_ENTER_PCT)
-		ae.short_mode = 1;
 
 	if (ae.short_mode) {
 		*intt = ev / GAIN_MIN;
 		if (*intt < INTT_MIN)
 			*intt = INTT_MIN;
+		if (*intt > lines)
+			*intt = lines;
 		*gain = GAIN_MIN;
 		return;
 	}
@@ -207,6 +208,22 @@ void isp_ae_close(void)
 }
 
 /*
+ * Выбрать режим и вернуть цель для него. need — экспозиция, при которой
+ * яркость равна обычной цели.
+ */
+static unsigned pick_target(uint32_t need)
+{
+	const uint32_t first = FLICKER_LINES(1) * GAIN_MIN;
+
+	if (ae.short_mode ? need >= first / SHORT_LUMA :
+			    need < first / SHORT_ENTER) {
+		ae.short_mode = !ae.short_mode;
+		ae.settled = 0;
+	}
+	return ae.short_mode ? ae.target * SHORT_LUMA : ae.target;
+}
+
+/*
  * Один шаг регулятора. Зовётся раз в несколько кадров: измерение отстаёт
  * от действия, и частые шаги дают раскачку.
  *
@@ -217,7 +234,7 @@ int isp_ae_step(struct isp_ae_info *info)
 {
 	int luma, err, band;
 	int changed = 0;
-	unsigned intt, gain;
+	unsigned intt, gain, target;
 	uint32_t ev, want;
 
 	if (!ae.on)
@@ -229,25 +246,28 @@ int isp_ae_step(struct isp_ae_info *info)
 
 	ae.steps++;
 
+	ev = ae.intt * ae.gain;
+	target = pick_target((uint32_t)((uint64_t)ev * ae.target /
+					(luma ? luma : 1)));
+
 	if (info) {
 		info->luma = (unsigned)luma;
-		info->target = ae.target;
+		info->target = target;
 		info->intt = ae.intt;
 		info->gain = ae.gain;
 		info->settled = ae.settled;
 	}
 
-	err = abs((int)ae.target - luma);
+	err = abs((int)target - luma);
 	band = ae.settled ? BAND_LEAVE_PCT : BAND_ENTER_PCT;
-	if (err * 100 <= (int)ae.target * band) {
+	if (err * 100 <= (int)target * band) {
 		if (ae.settled < 1000)
 			ae.settled++;
 		return 0;
 	}
 	ae.settled = 0;
 
-	ev = ae.intt * ae.gain;
-	want = (uint32_t)((uint64_t)ev * ae.target / (luma ? luma : 1));
+	want = (uint32_t)((uint64_t)ev * target / (luma ? luma : 1));
 	if (want > ev * STEP_LIMIT)
 		want = ev * STEP_LIMIT;
 	if (want < ev / STEP_LIMIT)

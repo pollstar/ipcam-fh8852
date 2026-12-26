@@ -35,12 +35,18 @@
 #include "plat/isp_awb.h"
 #include "plat/isp_core.h"
 #include "plat/isp_sensor.h"
+#include "plat/jpeg_core.h"
 #include "plat/media_consumers.h"
 #include "plat/venc_core.h"
 #include "plat/vpss_core.h"
 
 #define VPSS_CHN 0u
 #define VENC_CHN 0u
+/* Второй канал VPSS — уменьшенный кадр для миниатюр и снимков по HTTP. Память под него драйвер требует в любом
+ * случае (vpss_init_mem_all), ёмкость — 704x576. */
+#define SMALL_CHN 1u
+#define SMALL_W 640u
+#define SMALL_FPS 10
 #define ISP_BUFS 2u                     /* буферов кадра у ISP */
 #define MIPI_RATE_CODE 9u               /* 800..999 Мбит/с, как у стока */
 
@@ -54,6 +60,7 @@
 static struct {
     int ispfd;
     int regs, sensor, vpss, chn;        /* что поднято: разборка идёт по этим признакам */
+    int small, jpeg;                    /* необязательные: высота канала миниатюр (0 — нет) и кодер JPEG */
 
     pthread_t th;
     int th_on;
@@ -166,6 +173,32 @@ static int vpss_up(uint32_t w, uint32_t h, const struct pipe *p)
     return 0;
 }
 
+/* Канал миниатюр и кодер JPEG. Не поднялись — видео идёт без снимков. */
+static void snap_up(const struct pipe *p)
+{
+#if FEAT_PHOTO
+    uint32_t h = (SMALL_W * p->height / p->width + 1) & ~1u;
+
+    if ((unsigned)p->width > SMALL_W) {
+        v.small = vpss_set_chn_attr(SMALL_CHN, SMALL_W, h) == 0 && vpss_open_chn(SMALL_CHN) == 0;
+        if (v.small && (vpss_set_vo_mode(SMALL_CHN, VPSS_VO_SCAN) < 0 ||
+                        vpss_set_frm_ctrl(SMALL_CHN, p->fps < SMALL_FPS ? p->fps : SMALL_FPS, 1) < 0)) {
+            vpss_chn_down(SMALL_CHN);
+            v.small = 0;
+        }
+        if (v.small)
+            v.small = h;
+        else
+            vlog("no %ux%u channel: thumbnails will be full size", SMALL_W, (unsigned)h);
+    }
+    v.jpeg = jpeg_up(media_consumers_fd(MEDIA_CONS_JPEG), p->width, p->height) == 0;
+    if (!v.jpeg)
+        vlog("JPEG encoder failed to start: no snapshots");
+#else
+    (void)p;
+#endif
+}
+
 int hal_vi_start(struct pipe *p)
 {
     uint32_t w = 0, h = 0, vi[3];
@@ -178,6 +211,7 @@ int hal_vi_start(struct pipe *p)
     media_consumers_open();
     if (vpss_set_frm_ctrl(VPSS_CHN, p->fps, 1) < 0)
         vlog("frame rate %d not set, the channel runs at the sensor rate", p->fps);
+    snap_up(p);
     /* Чтение атрибутов входа побочно «размораживает» видео; сток делает это дважды, вокруг ycmean. */
     vpss_get_vi_attr(vi);
     vpss_open_ycmean();
@@ -192,6 +226,12 @@ int hal_vi_start(struct pipe *p)
 void hal_vi_stop(struct pipe *p)
 {
     (void)p;
+    if (v.jpeg)
+        jpeg_down();
+    v.jpeg = 0;
+    if (v.small)
+        vpss_chn_down(SMALL_CHN);
+    v.small = 0;
     if (v.chn)
         vpss_chn_down(VPSS_CHN);
     v.chn = 0;
@@ -498,9 +538,30 @@ void hal_video_json(struct json *j)
 
 /* ---------- снимок ---------- */
 
-/* jpeg.ko ещё не разобран: FEAT_PHOTO в board.mk выключен. */
-int hal_snap_jpeg(struct pipe *p, void *buf, unsigned len, int quality, int full)
+/* Кодер JPEG размера не меняет, поэтому размеров два: кадр кодера H.264 и канал миниатюр. */
+int hal_snap_get(struct pipe *p, int width, int quality, struct hal_snap *s)
 {
-    (void)p; (void)buf; (void)len; (void)quality; (void)full;
-    return -1;
+    struct jpeg_frame f;
+    int small = v.small && width > 0 && width <= (int)SMALL_W;
+    int r;
+
+    if (!v.jpeg)
+        return -1;
+    while ((r = jpeg_shot(media_consumers_fd(MEDIA_CONS_MEDIA), small ? SMALL_CHN : VPSS_CHN, quality, &f)) == 1 &&
+           quality > 60)
+        quality -= 10;                  /* не поместился в буфер: грубее, но снимок будет */
+    if (r)
+        return -1;
+    s->data = f.data;
+    s->len = f.len;
+    s->w = small ? (int)SMALL_W : p->width;
+    s->h = small ? v.small : p->height;
+    return 0;
+}
+
+void hal_snap_release(struct pipe *p, struct hal_snap *s)
+{
+    (void)p;
+    (void)s;
+    jpeg_release();
 }

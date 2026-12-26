@@ -468,6 +468,7 @@ int main(int argc, char **argv)
 		/* Выдержка — сразу после подъёма сенсора: таблица режима уже
 		 * применена, и наше значение ляжет поверх её 1347 строк. */
 		if (flipmirror >= 0) {
+			isp_core_flipmirror((unsigned)flipmirror);
 			if (cv2003_flipmirror((unsigned)flipmirror) == 0)
 				printf("сенсор: зеркало/переворот = %d\n",
 				       flipmirror);

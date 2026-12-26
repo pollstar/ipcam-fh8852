@@ -122,7 +122,7 @@ static unsigned sensor_lanes(void)
     return attr && attr(name, &n) == 0 && n ? n : 1;
 }
 
-static int isp_up(uint32_t *w, uint32_t *h)
+static int isp_up(int rot180, uint32_t *w, uint32_t *h)
 {
     v.ispfd = open("/dev/isp", O_RDWR);
     if (v.ispfd < 0) {
@@ -133,7 +133,9 @@ static int isp_up(uint32_t *w, uint32_t *h)
         return -1;
     v.regs = 1;
     v.sensor = 1;                       /* и после неудачи: подъём мог остановиться на полпути */
-    if (isp_sensor_up(w, h) < 0 || isp_mipi_init(sensor_lanes(), MIPI_RATE_CODE, 0) < 0 || isp_core_init(*w, *h) < 0)
+    isp_core_flipmirror(rot180 ? 3 : 0);
+    /* Регистр переживает перезапуск vrec, поэтому 0 тоже пишется. */
+    if (isp_sensor_up(w, h) < 0 || cv2003_flipmirror(rot180 ? 3 : 0) < 0 || isp_mipi_init(sensor_lanes(), MIPI_RATE_CODE, 0) < 0 || isp_core_init(*w, *h) < 0)
         return -1;
     isp_set_vi_pol(isp_sensor_attr_hook());
     if (isp_core_alloc_bufs(v.ispfd, ISP_BUFS) < 0 || isp_sensor_arm(v.ispfd) < 0)
@@ -166,9 +168,7 @@ int hal_vi_start(struct pipe *p)
 {
     uint32_t w = 0, h = 0, vi[3];
 
-    if (p->rot180)
-        vlog("rotate=1 is not implemented: cv2003 mirror/flip registers do not work, picture stays as is, only PTZ directions change");
-    if (media_process_open() < 0 || isp_up(&w, &h) || vpss_up(w, h, p)) {
+    if (media_process_open() < 0 || isp_up(p->rot180, &w, &h) || vpss_up(w, h, p)) {
         vlog("capture failed to start");
         hal_vi_stop(p);
         return -1;

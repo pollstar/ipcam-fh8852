@@ -9,6 +9,8 @@
  *     Дошёл — обмотки обесточены, признак «едет» снят;
  *   — счётчик положения ведёт ядро, он переживает перезапуск vrec. Вниз ход обрывается на 0, вверх — на пределе
  *     MOTOR_SET_MAX_STEP. Пока предел не задан, он 0, и вверх мотор не поедет вовсе;
+ *   — у нормально стоящей камеры счётчик растёт вправо и вверх, как и положено в HAL. Перевёрнутую установку
+ *     учитывает rotate=1: он поворачивает кадр (hal_video.c) и меняет направления (cgi-bin/api);
  *   — признак «едет» — это поле enable: команда остановки снимает его сразу, а мотор встаёт на следующем такте.
  *
  * Текстовый интерфейс (write) не используется: предел через него не задать, проверок периода в нём нет.
@@ -48,13 +50,6 @@ static const struct motor_gpio pins[PTZ_AXES] = {
 };
 
 /*
- * Счётчик драйвера у pan растёт влево, а положение в HAL — вправо (от левого упора), поэтому pan пересчитывается:
- * положение = полный ход − счётчик. Tilt растёт вверх, как и нужно. Это для камеры, стоящей нормально; снято по
- * кадрам 2026-12-26 на перевёрнутой, где обе стороны наоборот. Перевёрнутую установку учитывает rotate=1 (cgi-bin/api).
- */
-static const int inverted[PTZ_AXES] = { [PTZ_PAN] = 1, [PTZ_TILT] = 0 };
-
-/*
  * Период шага. Единица hal_ptz_cfg.period — 0.1 мс, она относится к pan; tilt медленнее в том же отношении, что у
  * стока (6.5 мс − 0.5 мс × скорость: pan 9 → 2 мс, tilt 6 → 3.5 мс). Быстрее 1.5 мс сток не ездит никогда.
  */
@@ -63,7 +58,6 @@ static const int inverted[PTZ_AXES] = { [PTZ_PAN] = 1, [PTZ_TILT] = 0 };
 #define PERIOD_MAX  57                  /* tilt при этом 9.98 мс — у предела драйвера */
 
 static int fd[PTZ_AXES] = { -1, -1 };
-static int limit[PTZ_AXES];
 static int period_ns[PTZ_AXES];
 static int fresh;                       /* выводы до нас не назначались: положение ядру неизвестно */
 
@@ -97,14 +91,13 @@ static int pins_set(int axis)
 int hal_ptz_init(const struct hal_ptz_cfg *c)
 {
     int period = c->period < PERIOD_MIN ? PERIOD_MIN : c->period > PERIOD_MAX ? PERIOD_MAX : c->period;
+    const int max[PTZ_AXES] = { c->pan_steps, c->tilt_steps };
     int e;
 
     if (period != c->period)
         msg("период шага %d вне %d..%d, взят %d", c->period, PERIOD_MIN, PERIOD_MAX, period);
     period_ns[PTZ_PAN] = period * UNIT_NS;
     period_ns[PTZ_TILT] = period * UNIT_NS / 4 * 7;
-    limit[PTZ_PAN] = c->pan_steps;
-    limit[PTZ_TILT] = c->tilt_steps;
     fresh = 0;
 
     for (int a = 0; a < PTZ_AXES; a++) {
@@ -125,7 +118,7 @@ int hal_ptz_init(const struct hal_ptz_cfg *c)
             }
         }
         /* Прежний vrec мог умереть на ходу, тогда мотор ещё едет. */
-        if (ioctl(fd[a], MOTOR_SET_MAX_STEP, &limit[a]) || hal_ptz_stop(a)) {
+        if (ioctl(fd[a], MOTOR_SET_MAX_STEP, &max[a]) || hal_ptz_stop(a)) {
             e = errno;
             msg("%s: настройка: %s", path, strerror(e));
             goto fail;
@@ -150,7 +143,7 @@ void hal_ptz_deinit(void)
 
 int hal_ptz_move(int axis, int steps)
 {
-    return drv(axis, 1, inverted[axis] ? -steps : steps);
+    return drv(axis, 1, steps);
 }
 
 int hal_ptz_stop(int axis)
@@ -170,19 +163,12 @@ int hal_ptz_moving(int axis)
 
 int hal_ptz_pos(int axis, int *pos)
 {
-    int v;
-
-    if (ioctl(fd[axis], MOTOR_GET_CURRENT_POS, &v))
-        return -1;
-    *pos = inverted[axis] ? limit[axis] - v : v;
-    return 0;
+    return ioctl(fd[axis], MOTOR_GET_CURRENT_POS, pos) ? -1 : 0;
 }
 
 int hal_ptz_set_pos(int axis, int pos)
 {
-    int v = inverted[axis] ? limit[axis] - pos : pos;   /* в хоминге бывает < 0: вверх драйвер это считает верно */
-
-    return ioctl(fd[axis], MOTOR_SET_CURRENT_POS, &v) ? -1 : 0;
+    return ioctl(fd[axis], MOTOR_SET_CURRENT_POS, &pos) ? -1 : 0;
 }
 
 int hal_ptz_needs_homing(void)

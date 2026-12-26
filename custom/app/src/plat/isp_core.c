@@ -142,7 +142,6 @@
 #define REG_BYPASS_B 0x02cu
 #define BYPASS_B_YNR (1u << 3)
 #define BAYER_MASK (3u << 3)	/* там же: байеровский шаблон, биты 3..4 */
-#define BAYER_CV2003 (0u << 3)
 #define REG_CHROMA_MODE 0xe0cu
 #define CHROMA_MONO 1u		/* 1 = ч/б, U и V ровно 128 */
 
@@ -792,6 +791,22 @@ static void apply_mono(void)
 	wr(REG_CHROMA_MODE, mono ? v | CHROMA_MONO : v & ~CHROMA_MONO);
 }
 
+/* Шаблон при отражении кадра сенсором: {обычный, flip, mirror, оба}, таблица
+ * стока 0x5b8ff8. В стоковых регистрах стоит 2, потому что сток всегда
+ * включает оба отражения. */
+static const uint32_t bayer_by_flip[4] = { 0, 3, 1, 2 };
+static uint32_t bayer;
+
+void isp_core_flipmirror(unsigned bits)
+{
+	bayer = bayer_by_flip[bits & 3];
+}
+
+int isp_core_blue_first(void)
+{
+	return bayer == 2;
+}
+
 /* Уровень чёрного, цвет и DRC. Отступает от стоковых таблиц намеренно: с ними
  * кадр белёсый и чёрно-белый. Проверено на живом потоке 2026-12-26.
  *
@@ -813,12 +828,9 @@ static void isp_apply_picture(void)
 
 	apply_mono();
 
-	/* Шаблон: в таблице стоит 2, и с ним красный и синий на картинке
-	 * меняются местами. Верен 0 — его же называет драйвер сенсора
-	 * (enBayerType). Проверено подгонкой кадра по статистике каналов:
-	 * при 0 красный входит в яркость с весом 0.30, при 2 — с 0.12, а
-	 * 1 и 3 путают красный и синий с зелёным. */
-	v = (rd(REG_BYPASS_A) & ~BAYER_MASK) | BAYER_CV2003;
+	/* Шаблон обязан отвечать отражению, иначе красный и синий меняются
+	 * местами (0 и 2) или путаются с зелёным (1 и 3). */
+	v = (rd(REG_BYPASS_A) & ~BAYER_MASK) | bayer << 3;
 	wr(REG_BYPASS_A, use_drc ? v & ~BYPASS_A_DRC : v | BYPASS_A_DRC);
 
 	printf("isp: чёрный 0x%08x/0x%08x, баланс 0x%08x/0x%08x, %s, "

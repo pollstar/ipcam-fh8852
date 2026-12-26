@@ -38,8 +38,7 @@ void isp_sensor_down(void);
 int cv2003_exposure_lines(unsigned lines);
 int cv2003_gain_u6(unsigned gain);
 
-/* Зеркало и переворот (--flipmirror): бит 0 flip, бит 1 mirror.
- * У стока 3; без этого снимок зеркальный. */
+/* Зеркало и переворот: бит 0 flip, бит 1 mirror. Вместе с isp_core_flipmirror(). */
 int cv2003_flipmirror(unsigned bits);
 
 /* Из cv2003_sensor.c. */

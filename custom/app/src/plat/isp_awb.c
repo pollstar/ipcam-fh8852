@@ -23,8 +23,8 @@
 #include "isp_core.h"
 #include "isp_stat.h"
 
-#define REG_WB_LO	0x570u	/* R | G << 16 */
-#define REG_WB_HI	0x574u	/* G | B << 16 */
+#define REG_WB_LO	0x570u	/* R | G << 16; в повёрнутом кадре B | G << 16 */
+#define REG_WB_HI	0x574u	/* G | B << 16; в повёрнутом кадре G | R << 16 */
 #define GAIN_ONE	512u
 
 /* Отношения каналов — в долях 1/1024. */
@@ -59,8 +59,11 @@ static int cmp_u32(const void *a, const void *b)
 
 void isp_awb_init(void)
 {
-	cur_r = isp_core_read(REG_WB_LO) & 0xffffu;
-	cur_b = isp_core_read(REG_WB_HI) >> 16;
+	unsigned first = isp_core_read(REG_WB_LO) & 0xffffu;
+	unsigned last = isp_core_read(REG_WB_HI) >> 16;
+
+	cur_r = isp_core_blue_first() ? last : first;
+	cur_b = isp_core_blue_first() ? first : last;
 	moving = 1;
 }
 
@@ -129,8 +132,8 @@ int isp_awb_step(struct isp_awb_info *info)
 
 	cur_r = approach(cur_r, want_r);
 	cur_b = approach(cur_b, want_b);
-	isp_core_write(REG_WB_LO, cur_r | GAIN_ONE << 16);
-	isp_core_write(REG_WB_HI, GAIN_ONE | cur_b << 16);
+	isp_core_write(REG_WB_LO, (isp_core_blue_first() ? cur_b : cur_r) | GAIN_ONE << 16);
+	isp_core_write(REG_WB_HI, GAIN_ONE | (isp_core_blue_first() ? cur_r : cur_b) << 16);
 
 	if (info) {
 		info->r_gain = cur_r;

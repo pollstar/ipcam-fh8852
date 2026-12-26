@@ -625,15 +625,15 @@ led_brightness=40      max_led_brightness=85
 img_day_night_lux=3    img_ircut_delay=5   img_day_night_mode=0
 ```
 
-Значит и микрофон, и динамик, и ИК, и белый свет, и фоторезистор на плате распаяны —
-остаётся найти, какими GPIO они разведены (номера в `config` не хранятся, их назначает
-`ipcam` через свой `MOTOR_SET_GPIO`/`p_gpio_*`).
+Микрофон, динамик, ИК, белый свет и фоторезистор сток считает установленными. Выводы света сняты
+из `ipcam`: IR-cut — GPIO 4/40, ИК — PWM0, белый — PWM1, фоторезистор — SADC, канал 1. Подробно —
+[stock-architecture.md](custom/app/doc/stock-architecture.md), раздел 3.7.
 
 ### Как `ipcam` работает с GPIO
 
 Через `sysfs`, а не через `/dev/mem`: в бинарнике есть `/sys/class/gpio/export`,
 `/sys/class/gpio/GPIO%d/value`, `/sys/class/gpio/GPIO%d/direction` (имя каталога —
-`GPIO<N>`, не `gpio<N>`). Значит **номера подсветки и моторов можно подобрать прямо
+`GPIO<N>`, не `gpio<N>`). Значит **номера моторов можно подобрать прямо
 из shell на живой камере**, не реверсируя `ipcam`.
 
 ## Дамп флеша на SD (как делалось)

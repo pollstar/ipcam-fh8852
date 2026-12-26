@@ -24,7 +24,7 @@ void isp_core_no_gamma(int on);
 void isp_core_no_curve3(int on);
 
 /* Чёрно-белый режим (--mono) и тональная компрессия (--drc). По умолчанию
- * цвет включён, DRC выключен. Звать до isp_core_start. */
+ * цвет включён, DRC выключен. DRC задавать до isp_core_start, ч/б можно и на ходу. */
 void isp_core_mono(int on);
 void isp_core_drc(int on);
 

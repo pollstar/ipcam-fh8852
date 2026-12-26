@@ -58,6 +58,7 @@ static struct {
     pthread_t th;
     int th_on;
     volatile int th_stop;
+    volatile int mono;                  /* пишет главный поток, читает isp_thread */
 
     unsigned char hdr[256];             /* SPS + PPS */
     unsigned hdr_len;
@@ -205,8 +206,15 @@ void hal_vi_stop(struct pipe *p)
     v.regs = 0;
 }
 
-/* Ночного профиля нет: подсветка (hal_light) ещё не сделана, а с ней появится и ч/б. */
-void hal_isp_load_cfg(const struct pipe *p, int ir_mode) { (void)p; (void)ir_mode; }
+/* Ночь с ИК — ч/б: без фильтра кадр пурпурный. Остальное от дневного профиля: отдельные ночные таблицы стока
+ * (cv2003_mipi_night_attr.hex) не разобраны. Баланс белого на это время замирает (isp_thread): под ИК он ушёл бы
+ * далеко, и утренний кадр начинался бы с чужого цвета. */
+void hal_isp_load_cfg(const struct pipe *p, int ir_mode)
+{
+    (void)p;
+    v.mono = ir_mode == IR_MONO;
+    isp_core_mono(v.mono);
+}
 
 static void *isp_thread(void *arg)
 {
@@ -232,7 +240,7 @@ static void *isp_thread(void *arg)
             pthread_mutex_unlock(&v.mtx);
             isp_core_nr_by_gain(ai.gain);
         }
-        if (n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
+        if (!v.mono && n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
             pthread_mutex_lock(&v.mtx);
             v.awb = wi;
             pthread_mutex_unlock(&v.mtx);

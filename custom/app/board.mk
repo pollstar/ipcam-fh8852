@@ -45,7 +45,8 @@ FEAT_NPU   := 0
 # приложение просто не стартует. Порядок — после видеотракта.
 FEAT_AUDIO   := 0
 FEAT_SPEAKER := 0
-FEAT_LIGHT   := 0
+# Свет: ipcam-core/src/core/light.c и hal_light.c. Режим — light= в vrec.conf, без него off.
+FEAT_LIGHT   := 1
 # Wi-Fi atbm603x: драйвер и интерфейсы поднимаются, ассоциацию держал ipcam — своими средствами.
 FEAT_WIFI    := 1
 

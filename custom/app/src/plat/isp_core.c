@@ -222,9 +222,14 @@ void isp_core_no_gamma(int on)
 	no_gamma = on ? 1 : 0;
 }
 
-/* Чёрно-белый режим (--mono): понадобится ночью с ИК-подсветкой. */
+/* Чёрно-белый режим: ночь с ИК-подсветкой. Сам регистр пишет apply_mono. */
 static int mono;
-void isp_core_mono(int on) { mono = on; }
+static void apply_mono(void);
+void isp_core_mono(int on)
+{
+	mono = on ? 1 : 0;
+	apply_mono();
+}
 
 /* Тональная компрессия (--drc). По умолчанию выключена: белит кадр. */
 static int use_drc;
@@ -777,6 +782,16 @@ void isp_core_nr_by_gain(unsigned gain)
 	       want ? "включён" : "выключен", gain / 64, gain % 64 * 100 / 64);
 }
 
+static void apply_mono(void)
+{
+	uint32_t v;
+
+	if (!core.regs)		/* ещё не отображены: применит isp_core_start */
+		return;
+	v = rd(REG_CHROMA_MODE);
+	wr(REG_CHROMA_MODE, mono ? v | CHROMA_MONO : v & ~CHROMA_MONO);
+}
+
 /* Уровень чёрного, цвет и DRC. Отступает от стоковых таблиц намеренно: с ними
  * кадр белёсый и чёрно-белый. Проверено на живом потоке 2026-12-26.
  *
@@ -796,8 +811,7 @@ static void isp_apply_picture(void)
 	apply_rgb2yuv();
 	wr(REG_SAT, SAT_CV2003);
 
-	v = rd(REG_CHROMA_MODE);
-	wr(REG_CHROMA_MODE, mono ? v | CHROMA_MONO : v & ~CHROMA_MONO);
+	apply_mono();
 
 	/* Шаблон: в таблице стоит 2, и с ним красный и синий на картинке
 	 * меняются местами. Верен 0 — его же называет драйвер сенсора

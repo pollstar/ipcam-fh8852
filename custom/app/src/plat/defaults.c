@@ -115,6 +115,16 @@ void board_defaults(struct vrec_cfg *c)
     snprintf(c->npu_classes, sizeof(c->npu_classes), "%s", "person");
 #endif
 
+#if FEAT_LIGHT
+    /* Пороги (мВ) и выдержка — стоковые: ipcam считает ночью меньше 1200, днём больше 1500, img_ircut_delay=5.
+     * Режим не задан: с пустым light общий код берёт off. */
+    c->light_night = 1200;
+    c->light_day = 1500;
+    c->light_hold = 5;
+    c->white_bright = 100;              /* от стокового потолка, см. hal_light.c */
+    c->white_sec = 30;
+#endif
+
 #if FEAT_MOTION
     c->motion_min = 2;                  /* ячеек bgm.ko с движением */
 #endif

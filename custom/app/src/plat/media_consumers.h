@@ -10,6 +10,7 @@ enum media_consumer {
 	MEDIA_CONS_COUNT
 };
 
+int  media_process_open(void);		/* до первого открытия /dev/isp */
 int  media_consumers_open(void);
 void media_consumers_close(void);
 int  media_consumers_fd(enum media_consumer which);

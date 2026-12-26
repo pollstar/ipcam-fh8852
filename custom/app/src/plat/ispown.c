@@ -278,6 +278,9 @@ int main(int argc, char **argv)
 	 * кодер -> прерывание обратно в VPU»: у стока в середине каждого
 	 * кадра идут события LP_WRSET/LP_DROP, которых у нас нет ни одного. */
 	int use_venc = 0;
+	unsigned kbps = 2048;	/* --kbps N[,M]: битрейт, и новый — с середины удержания */
+	unsigned kbps2 = 0;
+	const char *h264_path = NULL;	/* --h264 файл: писать поток, включает --venc */
 	/* --all-chn: настроить все три канала VPSS, а не только нулевой.
 	 * Сверка отчётов показала, что у стока инициализированы все три. */
 	int all_chn = 0;
@@ -305,6 +308,12 @@ int main(int argc, char **argv)
 			no_consumers = 1;
 		else if (!strcmp(argv[i], "--venc"))
 			use_venc = 1;
+		else if (!strcmp(argv[i], "--h264") && i + 1 < argc) {
+			h264_path = argv[++i];
+			use_venc = 1;
+		}
+		else if (!strcmp(argv[i], "--kbps") && i + 1 < argc)
+			sscanf(argv[++i], "%u,%u", &kbps, &kbps2);
 		else if (!strcmp(argv[i], "--all-chn"))
 			all_chn = 1;
 		/* Не включать ограничитель частоты кадров (nr=120). Проверка
@@ -402,7 +411,8 @@ int main(int argc, char **argv)
 				" [--no-start] [--no-mipi] [--rate-code N]"
 				" [--no-bufs] [--frames N]"
 				" [--hold N] [--no-grab] [--dump-every N]"
-				" [--ae [яркость]] [--awb] [--mono] [--drc]\n",
+				" [--ae [яркость]] [--awb] [--mono] [--drc]"
+				" [--venc] [--h264 файл] [--kbps N[,M]]\n",
 				argv[0]);
 			return 2;
 		}
@@ -411,6 +421,10 @@ int main(int argc, char **argv)
 	/* Порядок стоковый (isp_core_init, 0x355f0c): сперва ioctl 0x690a на
 	 * /dev/isp (в драйвере это isp_start), и только потом отображение
 	 * регистров. Поэтому устройство открываем здесь, а не перед пуском. */
+	/* media_process — раньше /dev/isp, иначе привязка VPSS к кодеру
+	 * невозможна: см. media_process_open. */
+	if (!regs_only && !no_consumers && media_process_open() < 0)
+		return 1;
 	int ispfd = open("/dev/isp", O_RDWR);
 	if (ispfd < 0) {
 		fprintf(stderr, "/dev/isp: %s\n", strerror(errno));
@@ -797,7 +811,13 @@ int main(int argc, char **argv)
 		printf("\n-- кодер H.264 --\n");
 		/* Кодер кодирует то, что отдаёт канал VPSS, а не вход ISP:
 		 * при апскейле это разные размеры. */
-		if (venc_up(0, c0w ? c0w : ISP_W, c0h ? c0h : ISP_H) < 0) {
+		struct venc_cfg vc = { .chn = 0, .w = c0w ? c0w : ISP_W,
+				       .h = c0h ? c0h : ISP_H, .fps = 25,
+				       .gop = 50, .kbps = kbps, .profile = 77 };
+
+		if (venc_up(&vc) < 0
+		    || venc_start(media_consumers_fd(MEDIA_CONS_MEDIA),
+				  VPSS_CHN) < 0) {
 			fputs("кодер не поднялся, дальше не иду\n", stderr);
 			media_consumers_close();
 			goto fail_vpss;
@@ -865,6 +885,12 @@ after_kick:
 		if (vpss_up && !no_grab) {
 			unsigned got = 0, failed = 0, runs = 0, run_err = 0;
 			unsigned rearms = 0;
+			FILE *h264 = NULL;
+			unsigned vf = 0, vkey = 0, vbytes = 0;
+			uint64_t vpts0 = 0, vpts = 0;
+
+			if (h264_path && !(h264 = fopen(h264_path, "wb")))
+				perror(h264_path);
 			unsigned ae_on = 0, ae_acts = 0;
 			unsigned last_frame_luma = 0;
 			time_t end = time(NULL) + hold;
@@ -896,6 +922,47 @@ after_kick:
 				if (rearm && (failed + got) % rearm == 0) {
 					if (isp_sensor_arm(ispfd) == 0)
 						rearms++;
+				}
+
+				/* Поток кодера. Кадры берём все, что накопились:
+				 * venc_get ждёт сам, поэтому зовём его один раз
+				 * на оборот. Кадр с канала VPSS при этом тоже
+				 * забираем — кодеру он не мешает: занятость
+				 * буфера драйвер спрашивает у обоих. */
+				if (kbps2 && time(NULL) >= end - hold / 2) {
+					printf("h264: битрейт на ходу -> %u: %s\n", kbps2,
+					       venc_set_bitrate(kbps2) ? "отказ" : "принят");
+					kbps2 = 0;
+				}
+				if (use_venc) {
+					struct venc_stream vs;
+
+					if (venc_get(&vs) == 1) {
+						unsigned k;
+
+						if (vf < 3)
+							printf("h264: кадр %u: тип %u, NAL %u,"
+							       " %u Б, pts %llu\n",
+							       vf, vs.type, vs.nnal, vs.len,
+							       (unsigned long long)vs.pts_us);
+						for (k = 0; k < vs.nnal; k++) {
+							if (vf < 3)
+								printf("  NAL %u: %p, %u Б\n",
+								       vs.nal[k].type,
+								       (const void *)vs.nal[k].data,
+								       vs.nal[k].len);
+							if (h264)
+								fwrite(vs.nal[k].data, 1,
+								       vs.nal[k].len, h264);
+						}
+						if (!vf)
+							vpts0 = vs.pts_us;
+						vpts = vs.pts_us;
+						vf++;
+						vkey += vs.key;
+						vbytes += vs.len;
+						venc_release(&vs);
+					}
 				}
 
 				/* Ждём коротко: иначе рабочий цикл простаивает
@@ -1013,6 +1080,13 @@ after_kick:
 				got++;
 				vpss_release_frame(VPSS_CHN, fr.index);
 			}
+			if (use_venc)
+				printf("h264: кадров %u (ключевых %u), %u Б,"
+				       " %.2f с по PTS, %.1f кбит/с\n",
+				       vf, vkey, vbytes, (vpts - vpts0) / 1e6,
+				       vpts > vpts0 ? vbytes * 8000.0 / (vpts - vpts0) : 0);
+			if (h264 && fclose(h264))
+				perror(h264_path);
 			printf("забрано кадров: %u, не дождались: %u, "
 			       "оборотов рабочего цикла: %u, "
 			       "переотправок ARM_VI: %u\n",
@@ -1044,6 +1118,7 @@ after_kick:
 		print_counters("счётчики в конце удержания", &late);
 	}
 
+	venc_stop();
 	if (vpss_up) {
 		if (all_chn) {
 			vpss_chn_down(2);

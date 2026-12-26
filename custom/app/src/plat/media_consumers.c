@@ -54,6 +54,22 @@ static const char *const dev_names[MEDIA_CONS_COUNT] = {
 
 static int fds[MEDIA_CONS_COUNT] = { -1, -1, -1, -1 };
 
+/* Открывает один /dev/media_process. Звать ДО первого открытия /dev/isp.
+ *
+ * Первое открытие media_process зовёт media_object_init, а та обнуляет таблицу
+ * объектов целиком. Объект VPU (номер 2) создаёт первое открытие /dev/isp, и
+ * если media_process открыть после него, каналы VPSS из таблицы пропадают:
+ * кадры идут, а привязка к кодеру отвечает 0x81014102. */
+int media_process_open(void)
+{
+	if (fds[MEDIA_CONS_MEDIA] < 0)
+		fds[MEDIA_CONS_MEDIA] = open(dev_names[MEDIA_CONS_MEDIA], O_RDWR);
+	if (fds[MEDIA_CONS_MEDIA] < 0)
+		fprintf(stderr, "%s: %s\n", dev_names[MEDIA_CONS_MEDIA],
+			strerror(errno));
+	return fds[MEDIA_CONS_MEDIA] < 0 ? -1 : 0;
+}
+
 /* Открывает всех потребителей кадра.
  *
  * Возвращает число успешно открытых. Неудача на отдельном устройстве

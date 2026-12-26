@@ -41,45 +41,63 @@
 #include "isp_core.h"
 #include "isp_sensor.h"
 
-/* Буфер статистики: регистр 0x0524 держит физический адрес блока, который
- * железо заполняет каждый кадр. Указатель перебирает два значения — кольцо
- * из двух буферов, — поэтому его надо перечитывать перед каждым замером.
+/* Буфер статистики: регистр 0x0524 держит физический адрес записи, которую
+ * железо заполняет сейчас. Записей три, по кольцу, шаг 0x60c8, поэтому
+ * указатель надо перечитывать перед каждым замером.
  *
- * Раскладка блока (разобрана замерами, см. fullhan-api.md): 64 блока сетки
- * 8x8, на каждый по ЧЕТЫРЕ 32-битных слова:
+ * Сетка яркости лежит по смещению +0x2030 от него: 1024 блока, на каждый по
+ * ЧЕТЫРЕ 32-битных слова:
  *     слово0  сумма яркости по блоку
  *     слово1  число пикселей в блоке (480)
  *     слово2  минимум по блоку
  *     слово3  максимум по блоку
- */
+ *
+ * Это четыре таблицы 16x16 подряд, каждая на весь кадр, — каналы байера;
+ * по порядку красный, два зелёных, синий (проверено по предметам). Берём все
+ * четыре, то есть яркость с двойным весом зелёного.
+ *
+ * Прежде здесь читалась страница указателя и бралось первое, что похоже на
+ * начало записи. По +0x0000 сетки нет, поэтому находился хвост СОСЕДНЕЙ
+ * записи: несколько десятков последних блоков кадра и мусор за ними. Замер
+ * из-за этого расходился в разы между запусками в одной и той же сцене. */
 #define REG_STAT_PTR	0x0524u
-#define STAT_BLOCKS	64
-#define STAT_WORDS	(STAT_BLOCKS * 4)
-#define STAT_BLOCK_PX	480u	/* пикселей в блоке; опознаёт начало записи */
+#define STAT_GRID_OFF	0x2030u
+#define STAT_BLOCKS	1024u
+#define STAT_BLOCK_PX	480u	/* пикселей в блоке; признак готового блока */
 
-/* Пределы сенсора cv2003. Выдержка задаётся в полустроках и считается от
- * высоты кадра: половина строк кадра равна frame_h*2 = 2700. В регистре
- * лежит ОСТАТОК (exp = half_lines - 2*intt), поэтому прикладной предел —
- * по intt, а не по содержимому регистра. */
+/* Предел выдержки cv2003 в строках; кадр — 1350. */
 #define INTT_MIN	2u
 #define INTT_MAX	1340u		/* почти полный кадр */
+
+/* Лампы мерцают с частотой 100 Гц. Если выдержка не кратна периоду, по кадру
+ * идут тёмные полосы. 10 мс — это 337.5 строки (1350 строк при 25 к/с),
+ * поэтому выдержка ходит по ступеням 337, 675, 1012 и 1340 (четвёртая
+ * обрезана пределом), а между ними добирает усиление. */
+#define FLICKER_STEPS	4u
+#define FLICKER_LINES(n) ((n) * 675u / 2u)
+
+/* Короче первой ступени — только если на ней кадр заметно ярче цели: полосы
+ * тогда неизбежны, но пересвет хуже. Уходим вниз при 85% ступени,
+ * возвращаемся при 100%, чтобы не прыгать на границе. */
+#define SHORT_ENTER_PCT	85u
 
 /* Усиление в формате U.6: 64 = 1.0x, 2048 = 32.0x. */
 #define GAIN_MIN	64u
 #define GAIN_MAX	2048u
 
-/* Целевая яркость в единицах статистики (0..255 по блоку).
- * 108 — примерно 42% шкалы: классическая цель для серого мира. */
-#define TARGET_DEFAULT	108u
+/* Целевая яркость в единицах статистики. Это линейный сигнал ДО гамм, и
+ * шкала шире 255. Замер на камере: 18 -> средняя яркость кадра 74,
+ * 34 -> 105, 65 -> 141. */
+#define TARGET_DEFAULT	40u
 
-/* Зона нечувствительности: пока ошибка меньше, ничего не трогаем. Без неё
- * регулятор колеблется на шуме измерения. */
-#define DEADBAND	4
+/* Зона нечувствительности в процентах от цели. Входим в узкую, выходим из
+ * широкой: каждая запись в сенсор перезапускает поток и стоит кадра. */
+#define BAND_ENTER_PCT	6
+#define BAND_LEAVE_PCT	15
 
-/* Доля ошибки, отрабатываемая за один шаг (в сотых). Полный шаг даёт
- * раскачку: измерение отстаёт от действия на кадр-другой. */
-#define STEP_NUM	40
-#define STEP_DEN	100
+/* Доля поправки за шаг, в процентах, и предел одного шага, во сколько раз. */
+#define STEP_PCT	70
+#define STEP_LIMIT	4u
 
 struct ae_state {
 	int		memfd;
@@ -87,6 +105,7 @@ struct ae_state {
 	unsigned	intt;		/* текущая выдержка (строки) */
 	unsigned	gain;		/* текущее усиление U.6 */
 	int		settled;	/* сколько шагов подряд в зоне */
+	int		short_mode;	/* выдержка короче ступени 10 мс */
 	unsigned long	steps;
 };
 
@@ -114,22 +133,22 @@ static uint32_t isqrt_u32(uint32_t v)
 /*
  * Замер яркости кадра по буферу статистики ISP.
  *
- * Возвращает яркость 0..255 или -1, если статистика не готова.
+ * Возвращает яркость (линейную, может быть больше 255) или -1, если
+ * статистика не готова.
  *
  * Гамма-замер по образцу стока: сумма квадратов блочных средних, затем
- * корень. Квадрат придаёт больший вес светлым блокам ровно настолько,
- * чтобы корень вернул результат обратно в линейную шкалу, но пересвет при
- * этом виден раньше, чем по простому среднему.
+ * корень. Квадрат придаёт больший вес светлым блокам, поэтому пересвет
+ * виден раньше, чем по простому среднему.
  */
 static int measure_luma(void)
 {
-	uint32_t ptr, page;
-	uint32_t *m;
+	uint32_t ptr, addr, page;
+	size_t len;
+	void *m;
+	const volatile uint32_t *w;
 	uint64_t acc = 0;
 	unsigned used = 0;
 	unsigned i;
-	unsigned off;
-	int found = -1;
 
 	ptr = isp_core_read(REG_STAT_PTR);
 	if (ptr == 0) {
@@ -139,73 +158,85 @@ static int measure_luma(void)
 		return -1;
 	}
 
-	/* Страницу берём из указателя, а вот СМЕЩЕНИЕ в ней искать надо.
-	 *
-	 * Казалось бы, смещение тоже лежит в указателе — и в спокойном
-	 * состоянии так и есть. Но указатель ходит по кольцу из нескольких
-	 * буферов, и в момент чтения он нередко показывает на тот, который
-	 * железо только начало заполнять: там нули. Замерено на камере —
-	 * указатель давал 0xa2580200, а готовые данные лежали в странице
-	 * 0xa258c000 по смещению 0x2c8.
-	 *
-	 * Поэтому отображаем страницу целиком и ищем в ней начало записи по
-	 * опознавательному признаку: во ВТОРОМ слове каждого блока лежит
-	 * число пикселей в блоке, и оно постоянно — 480 (0x1e0). Четыре
-	 * подряд блока с этим значением — достоверное начало. */
-	page = ptr & ~0xfffu;
+	addr = ptr + STAT_GRID_OFF;
+	page = addr & ~0xfffu;
+	len = (addr - page) + STAT_BLOCKS * 16u;
 
-	m = mmap(NULL, 0x2000, PROT_READ, MAP_SHARED, ae.memfd, page);
+	m = mmap(NULL, len, PROT_READ, MAP_SHARED, ae.memfd, page);
 	if (m == MAP_FAILED) {
 		static int said;
 		if (!said++)
 			fprintf(stderr, "ae: mmap 0x%08x не прошёл\n", page);
 		return -1;
 	}
+	w = (const volatile uint32_t *)((const char *)m + (addr - page));
 
-	for (off = 0; off + STAT_WORDS * 4 <= 0x2000; off += 4) {
-		const uint32_t *w = (const uint32_t *)((const char *)m + off);
+	for (i = 0; i < STAT_BLOCKS; i++) {
+		uint32_t mean;
 
-		if (w[1] == STAT_BLOCK_PX && w[5] == STAT_BLOCK_PX &&
-		    w[9] == STAT_BLOCK_PX && w[13] == STAT_BLOCK_PX) {
-			found = (int)off;
+		if (w[i * 4 + 1] != STAT_BLOCK_PX)
+			continue;	/* блок не заполнен */
+		mean = w[i * 4] / STAT_BLOCK_PX;
+		if (mean > 4095)
+			continue;	/* больше разрядности сенсора — мусор */
+		acc += (uint64_t)mean * mean;
+		used++;
+	}
+
+	munmap(m, len);
+
+	/* Неполная сетка описывает не весь кадр — такой замер пропускаем. */
+	if (used < STAT_BLOCKS * 3u / 4u) {
+		static int said;
+		if (!said++)
+			fprintf(stderr, "ae: сетка 0x%08x не готова: %u из %u "
+				"блоков\n", addr, used, STAT_BLOCKS);
+		return -1;
+	}
+
+	return (int)isqrt_u32((uint32_t)(acc / used));
+}
+
+/*
+ * Разложить экспозицию (строки * усиление U.6) на выдержку и усиление.
+ * Сперва самая длинная ступень 10 мс, которая помещается, остаток —
+ * усилением: выдержка не добавляет шума, усиление добавляет.
+ */
+static void split_exposure(uint32_t ev, unsigned *intt, unsigned *gain)
+{
+	const uint32_t first = FLICKER_LINES(1) * GAIN_MIN;
+	unsigned n, lines = FLICKER_LINES(1);
+
+	if (ev >= first)
+		ae.short_mode = 0;
+	else if (ev < first / 100u * SHORT_ENTER_PCT)
+		ae.short_mode = 1;
+
+	if (ae.short_mode) {
+		*intt = ev / GAIN_MIN;
+		if (*intt < INTT_MIN)
+			*intt = INTT_MIN;
+		*gain = GAIN_MIN;
+		return;
+	}
+
+	for (n = FLICKER_STEPS; n > 1; n--) {
+		unsigned l = FLICKER_LINES(n);
+
+		if (l > INTT_MAX)
+			l = INTT_MAX;
+		if (ev >= l * GAIN_MIN) {
+			lines = l;
 			break;
 		}
 	}
 
-	if (found < 0) {
-		static int said;
-		if (!said++)
-			fprintf(stderr, "ae: в странице 0x%08x нет готовой "
-				"статистики\n", page);
-		munmap(m, 0x2000);
-		return -1;
-	}
-
-	{
-		const uint32_t *w =
-			(const uint32_t *)((const char *)m + (unsigned)found);
-
-		for (i = 0; i < STAT_BLOCKS; i++) {
-			uint32_t sum = w[i * 4];
-			uint32_t px = w[i * 4 + 1];
-			uint32_t mean;
-
-			if (px == 0)
-				continue;	/* блок не заполнен */
-			mean = sum / px;
-			if (mean > 255)
-				mean = 255;
-			acc += (uint64_t)mean * mean;
-			used++;
-		}
-	}
-
-	munmap(m, 0x2000);
-
-	if (used == 0)
-		return -1;
-
-	return (int)isqrt_u32((uint32_t)(acc / used));
+	*intt = lines;
+	*gain = ev / lines;
+	if (*gain < GAIN_MIN)
+		*gain = GAIN_MIN;
+	if (*gain > GAIN_MAX)
+		*gain = GAIN_MAX;
 }
 
 int isp_ae_init(unsigned target)
@@ -220,10 +251,9 @@ int isp_ae_init(unsigned target)
 
 	ae.target = target ? target : TARGET_DEFAULT;
 
-	/* Начальное положение: минимальная выдержка и минимальное усиление.
-	 * Идти снизу вверх безопаснее, чем сверху вниз: при старте в ярко
-	 * освещённой сцене регулятор не ослепляет кадр первым же шагом. */
-	ae.intt = INTT_MIN;
+	/* Начинаем с первой ступени 10 мс без усиления: она подходит для
+	 * обычного света в комнате, и сойтись от неё можно за несколько шагов. */
+	ae.intt = FLICKER_LINES(1);
 	ae.gain = GAIN_MIN;
 
 	if (cv2003_exposure_lines(ae.intt) != 0) {
@@ -255,15 +285,15 @@ void isp_ae_close(void)
  * Один шаг регулятора. Зовётся раз в несколько кадров: измерение отстаёт
  * от действия, и частые шаги дают раскачку.
  *
- * Порядок приоритетов взят у стока (updateAeStatus): сперва выдержка, и
- * только когда она упёрлась в предел — усиление. Выдержка не добавляет
- * шума, усиление добавляет, поэтому усиление — крайнее средство.
+ * Замер линейный, поэтому нужная экспозиция получается умножением на
+ * цель/яркость, без подбора.
  */
 int isp_ae_step(struct isp_ae_info *info)
 {
-	int luma;
-	int err;
+	int luma, err, band;
 	int changed = 0;
+	unsigned intt, gain;
+	uint32_t ev, want;
 
 	if (ae.memfd < 0)
 		return -1;
@@ -273,7 +303,6 @@ int isp_ae_step(struct isp_ae_info *info)
 		return -1;
 
 	ae.steps++;
-	err = (int)ae.target - luma;
 
 	if (info) {
 		info->luma = (unsigned)luma;
@@ -283,73 +312,42 @@ int isp_ae_step(struct isp_ae_info *info)
 		info->settled = ae.settled;
 	}
 
-	if (err > -DEADBAND && err < DEADBAND) {
+	err = abs((int)ae.target - luma);
+	band = ae.settled ? BAND_LEAVE_PCT : BAND_ENTER_PCT;
+	if (err * 100 <= (int)ae.target * band) {
 		if (ae.settled < 1000)
 			ae.settled++;
 		return 0;
 	}
 	ae.settled = 0;
 
-	if (err > 0) {
-		/* Темно: сперва удлиняем выдержку, потом поднимаем усиление. */
-		if (ae.intt < INTT_MAX) {
-			/* Шаг пропорционален ошибке в долях от цели: при
-			 * большой ошибке идём размашисто, у цели — мелко. */
-			unsigned d = (unsigned)err * ae.intt * STEP_NUM
-				   / (STEP_DEN * (ae.target ? ae.target : 1));
-			if (d == 0)
-				d = 1;
-			ae.intt += d;
-			if (ae.intt > INTT_MAX)
-				ae.intt = INTT_MAX;
-			changed = 1;
-		} else if (ae.gain < GAIN_MAX) {
-			unsigned d = (unsigned)err * ae.gain * STEP_NUM
-				   / (STEP_DEN * (ae.target ? ae.target : 1));
-			if (d == 0)
-				d = 1;
-			ae.gain += d;
-			if (ae.gain > GAIN_MAX)
-				ae.gain = GAIN_MAX;
-			changed = 2;
-		}
-	} else {
-		/* Светло: обратный порядок — сперва снимаем усиление, потом
-		 * укорачиваем выдержку. Так шум уходит раньше смаза. */
-		int mag = -err;
+	ev = ae.intt * ae.gain;
+	want = (uint32_t)((uint64_t)ev * ae.target / (luma ? luma : 1));
+	if (want > ev * STEP_LIMIT)
+		want = ev * STEP_LIMIT;
+	if (want < ev / STEP_LIMIT)
+		want = ev / STEP_LIMIT;
+	if (want > ev)
+		ev += (want - ev) * STEP_PCT / 100;
+	else
+		ev -= (ev - want) * STEP_PCT / 100;
 
-		if (ae.gain > GAIN_MIN) {
-			unsigned d = (unsigned)mag * ae.gain * STEP_NUM
-				   / (STEP_DEN * (ae.target ? ae.target : 1));
-			if (d == 0)
-				d = 1;
-			if (d >= ae.gain - GAIN_MIN)
-				ae.gain = GAIN_MIN;
-			else
-				ae.gain -= d;
-			changed = 2;
-		} else if (ae.intt > INTT_MIN) {
-			unsigned d = (unsigned)mag * ae.intt * STEP_NUM
-				   / (STEP_DEN * (ae.target ? ae.target : 1));
-			if (d == 0)
-				d = 1;
-			if (d >= ae.intt - INTT_MIN)
-				ae.intt = INTT_MIN;
-			else
-				ae.intt -= d;
-			changed = 1;
-		}
-	}
+	split_exposure(ev, &intt, &gain);
 
 	/* Применяем ТОЛЬКО то, что изменилось. Каждая запись в сенсор
 	 * перезапускает поток (стоп-запись-пуск), а это стоит кадра: лишние
 	 * записи дают рваную картинку. */
-	if (changed == 1) {
-		if (cv2003_exposure_lines(ae.intt) != 0)
+	if (intt != ae.intt) {
+		if (cv2003_exposure_lines(intt) != 0)
 			return -1;
-	} else if (changed == 2) {
-		if (cv2003_gain_u6(ae.gain) != 0)
+		ae.intt = intt;
+		changed |= 1;
+	}
+	if (gain != ae.gain) {
+		if (cv2003_gain_u6(gain) != 0)
 			return -1;
+		ae.gain = gain;
+		changed |= 2;
 	}
 
 	if (info) {

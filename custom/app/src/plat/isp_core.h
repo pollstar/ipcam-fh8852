@@ -22,6 +22,12 @@ void isp_core_no_extra(int on);
  * 0x690..0x890 нулевой, хотя таблица и взята из его Ispp_Init. */
 void isp_core_no_gamma(int on);
 void isp_core_no_curve3(int on);
+
+/* Чёрно-белый режим (--mono) и тональная компрессия (--drc). По умолчанию
+ * цвет включён, DRC выключен. Звать до isp_core_start. */
+void isp_core_mono(int on);
+void isp_core_drc(int on);
+
 void isp_core_no_ispp(int on);
 void isp_core_no_ispf(int on);
 void isp_core_skip_range(uint32_t lo, uint32_t hi);

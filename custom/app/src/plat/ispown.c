@@ -322,6 +322,10 @@ int main(int argc, char **argv)
 			isp_core_no_gamma(1);
 		else if (!strcmp(argv[i], "--no-curve3"))
 			isp_core_no_curve3(1);
+		else if (!strcmp(argv[i], "--mono"))
+			isp_core_mono(1);
+		else if (!strcmp(argv[i], "--drc"))
+			isp_core_drc(1);
 		else if (!strcmp(argv[i], "--no-ispp"))
 			isp_core_no_ispp(1);
 		else if (!strcmp(argv[i], "--no-ispf"))
@@ -393,7 +397,8 @@ int main(int argc, char **argv)
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
 				" [--no-start] [--no-mipi] [--rate-code N]"
 				" [--no-bufs] [--frames N]"
-				" [--hold N] [--no-grab] [--dump-every N]\n",
+				" [--hold N] [--no-grab] [--dump-every N]"
+				" [--ae [яркость]] [--mono] [--drc]\n",
 				argv[0]);
 			return 2;
 		}

@@ -129,6 +129,19 @@
 #define REG_WB_GAIN_LO 0x570u	/* коэффициенты баланса белого, позиции 0 и 1 */
 #define REG_WB_GAIN_HI 0x574u	/* позиции 2 и 3 */
 
+/* Уровень чёрного: стоковый isp_core_set_blc_init_cfg (0x354cd0) кладёт одно
+ * 16-битное значение в оба полуслова обоих регистров. */
+#define REG_BLC_A 0x13cu
+#define REG_BLC_B 0x140u
+#define BLC_CV2003 0x00300030u
+
+#define REG_BYPASS_A 0x028u	/* биты обхода модулей: 1 = модуль выключен */
+#define BYPASS_A_DRC (1u << 22)
+#define BAYER_MASK (3u << 3)	/* там же: байеровский шаблон, биты 3..4 */
+#define BAYER_CV2003 (0u << 3)
+#define REG_CHROMA_MODE 0xe0cu
+#define CHROMA_MONO 1u		/* 1 = ч/б, U и V ровно 128 */
+
 /* Окна статистики: стоковый setStatWinSize (0x3646ac) пишет ровно эти
  * восемь регистров двумя одинаковыми наборами. */
 #define REG_STATWIN_A0 0x2acu	/* (поле3 << 16) | (поле2 << 8) | поле1 */
@@ -204,6 +217,14 @@ void isp_core_no_gamma(int on)
 {
 	no_gamma = on ? 1 : 0;
 }
+
+/* Чёрно-белый режим (--mono): понадобится ночью с ИК-подсветкой. */
+static int mono;
+void isp_core_mono(int on) { mono = on; }
+
+/* Тональная компрессия (--drc). По умолчанию выключена: белит кадр. */
+static int use_drc;
+void isp_core_drc(int on) { use_drc = on; }
 
 void isp_core_no_curve3(int on)
 {
@@ -540,9 +561,16 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 	 * Зелёный 0x200 = 512 = 1.0x у обоих — это опорный канал. А R и B
 	 * поменяны местами: таблица регистров снята с .rodata образа, где
 	 * коэффициенты лежат в СВОЁМ порядке, и генератор взял их как есть,
-	 * не применив раскладку по шаблону. */
-	wr(REG_WB_GAIN_LO, 0x0200035cu);
-	wr(REG_WB_GAIN_HI, 0x02e40200u);
+	 * не применив раскладку по шаблону.
+	 *
+	 * Сами величины с тех пор подняты в 1.215 раза против стоковых
+	 * начальных: после вычитания чёрного (см. isp_apply_picture) прежние
+	 * давали зелень на светлом. Подобрано по серой стене при одной лампе:
+	 * U/V = 128/128 на всех яркостях. Поз0 (младшее слово 0x570) —
+	 * красный, поз3 — синий. Для другого света нужен автоматический
+	 * баланс, его пока нет. */
+	wr(REG_WB_GAIN_LO, 0x02000415u);
+	wr(REG_WB_GAIN_HI, 0x03830200u);
 
 	core.width = width;
 	core.height = height;
@@ -662,10 +690,48 @@ int isp_core_init(uint32_t width, uint32_t height)
 	return 0;
 }
 
+/* Уровень чёрного, цвет и DRC. Отступает от стоковых таблиц намеренно: с ними
+ * кадр белёсый и чёрно-белый. Проверено на живом потоке 2026-12-26.
+ *
+ * Чёрный: cv2003 отдаёт тени с подставкой. Без вычитания её умножает баланс
+ * белого (фиолетовые тени) и вытягивают DRC с гаммами (белёсый кадр).
+ * 0x30 опускает чёрный с 15 до 1; при 0x40 тени уже срезаются в ноль.
+ *
+ * Таблица isp_regs_stock.h генерируемая, поэтому правки здесь, а не в ней. */
+static void isp_apply_picture(void)
+{
+	uint32_t v;
+
+	wr(REG_BLC_A, BLC_CV2003);
+	wr(REG_BLC_B, BLC_CV2003);
+
+	v = rd(REG_CHROMA_MODE);
+	wr(REG_CHROMA_MODE, mono ? v | CHROMA_MONO : v & ~CHROMA_MONO);
+
+	/* Шаблон: в таблице стоит 2, и с ним красный и синий на картинке
+	 * меняются местами. Верен 0 — его же называет драйвер сенсора
+	 * (enBayerType). Проверено подгонкой кадра по статистике каналов:
+	 * при 0 красный входит в яркость с весом 0.30, при 2 — с 0.12, а
+	 * 1 и 3 путают красный и синий с зелёным. */
+	v = (rd(REG_BYPASS_A) & ~BAYER_MASK) | BAYER_CV2003;
+	wr(REG_BYPASS_A, use_drc ? v & ~BYPASS_A_DRC : v | BYPASS_A_DRC);
+
+	printf("isp: чёрный 0x%08x/0x%08x, баланс 0x%08x/0x%08x, %s, "
+	       "шаблон %u, DRC %s\n",
+	       rd(REG_BLC_A), rd(REG_BLC_B),
+	       rd(REG_WB_GAIN_LO), rd(REG_WB_GAIN_HI),
+	       rd(REG_CHROMA_MODE) & CHROMA_MONO ? "ч/б" : "цвет",
+	       (rd(REG_BYPASS_A) & BAYER_MASK) >> 3,
+	       rd(REG_BYPASS_A) & BYPASS_A_DRC ? "выключен" : "включён");
+}
+
 int isp_core_start(void)
 {
 	if (!core.regs)
 		return -1;
+
+	/* После ISP_IOC_ARM_VI: он переписывает часть регистров. */
+	isp_apply_picture();
 
 	/* Стоковый Isp_PkgEnable, слово в слово:
 	 *   [0x100] = 4 ; [0x34] = 5 ; [0x100] |= 1 */

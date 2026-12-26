@@ -1,0 +1,44 @@
+#!/bin/sh
+# ST426: перехваченный rcS для ветки "карта -> свое" (образ uRamdisk_prod).
+# Кладётся в initramfs вместо стокового /etc/init.d/rcS. Стоковая инициализация
+# ДО приложения, затем вместо /usr/app/run.sh (ipcam) — наш start.sh с карты.
+
+/bin/hostname IPCam
+/bin/mount -a
+echo 4 4 1 7 > /proc/sys/kernel/printk
+
+echo ""
+echo "### ST426 OWN rcS (карта -> свое) marker=ST426_OURS ###"
+echo ""
+
+# Стоковые S-скрипты: /dev (udev), lo. appfs НЕ монтируем, run.sh НЕ запускаем.
+for initscript in /etc/init.d/S[0-9][0-9]*
+do
+    if [ -x $initscript ] ; then
+        $initscript
+    fi
+done
+
+# ---- карта -> наш start.sh (логика custom/config-init.sh) ----
+SD_DEV=/dev/mmcblk0p1
+SD_MNT=/mnt/sdcard
+CUSTOM=$SD_MNT/custom
+
+n=0
+while [ ! -b $SD_DEV ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+if [ -b $SD_DEV ]; then
+    mkdir -p $SD_MNT
+    if mount -t vfat -o noatime,nodiratime $SD_DEV $SD_MNT 2>/dev/null ; then
+        echo "[own] $SD_DEV -> $SD_MNT"
+    fi
+    if [ -f $CUSTOM/disable ] ; then
+        echo "[own] $CUSTOM/disable -> svoe vyklyucheno"
+    elif [ -f $CUSTOM/start.sh ] ; then
+        echo "[own] zapusk $CUSTOM/start.sh"
+        sh $CUSTOM/start.sh >> /tmp/custom.log 2>&1 &
+    else
+        echo "[own] net $CUSTOM/start.sh"
+    fi
+else
+    echo "[own] karta $SD_DEV ne poyavilas"
+fi

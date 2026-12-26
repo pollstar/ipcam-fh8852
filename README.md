@@ -41,9 +41,15 @@
 
 - **BootROM → U-Boot 2010.06** (Fullhan, сборка 16.03.2026).
 - `bootdelay=1`, autoboot **прерывается** нажатием пробела или Ctrl+C (в отличие от cv610).
-- `bootcmd`: `bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`.
-- `bootupdate 3` при старте ищет на SD файлы `recovery.ini` и `WS03T.recovery` (заводской
-  механизм обновления с карты — возможная точка входа). `product=WS03T`.
+- `bootcmd` (**наш, записан во флеш 2026-12-26**): `fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000; bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`.
+  Стоковый был `bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`
+  (он сохранён в `dump/fulldump/mtd0.bin` для отката). Развилка «карта → своё, нет карты → сток»
+  работает сама — см. «Развилка `bootcmd`» ниже.
+- `bootupdate 3` при старте ищет на SD файлы `recovery.ini` и `WS03T.recovery`. `product=WS03T`.
+  **Разобран по дампу U-Boot** (Ghidra, база `0xa07f7800`, функция `bootupdate` @ `0xa0808d98`,
+  SD-ветка @ `0xa0808a24`; разбор — `custom/app/doc/disasm/c/uboot_*.c`, вне git). Это **НЕ
+  загрузчик с карты, а прошивальщик NOR-флеша**. Итог для нашей задачи — см. ниже «Загрузка
+  с карты: почему нельзя».
 - Ядро **Linux 4.9.129**, gcc 6.5 uclibc, `Machine: FH8852V201`, uImage (ядро сжато xz).
 - rootfs — **встроенный в ядро initramfs** (busybox). Отдельного раздела rootfs во флеше нет,
   поэтому `/etc/passwd` не ищется в дампе напрямую.
@@ -86,6 +92,148 @@ spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)
 | appfs  | `0x280000` | 5056K | SquashFS (xz), монтируется в `/usr/app` |
 | config | `0x770000` | 512K  | JFFS2 (`mtdblock3`): настройки Tuya, сеть, PTZ |
 | data   | `0x7f0000` | 64K   | почти пустой |
+
+### Загрузка с карты через BootROM/`bootupdate` — почему НЕ так (разбор)
+
+Проверялась идея «сделать карту загрузочной на уровне BootROM/прошивальщика». Так **нельзя** —
+разбор ниже. Рабочее разделение «карта → своё» сделано иначе, через U-Boot env (`bootcmd`) —
+см. «Развилка `bootcmd`» выше.
+
+**1. BootROM грузит только из NOR-флеша.** На UART при старте: `ROM: Use nor flash`. BootROM
+аппаратно (strap-пины чипа, заданы на производстве) читает первичный загрузчик из SPI-NOR по
+фиксированному адресу и на SD за ним не смотрит. Перенести сам U-Boot на карту и стартовать с
+неё нельзя — это не настраивается, и дамп BootROM тут не помог бы (менять его мы не можем).
+
+**2. `bootupdate 3` — это прошивальщик флеша, а не загрузчик с карты.** Разобран по дампу
+(`dump/mtd_uboot.bin`, Ghidra, база `0xa07f7800`). Аргумент `3` — битовая маска: бит 0 —
+сетевое обновление (TFTP/BOOTP), бит 1 — обновление с SD. SD-ветка (`bootupdate` @ `0xa0808d98`
+→ `FUN_a0808a24` @ `0xa0808a24`):
+
+- берёт env `product` (=`WS03T`), ищет на SD (FAT, mmc 0:1 или 0:2) файл `WS03T.recovery`
+  (ручной) или `WS03T.recovery.auto` (авто) и `recovery.ini` с ключами `config=1`/`custom=1`;
+- образ начинается заголовком **`HUFH`** (0x220 байт): сигнатура, имя продукта, строка `flash`,
+  строка `uboot`, длина, CRC, затем тело под XOR-ключом (16 байт @ `0xa0826d19`);
+- проверив CRC (`file check sum is invalid`), **стирает и переписывает разделы NOR-флеша**:
+  `FUN_a0808184` = flash erase, `FUN_a0808904` = flash write блоками 64K через vtable
+  SPI-флеша (`+0x14` write, `+0x18` erase). Разделы — те, что указаны в `recovery.ini`.
+
+То есть механизм **пишет во флеш и перезагружается** (`reset` в конце при успехе), а не грузит
+ядро с карты в RAM. Использовать его для «загрузки своего с карты» нельзя: он заменил бы сток
+во флеше насовсем (и это запись в флеш — риск кирпича), а не дал бы временный режим «с картой».
+
+**Проверено экспериментом (2026-12-25).** Гипотеза «`Use nor flash` — это итог ненахождения
+на карте, подсунем карту с 2BL — пойдёт с неё» опровергнута на живом железе. 2BL-образ
+(`dump/mtd_uboot.bin`, заголовок `2BL*OABD`) записан RAW в начало отдельной SD (`dd ... seek=0`),
+карта вставлена в камеру. На UART BootROM **сразу** печатает `ROM: Use nor flash` и грузит U-Boot
+из NOR, карту игнорируя (U-Boot её потом видит: `SD: Ver:2.0 ... 125GB`). То есть BootROM на SD
+за первичным загрузчиком не смотрит вовсе; выбор источника жёсткий (strap/mask-ROM). Путь
+«загрузочная карта» закрыт. Флеш и рабочая карта при тесте не затронуты.
+
+**Вывод.** Ни BootROM, ни `bootupdate`, ни 2BL-карта не дают «грузиться с карты». Настоящее
+разделение «карта → своё, нет карты → сток» достижимо только через **U-Boot env (`bootcmd`)** —
+развилка там, до ядра, где сток и своё не сталкиваются.
+
+### Раскладка U-Boot env (разобрана по дампу)
+
+- **env-раздел: 4 КБ (`0x1000`) по смещению `0x3f000`** внутри раздела `uboot` (не 64K @ 0x40000 —
+  та «uboot-env» из встроенной разметки ЯДРА; реальный `CONFIG_ENV_*` U-Boot иной). CRC сходится
+  именно на размере 0x1000 (`zlib.crc32` данных после 4-байтного заголовка).
+- Формат: `[crc32 LE, 4 байта][key=value\0 key=value\0 ... \0\0][0xff-паддинг до 4K]`.
+- Правка env = пересчитать CRC и записать блок 4K на `0x3f000`. Отрабатывать в RAM через
+  `setenv`/`run` по UART (флеш не трогая), но финальная запись — **НЕ `saveenv`** (он на этом
+  флеше молча не пишет), а `flashcp` из Linux — см. «Запись env во флеш» ниже.
+- Живой env (на 2026-12-20):
+  - `bootcmd=bootupdate 3;sf probe 0;sf read 0xa1000000 0x40000 0x240000;bootm 0xa1000000`
+  - `bootargs=mem=38400K console=ttyS0,115200 quiet mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)`
+  - `bootdelay=1`, `product=WS03T`, сетевые (`ethaddr`/`ipaddr`/`serverip`), `phymode=RMII`.
+
+Разборы: `custom/app/doc/disasm/c/uboot_bootupdate_annotated.c`, `uboot_sd_recovery.c` (вне git).
+
+### Развилка `bootcmd`: карта → своё, нет карты → сток (РАБОТАЕТ, env во флеше, 2026-12-26)
+
+Механизм доведён до рабочего и записан во флеш. После reboot U-Boot сам читает наш `bootcmd`
+из env → `boot.scr` с карты → наш initramfs → наше окружение (без стокового ipcam и вендорских
+дыр). Без карты `fatload boot.scr` сбоит и цепочка уходит в чистый сток. Проверено по SSH:
+с картой — `ipcam`/`system_wapper`/`telnetd` НЕ запущены, `appfs` не смонтирован, `cmdline` без
+`quiet` (= загрузка через наш `boot.scr`), работают наш dropbear:22 и httpd:8080.
+
+Собранный `boot.scr` (в КОРНЕ карты, исходник — `custom/boot/boot.cmd`):
+
+```
+echo '=== ST426 boot.scr: karta -> svoe ==='
+setenv bootargs 'mem=38400K console=ttyS0,115200 mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)'
+sf probe 0
+sf read 0xa1000000 0x40000 0x240000
+fatload mmc 0:1 0xa2000000 uRamdisk_prod
+bootm 0xa1000000 0xa2000000
+```
+
+**ВАЖНО по формату `boot.scr`:** этот U-Boot **НЕ понимает `#`-комментарии** в скрипте
+(`Unknown command '#'` прерывает `source`) — в `boot.cmd` комментариев быть не должно. И `&&`
+не поддерживается (простой парсер) — только `;`.
+
+**Образ для ветки «своё» — `uRamdisk_prod`** (на карте). Стоковое ядро из NOR + внешний
+initramfs с карты. Собран из снятого стокового rootfs + подменённый `/etc/init.d/rcS`
+(монтирует карту и запускает `custom/start.sh` вместо стокового `run.sh`/`ipcam`; `/init`
+оставлен стоковым busybox, поэтому inittab с `login` на ttyS0 жив). Критично: initramfs
+сжимать **xz со словарём 1MiB** (`xz --check=crc32 --lzma2=preset=9e,dict=1MiB`), затем
+`mkimage -A arm -O linux -T ramdisk -C none`. Ядро этого образа **без CONFIG_RD_GZIP**
+(gzip → `compression method gzip not configured`), а большой словарь xz → `XZ decompressor
+ran out of memory` + panic. Подробный рецепт — память `st426-external-initramfs-works`.
+
+Что выяснено про парсер этого U-Boot:
+
+- приглашение — `U-Boot> `; autoboot прерывается клавишей в окне `bootdelay=1` (нужен рабочий TX!);
+- `U-Boot` простой (НЕ hush): **нет `if/then`, нет `&&`, не раскрывается `$?`**; команды — через `;`;
+- **сбой команды НЕ прерывает цепочку `;`** — следующая всё равно выполняется (проверено: `fatload`
+  несуществующего файла → дальше `echo` отработал);
+- `fatls mmc 0:1` и `fatload mmc 0:1 <addr> <файл>` читают нашу карту (FAT p1) — работает;
+- `source <addr>` по невалидному образу безопасно сбоит (`Wrong image format`) и идёт дальше;
+- `mmcinfo`: карта видна как `FH_MMC`, SD 2.0, 125 GB.
+
+Отсюда рабочая конструкция (НЕ использует `if`/`&&`, опирается на «сбой не рвёт цепочку»):
+
+```
+bootsd = fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000
+bootcmd = run bootsd; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000
+```
+
+- **карта с `boot.scr`**: `fatload` ок → `source` исполняет скрипт → он грузит своё ядро (`bootm`),
+  и управление в сток НЕ возвращается;
+- **нет карты / нет `boot.scr`**: `fatload` сбоит, `source` по мусору сбоит, цепочка доходит до
+  стокового `sf read`+`bootm` → **чистый сток**.
+
+Проверено прямым прогоном `run bc` без `boot.scr`: `Unable to read "boot.scr"` → `Wrong image
+format` → `## Booting kernel ... Starting kernel` — ушло в сток, как и задумано.
+
+`boot.scr` собирается на хосте: `mkimage -A arm -O linux -T script -C none -a 0 -e 0 -d boot.cmd boot.scr`
+(нужен `u-boot-tools`).
+
+### Запись env во флеш: защита — в коде U-Boot, не аппаратный WP#
+
+`saveenv` из U-Boot **молча не работает**: печатает `Saving Environment... Erasing SPI flash...`
+и возвращает приглашение, но ничего не пишет (U-Boot 2010 не проверяет код возврата erase).
+`sf erase` падает с `SPI flash erase failed` на **любом** адресе; `sf protect off` пишет
+статусный регистр (`cmd:0x1, val:0x0`), но erase всё равно не идёт. Поначалу похоже на
+аппаратный WP#-пин.
+
+**На деле WP# НЕ активен.** Если бы он был — не писались бы `config`/`appfs` из Linux, а они
+пишутся (jffs2 config монтируется rw, запись проверена; `appfs`/`config` менялись между дампами).
+Значит защита — **в коде U-Boot** (команда `sf` с `SW:WR, HW:RO`), а не в железе. Из рабочего
+Linux раздел `uboot` (`mtd0`) пишется штатно через mtd.
+
+**Как записан наш `bootcmd`** (из Linux, НЕ `saveenv`):
+
+1. снять `mtd0` (`base64 /dev/mtd0` по SSH, dropbear без scp);
+2. в копии заменить env-блок `@0x3f000` (4K): тело `key=value\0...\0\0` + `0xff`-добивка,
+   пересчитать CRC32 (LE, zlib) по телу, положить в первые 4 байта. Всё вне env-блока — байт-в-байт
+   как было (env делит 64K-блок `0x30000` с кодом U-Boot, но перезаписывается тем же содержимым);
+3. залить на камеру и `flashcp -v mtd0_newenv.bin /dev/mtd0` — erase+write+verify, md5 сверить.
+
+⚠️ `sf probe 0 0 0` (с аргументами режима) **вешает U-Boot намертво** — только `sf probe 0`.
+
+**Откат** к стоковой загрузке: `flashcp` обратно `dump/fulldump/mtd0.bin` (стоковый env), либо
+весь флеш программатором — `dump/st426_full_8MB_<дата>.bin`.
 
 ## Доступ root
 
@@ -150,7 +298,7 @@ exec /sbin/init
    `media_process`, `isp`, `enc`, `jpeg`, `nna` (NPU), `motor` (PTZ). GPIO: сброс сенсора — 13, Wi-Fi — 47.
 3. Сеть (`network.sh`), Wi-Fi (`insmod atbm603x_comb_wifi.ko`).
 4. `telnetd -p 2360 &`, `system_wapper &` (копируется в `/tmp` и запускается **до** проверки `debug`,
-   поэтому работает и в debug-режиме). Это фактически бэкдор, см. раздел «`system_wapper`» ниже.
+   поэтому работает и в debug-режиме). Это служебный хук вендора для тестового доступа, см. раздел «`system_wapper`» ниже.
    Сам `reboot` и `/dev/watchdog` он не импортирует.
 5. **Если есть `/tmp/etc/config/debug` — выходит, приложение `ipcam` не запускается.**
    Это штатная точка входа: положив файл `debug` в раздел config, можно остановиться

@@ -58,6 +58,8 @@ static struct {
     pthread_t th;
     int th_on;
     volatile int th_stop;
+    volatile int rot_req;               /* поворот на ходу: просит главный поток, выполняет isp_thread */
+    volatile int rot_rc;
     volatile int mono;                  /* пишет главный поток, читает isp_thread */
 
     unsigned char hdr[256];             /* SPS + PPS */
@@ -70,7 +72,7 @@ static struct {
     pthread_mutex_t mtx;                /* ae, awb: пишет isp_thread, читает hal_video_json */
     struct isp_ae_info ae;
     struct isp_awb_info awb;
-} v = { .ispfd = -1, .mtx = PTHREAD_MUTEX_INITIALIZER };
+} v = { .ispfd = -1, .rot_req = -1, .mtx = PTHREAD_MUTEX_INITIALIZER };
 
 /* Не msg(): так называется функция в util.c, у неё своя метка. */
 static void vlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -216,10 +218,43 @@ void hal_isp_load_cfg(const struct pipe *p, int ir_mode)
     isp_core_mono(v.mono);
 }
 
+/* Поворот на ходу. I2C сенсора, регистр 0x28 и усиления баланса на ходу трогает только isp_thread, поэтому
+ * работу делает он, а здесь — просьба и ожидание ответа. */
+int hal_vi_rotate(struct pipe *p, int rot180)
+{
+    int i;
+
+    (void)p;
+    if (!v.th_on)
+        return -1;
+    v.rot_rc = -1;
+    __sync_synchronize();
+    v.rot_req = !!rot180;
+    for (i = 0; i < 100 && v.rot_req >= 0; i++)
+        usleep(10000);
+    if (__sync_lock_test_and_set(&v.rot_req, -1) >= 0)
+        return -1;                      /* поток не отвечает: просьба снята */
+    __sync_synchronize();
+    return v.rot_rc;
+}
+
+static void rotate_step(void)
+{
+    unsigned bits = v.rot_req ? 3 : 0;
+
+    v.rot_rc = cv2003_flipmirror(bits);
+    if (v.rot_rc == 0) {
+        isp_core_flipmirror_live(bits);
+        isp_awb_reapply();
+    }
+    __sync_synchronize();
+    v.rot_req = -1;
+}
+
 static void *isp_thread(void *arg)
 {
     int ae = isp_ae_init(0) == 0;       /* 0 — цель по умолчанию */
-    unsigned n, errs = 0;
+    unsigned n, errs = 0, awb_from = 0;
 
     (void)arg;
     if (!ae)
@@ -230,6 +265,10 @@ static void *isp_thread(void *arg)
         struct isp_ae_info ai;
         struct isp_awb_info wi;
 
+        if (v.rot_req >= 0) {
+            rotate_step();
+            awb_from = n + ISP_CTRL_EVERY;      /* замер ещё от прежнего кадра: красный и синий в нём наоборот */
+        }
         if (isp_core_run_once(v.ispfd) && ++errs == 3) {
             vlog("ISP statistics failed: exposure and white balance are frozen");
             break;
@@ -240,7 +279,7 @@ static void *isp_thread(void *arg)
             pthread_mutex_unlock(&v.mtx);
             isp_core_nr_by_gain(ai.gain);
         }
-        if (!v.mono && n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
+        if (!v.mono && n >= awb_from && n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
             pthread_mutex_lock(&v.mtx);
             v.awb = wi;
             pthread_mutex_unlock(&v.mtx);

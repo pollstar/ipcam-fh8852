@@ -67,6 +67,12 @@ void isp_awb_init(void)
 	moving = 1;
 }
 
+void isp_awb_reapply(void)
+{
+	isp_core_write(REG_WB_LO, (isp_core_blue_first() ? cur_b : cur_r) | GAIN_ONE << 16);
+	isp_core_write(REG_WB_HI, GAIN_ONE | (isp_core_blue_first() ? cur_r : cur_b) << 16);
+}
+
 static unsigned approach(unsigned cur, unsigned want)
 {
 	int d = ((int)want - (int)cur) / STEP_DIV;
@@ -132,8 +138,7 @@ int isp_awb_step(struct isp_awb_info *info)
 
 	cur_r = approach(cur_r, want_r);
 	cur_b = approach(cur_b, want_b);
-	isp_core_write(REG_WB_LO, (isp_core_blue_first() ? cur_b : cur_r) | GAIN_ONE << 16);
-	isp_core_write(REG_WB_HI, GAIN_ONE | (isp_core_blue_first() ? cur_r : cur_b) << 16);
+	isp_awb_reapply();
 
 	if (info) {
 		info->r_gain = cur_r;

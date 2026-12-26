@@ -802,6 +802,12 @@ void isp_core_flipmirror(unsigned bits)
 	bayer = bayer_by_flip[bits & 3];
 }
 
+void isp_core_flipmirror_live(unsigned bits)
+{
+	isp_core_flipmirror(bits);
+	wr(REG_BYPASS_A, (rd(REG_BYPASS_A) & ~BAYER_MASK) | bayer << 3);
+}
+
 int isp_core_blue_first(void)
 {
 	return bayer == 2;

@@ -11,6 +11,9 @@ struct isp_awb_info {
 /* Звать после isp_core_start: начальные усиления берутся из регистров. */
 void isp_awb_init(void);
 
+/* Переписать усиления после isp_core_flipmirror_live: красный и синий меняются местами. */
+void isp_awb_reapply(void);
+
 /* Один шаг: 1 — усиления изменены, 0 — менять нечего,
  * -1 — нет статистики или серого в кадре мало. info можно передать NULL. */
 int  isp_awb_step(struct isp_awb_info *info);

@@ -1,74 +1,455 @@
 /*
- * hal_video.c — видеотракт ST426-8M (Fullhan FH8852V201): ЗАГЛУШКИ.
+ * hal_video.c — видеотракт ST426-8M (Fullhan FH8852V201): cv2003 → MIPI → ISP → VPSS → VENC.
  *
- * Линковаться теперь ЕСТЬ с чем: библиотеки MPP взяты из OpenIPC и проверены на живой
- * камере (custom/tools/get_sdk_libs.sh, пробник src/plat/firstframe.c). Работает
- * инициализация MPP и выделение видеопамяти; упирается всё в тракт VENC — версия
- * библиотеки (2021) разошлась с версией стокового драйвера (2022), и _VENC_QueryChnMem
- * отклоняет h264/h265, хотя JPEG на том же кадре отвечает. Разбор и варианты обхода —
- * doc/fullhan-api.md, раздел «Что выяснено пробником»; состояние — ROADMAP, пункт 4.3.
+ * Вендорских библиотек MPP здесь нет: они 2021 года, а модули ядра 2022-го, и номера ioctl разошлись. Тракт
+ * собран на своих модулях из src/plat (isp_core, isp_sensor, vpss_core, venc_core, isp_ae, isp_awb), отлаженных
+ * пробником ispown; из SDK осталась только libvmm — выделение видеопамяти. Здесь — их порядок.
  *
- * Минимальный тракт, который закроет этот файл и даст первый H.264 на карте:
+ * Порядок жёсткий, каждое ограничение получено отказом или падением ядра:
+ *   — /dev/media_process открыть до ПЕРВОГО открытия /dev/isp, иначе привязка VPSS → VENC отвечает 0x81014102
+ *     (media_consumers.c);
+ *   — буфер статистики — до вооружения VI: первое прерывание ISP без него роняет ядро (isp_core.c);
+ *   — закрыть /dev/isp, не создав группу VPSS, нельзя: vpu_drv_release читает по нулевому указателю. Поэтому
+ *     разборка после раннего отказа группу всё-таки создаёт (isp_close);
+ *   — кодер останавливается до закрытия канала VPSS, устройства кодера закрываются после него.
+ * Кадры с сенсора идут только после hal_venc_start: конвейер ISP пускается последним, когда кодер уже ждёт.
  *
- *   hal_video_init   FH_SYS_Init_Pre / FH_SYS_Init / FH_SYS_Init_Post, FH_SYS_VmmAlloc*
- *                    (карта mmz известна: README, «Карта памяти»)
- *   hal_vi_start     FH_VPSS_SetViAttr, FH_VPSS_OpenChn, FH_VPSS_SetChnAttr, FH_VPSS_Enable
- *                    сенсор cv2003: I2C 0x35 на /dev/i2c-0, таблицы — ../sensor/cv2003_regs.txt
- *   hal_venc_create  FH_SYS_BindVpu2Enc, FH_VENC_CreateChn, FH_VENC_SetRCAttr,
- *                    FH_VENC_StartRecvPic
- *   hal_venc_get     FH_VENC_GetStream_Block → hal_frame; release — FH_VENC_ReleaseStream
- *   hal_snap_jpeg    jpeg.ko, канал кодера в режиме JPEG
- *
- * Возвращаем -1, а не 0: приложение должно честно не стартовать, а не делать вид, что пишет.
+ * AE и AWB в драйвере этой камеры нет (их вело стоковое приложение), их ведёт поток isp_thread.
  */
 #define LOG_TAG "video"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
-#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
+#include "core/core.h"
 #include "core/log.h"
 #include "hal/hal_video.h"
 
-static void msg(const char *fmt, ...)
+#include "plat/isp_ae.h"
+#include "plat/isp_awb.h"
+#include "plat/isp_core.h"
+#include "plat/isp_sensor.h"
+#include "plat/media_consumers.h"
+#include "plat/venc_core.h"
+#include "plat/vpss_core.h"
+
+#define VPSS_CHN 0u
+#define VENC_CHN 0u
+#define ISP_BUFS 2u                     /* буферов кадра у ISP */
+#define MIPI_RATE_CODE 9u               /* 800..999 Мбит/с, как у стока */
+
+/* Поток ISP: оборот раз в кадр сенсора. Экспозиция и баланс — раз в 8 оборотов и вразбивку: измерение отстаёт
+ * от действия на кадр-другой, и более частые шаги дают раскачку вместо схождения. */
+#define ISP_TICK_US 40000
+#define ISP_CTRL_EVERY 8
+
+#define HEADER_WAIT_S 3.0               /* первый ключевой кадр от пуска сенсора */
+
+static struct {
+    int ispfd;
+    int regs, sensor, vpss, chn;        /* что поднято: разборка идёт по этим признакам */
+
+    pthread_t th;
+    int th_on;
+    volatile int th_stop;
+
+    unsigned char hdr[256];             /* SPS + PPS */
+    unsigned hdr_len;
+
+    struct venc_stream st;              /* кадр, отданный наружу: между get и release */
+    unsigned char *join;                /* кадр из трёх и более слайсов, склеенный в один кусок */
+    unsigned join_size;
+
+    pthread_mutex_t mtx;                /* ae, awb: пишет isp_thread, читает hal_video_json */
+    struct isp_ae_info ae;
+    struct isp_awb_info awb;
+} v = { .ispfd = -1, .mtx = PTHREAD_MUTEX_INITIALIZER };
+
+/* Не msg(): так называется функция в util.c, у неё своя метка. */
+static void vlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void vlog(const char *fmt, ...)
 {
     va_list ap;
+
     va_start(ap, fmt);
     vmsg(LOG_TAG, fmt, ap);
     va_end(ap);
 }
 
+/* ---------- жизненный цикл ---------- */
+
 int hal_video_init(void)
 {
-    msg("видеотракт Fullhan ещё не реализован: нужен SDK FH885XV200 либо реверс сигнатур "
-        "(doc/fullhan-api.md)");
-    return -1;
+    return media_process_open() < 0 ? -1 : 0;
 }
 
-void hal_video_deinit(void) {}
+void hal_video_deinit(void)
+{
+    media_consumers_close();
+    free(v.join);
+    v.join = NULL;
+    v.join_size = 0;
+}
 
-int hal_vi_start(struct pipe *p) { (void)p; return -1; }
-void hal_vi_stop(struct pipe *p) { (void)p; }
+/* ---------- захват ---------- */
+
+static void isp_close(void)
+{
+    if (v.ispfd < 0)
+        return;
+    if (!v.vpss) {                      /* отказ до VPSS: группа нужна, чтобы закрытие не уронило ядро */
+        if (vpss_open() || vpss_sys_init_mem())
+            vlog("no VPSS group: closing /dev/isp may crash the kernel");
+        vpss_close();
+    }
+    close(v.ispfd);
+    v.ispfd = -1;
+}
+
+static unsigned sensor_lanes(void)
+{
+    int (*attr)(char *, uint32_t *) = isp_sensor_attr_hook();
+    char name[] = "lane_num";
+    uint32_t n = 0;
+
+    return attr && attr(name, &n) == 0 && n ? n : 1;
+}
+
+static int isp_up(uint32_t *w, uint32_t *h)
+{
+    v.ispfd = open("/dev/isp", O_RDWR);
+    if (v.ispfd < 0) {
+        vlog("/dev/isp: %s", strerror(errno));
+        return -1;
+    }
+    if (isp_core_driver_start(v.ispfd) < 0 || isp_core_open() < 0)
+        return -1;
+    v.regs = 1;
+    v.sensor = 1;                       /* и после неудачи: подъём мог остановиться на полпути */
+    if (isp_sensor_up(w, h) < 0 || isp_mipi_init(sensor_lanes(), MIPI_RATE_CODE, 0) < 0 || isp_core_init(*w, *h) < 0)
+        return -1;
+    isp_set_vi_pol(isp_sensor_attr_hook());
+    if (isp_core_alloc_bufs(v.ispfd, ISP_BUFS) < 0 || isp_sensor_arm(v.ispfd) < 0)
+        return -1;
+    return 0;
+}
+
+/* Порядок команд снят с трассы стока; что делает каждая — vpss_core.c и ispown.c. */
+static int vpss_up(uint32_t w, uint32_t h, const struct pipe *p)
+{
+    if (vpss_open() < 0)
+        return -1;
+    if (vpss_init_mem_all() < 0) {
+        vpss_close();                   /* v.vpss остаётся 0: isp_close попробует создать хотя бы группу */
+        return -1;
+    }
+    v.vpss = 1;
+    if (vpss_set_vi_attr(w, h) < 0 || vpss_enable(VPSS_CHN) < 0)
+        return -1;
+    vpss_set_ldc_off(w, h);
+    if (vpss_set_chn_attr(VPSS_CHN, p->width, p->height) < 0 || vpss_open_chn(VPSS_CHN) < 0)
+        return -1;
+    v.chn = 1;
+    if (vpss_set_vo_mode(VPSS_CHN, VPSS_VO_SCAN) < 0)
+        return -1;
+    return 0;
+}
+
+int hal_vi_start(struct pipe *p)
+{
+    uint32_t w = 0, h = 0, vi[3];
+
+    if (p->rot180)
+        vlog("rotate=1 is not implemented: cv2003 mirror/flip registers do not work, picture stays as is");
+    if (media_process_open() < 0 || isp_up(&w, &h) || vpss_up(w, h, p)) {
+        vlog("capture failed to start");
+        hal_vi_stop(p);
+        return -1;
+    }
+    media_consumers_open();
+    if (vpss_set_frm_ctrl(VPSS_CHN, p->fps, 1) < 0)
+        vlog("frame rate %d not set, the channel runs at the sensor rate", p->fps);
+    /* Чтение атрибутов входа побочно «размораживает» видео; сток делает это дважды, вокруг ycmean. */
+    vpss_get_vi_attr(vi);
+    vpss_open_ycmean();
+    vpss_get_vi_attr(vi);
+    vlog("sensor %ux%u, channel %dx%d @ %d", (unsigned)w, (unsigned)h, p->width, p->height, p->fps);
+    return 0;
+}
+
+/* Занимает около 5.5 с, и ускорить это отсюда нельзя: при закрытии isp.ko и enc.ko ждут отклика своих потоков
+ * (isp_driver_release, vpu_send_thd_uninit, hhe_sys_uninit — до 100 раз msleep(1) каждый). Срок остановки в
+ * app.conf (STOP_WAIT) взят с этим запасом. */
+void hal_vi_stop(struct pipe *p)
+{
+    (void)p;
+    if (v.chn)
+        vpss_chn_down(VPSS_CHN);
+    v.chn = 0;
+    if (v.vpss)
+        vpss_close();
+    media_consumers_close();
+    isp_close();                        /* смотрит на v.vpss */
+    v.vpss = 0;
+    if (v.sensor)
+        isp_sensor_down();
+    v.sensor = 0;
+    if (v.regs)
+        isp_core_close();
+    v.regs = 0;
+}
+
+/* Ночного профиля нет: подсветка (hal_light) ещё не сделана, а с ней появится и ч/б. */
 void hal_isp_load_cfg(const struct pipe *p, int ir_mode) { (void)p; (void)ir_mode; }
 
-int hal_venc_create(struct pipe *p) { (void)p; return -1; }
-void hal_venc_destroy(struct pipe *p) { (void)p; }
+static void *isp_thread(void *arg)
+{
+    int ae = isp_ae_init(0) == 0;       /* 0 — цель по умолчанию */
+    unsigned n, errs = 0;
+
+    (void)arg;
+    if (!ae)
+        vlog("auto exposure is off");
+    isp_awb_init();
+    for (n = 0; !v.th_stop; n++) {
+        struct isp_ae_info ai;
+        struct isp_awb_info wi;
+
+        if (isp_core_run_once(v.ispfd) && ++errs == 3) {
+            vlog("ISP statistics failed: exposure and white balance are frozen");
+            break;
+        }
+        if (ae && n && n % ISP_CTRL_EVERY == 0 && isp_ae_step(&ai) >= 0) {
+            pthread_mutex_lock(&v.mtx);
+            v.ae = ai;
+            pthread_mutex_unlock(&v.mtx);
+        }
+        if (n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
+            pthread_mutex_lock(&v.mtx);
+            v.awb = wi;
+            pthread_mutex_unlock(&v.mtx);
+        }
+        usleep(ISP_TICK_US);
+    }
+    if (ae)
+        isp_ae_close();
+    return NULL;
+}
+
+/* ---------- кодер ---------- */
+
+int hal_venc_create(struct pipe *p)
+{
+    struct venc_cfg c = {
+        .chn = VENC_CHN, .w = p->width, .h = p->height, .fps = p->fps,
+        .gop = cfg.gop_sec * p->fps, .kbps = p->kbps, .profile = 77,
+    };
+
+    v.hdr_len = 0;
+    if (venc_up(&c) < 0) {
+        venc_down();
+        return -1;
+    }
+    return 0;
+}
+
+/* SPS и PPS — из головы очереди. Кадр при этом не снимается: venc_get только смотрит, и первым кадром потока
+ * кодера станет он же. */
+static int header_from(const struct venc_stream *s)
+{
+    unsigned i, n = 0;
+
+    for (i = 0; i < s->nnal; i++) {
+        if (s->nal[i].type != 7 && s->nal[i].type != 8)
+            continue;
+        if (n + s->nal[i].len > sizeof(v.hdr)) {
+            vlog("SPS/PPS of %u bytes do not fit", n + s->nal[i].len);
+            return -1;
+        }
+        memcpy(v.hdr + n, s->nal[i].data, s->nal[i].len);
+        n += s->nal[i].len;
+    }
+    if (!n)
+        return -1;
+    v.hdr_len = n;
+    return 0;
+}
+
+static void wait_header(void)
+{
+    double end = now_sec() + HEADER_WAIT_S;
+    struct venc_stream s;
+
+    while (!v.hdr_len && now_sec() < end) {
+        int r = venc_get(&s);
+
+        if (r < 0)
+            return;
+        if (r && header_from(&s))
+            venc_release(&s);           /* не ключевой: его всё равно не с чего декодировать */
+    }
+}
+
+int hal_venc_start(struct pipe *p)
+{
+    int e;
+
+    (void)p;
+    if (venc_start(media_consumers_fd(MEDIA_CONS_MEDIA), VPSS_CHN) < 0)
+        return -1;
+    if (isp_core_start() < 0 || isp_sensor_kick() < 0)
+        return -1;
+    v.th_stop = 0;
+    e = pthread_create(&v.th, NULL, isp_thread, NULL);
+    if (e) {
+        vlog("ISP thread: %s", strerror(e));
+        return -1;
+    }
+    v.th_on = 1;
+    wait_header();
+    if (!v.hdr_len)
+        vlog("no key frame for %.0f s after start", HEADER_WAIT_S);
+    return 0;
+}
+
+void hal_venc_stop(struct pipe *p)
+{
+    (void)p;
+    if (v.th_on) {
+        v.th_stop = 1;
+        pthread_join(v.th, NULL);
+        v.th_on = 0;
+    }
+    venc_stop();
+}
+
+/* Память канала драйвер отдаёт при закрытии /dev/enc; закрыть его можно и до канала VPSS — привязка уже снята. */
+void hal_venc_destroy(struct pipe *p)
+{
+    (void)p;
+    venc_down();
+    v.hdr_len = 0;
+}
 
 int hal_venc_header(const struct pipe *p, const void **data, unsigned *len)
 {
-    (void)p; (void)data; (void)len;
-    return -1;
+    (void)p;
+    if (!v.hdr_len)
+        return -1;
+    *data = v.hdr;
+    *len = v.hdr_len;
+    return 0;
+}
+
+/* Слайсы кадра — в один или два куска. Между NAL в буфере кодера бывают зазоры, поэтому куском считается только то,
+ * что лежит вплотную. Больше двух кусков (много слайсов) склеиваются копией. */
+static int frame_parts(const struct venc_stream *s, struct hal_frame *f)
+{
+    const struct venc_nal *sl[VENC_MAX_NAL];
+    unsigned i, n = 0, len = 0;
+
+    for (i = 0; i < s->nnal; i++) {
+        if (s->nal[i].type == 7 || s->nal[i].type == 8)
+            continue;
+        sl[n++] = &s->nal[i];
+        len += s->nal[i].len;
+    }
+    if (!n)
+        return -1;
+    if (n <= 2) {
+        f->a = sl[0]->data;
+        f->la = sl[0]->len;
+        f->b = n > 1 ? sl[1]->data : NULL;
+        f->lb = n > 1 ? sl[1]->len : 0;
+        return 0;
+    }
+    if (len > v.join_size) {
+        unsigned char *b = realloc(v.join, len);
+
+        if (!b)
+            return -1;
+        v.join = b;
+        v.join_size = len;
+    }
+    for (i = 0, len = 0; i < n; i++) {
+        memcpy(v.join + len, sl[i]->data, sl[i]->len);
+        len += sl[i]->len;
+    }
+    f->a = v.join;
+    f->la = len;
+    f->b = NULL;
+    f->lb = 0;
+    return 0;
 }
 
 int hal_venc_get(struct pipe *p, struct hal_frame *f, int timeout_ms)
 {
-    (void)p; (void)f; (void)timeout_ms;
-    return -1;
+    double end = now_sec() + timeout_ms / 1000.0;
+
+    (void)p;
+    do {
+        int r = venc_get(&v.st);
+
+        if (r < 0)
+            return -1;
+        if (!r)
+            continue;
+        if (v.st.key)
+            header_from(&v.st);
+        if (frame_parts(&v.st, f)) {
+            vlog("frame of %u NAL, %u bytes dropped: no slices or no memory", v.st.nnal, v.st.len);
+            venc_release(&v.st);
+            continue;
+        }
+        f->pts_us = v.st.pts_us;
+        f->key = v.st.key;
+        f->priv = &v.st;
+        return 1;
+    } while (now_sec() < end);
+    return 0;
 }
 
-void hal_venc_release(struct pipe *p, struct hal_frame *f) { (void)p; (void)f; }
-int hal_venc_request_idr(struct pipe *p) { (void)p; return -1; }
-int hal_venc_set_bitrate(struct pipe *p, int kbps) { (void)p; (void)kbps; return -1; }
+void hal_venc_release(struct pipe *p, struct hal_frame *f)
+{
+    (void)p;
+    if (f->priv)
+        venc_release(f->priv);
+    f->priv = NULL;
+}
 
+int hal_venc_request_idr(struct pipe *p) { (void)p; return venc_request_idr(); }
+int hal_venc_set_bitrate(struct pipe *p, int kbps) { (void)p; return venc_set_bitrate(kbps); }
+
+/* ---------- состояние ---------- */
+
+void hal_video_json(struct json *j)
+{
+    struct isp_ae_info ae;
+    struct isp_awb_info awb;
+
+    pthread_mutex_lock(&v.mtx);
+    ae = v.ae;
+    awb = v.awb;
+    pthread_mutex_unlock(&v.mtx);
+    json_obj(j, "isp");
+    json_uint(j, "luma", ae.luma);              /* измеренная яркость и цель */
+    json_uint(j, "luma_target", ae.target);
+    json_uint(j, "exposure", ae.intt);          /* строк сенсора */
+    json_num(j, "gain", ae.gain / 64.0, 2);
+    json_num(j, "wb_r", awb.r_gain / 512.0, 2);
+    json_num(j, "wb_b", awb.b_gain / 512.0, 2);
+    json_end(j);
+}
+
+/* ---------- снимок ---------- */
+
+/* jpeg.ko ещё не разобран: FEAT_PHOTO в board.mk выключен. */
 int hal_snap_jpeg(struct pipe *p, void *buf, unsigned len, int quality, int full)
 {
     (void)p; (void)buf; (void)len; (void)quality; (void)full;

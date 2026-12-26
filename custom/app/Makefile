@@ -63,7 +63,10 @@ PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
                  ispdetect.c ispspy.c isptrace.c)
-PLAT_SRC  := $(filter-out $(PROBE_SRC),$(wildcard $(APP)/src/plat/*.c))
+# Подмена ioctl и выделения памяти под вендорские libisp/libispcore: нужна пробникам, которые с ними
+# линкуются (viprobe, memsize, bufmap). В приложении этих библиотек нет, а подмена ioctl задела бы своё.
+SHIM_SRC  := $(addprefix $(APP)/src/plat/, isp_alloc_shim.c isp_bufsize_shim.c isp_ioctl_shim.c)
+PLAT_SRC  := $(filter-out $(PROBE_SRC) $(SHIM_SRC),$(wildcard $(APP)/src/plat/*.c))
 
 include $(CORE)/mk/common.mk
 
@@ -244,10 +247,26 @@ isp-regs:
 sensor-regs:
 	python3 -I $(APP)/../tools/gen_sensor_regs.py
 
-$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) | $(OUT)
-	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $(BUILD)/vrec
+# Из SDK приложению нужна только libvmm (видеопамять). Она требует libc.so.0 — имя из uClibc; для линкера его
+# закрывает симлинк, на камере — сам загрузчик musl: libc.* он считает собой.
+#
+# Загрузчик зашит в бинарник полным путём на карте: rootfs камеры — uClibc, /lib/ld-musl-arm.so.1 там нет,
+# а подкладывать его в чужой rootfs незачем. Каталог тот же, что LIBS в app.conf.
+VREC_LIBDIR ?= /mnt/sdcard/custom/app/lib
+VREC_LD := -Wl,--dynamic-linker=$(VREC_LIBDIR)/libc.so -Wl,-rpath,$(VREC_LIBDIR) \
+           -Wl,--as-needed -static-libgcc -static-libstdc++ \
+           -L$(FH_LIB) -L$(BUILD) -Wl,-rpath-link,$(FH_LIB) -Wl,-rpath-link,$(BUILD)
+
+$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(BUILD)/libc.so.0 | $(OUT)
+	@test -f $(FH_LIB)/libvmm.so \
+	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
+	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
 	$(STRIP) -o $@ $(BUILD)/vrec
-	@ls -l $@
+	@mkdir -p $(OUT)/lib
+	@install -m 755 $(FH_LIB)/libvmm.so $$($(CC) -print-file-name=libc.so) $(OUT)/lib/
+	@$(CROSS)readelf -lW $@ | grep interpreter; $(CROSS)readelf -dW $@ | grep NEEDED
+	@ls -l $@ $(OUT)/lib
 
 # Проверка заголовков хостовым компилятором: что общие заголовки с этим board.mk
 # согласованы (все FEAT_* разведены, заглушки на месте). Тулчейн и SDK не нужны.

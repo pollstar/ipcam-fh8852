@@ -29,9 +29,11 @@ FEAT_PTZ   := 1
 # ---------- детекция ----------
 # bgm.ko: аппаратное моделирование фона. Стоком не загружается (load_driver.sh его пропускает),
 # грузим сами в local_early (sd/start.local.sh); API — FH_BGM_ADV_* / FH_VPSS_GetBGMData.
-FEAT_MOTION := 1
+# Выключено до готовности hal_motion.c: сейчас там заглушка, карты движения нет, и зоны молчали бы.
+FEAT_MOTION := 0
 # nna.ko: нейроускоритель VeriSilicon, модель model/persondet.nbg в формате NBG.
-FEAT_NPU   := 1
+# Выключено до готовности hal_npu.c и переноса npu.c в ipcam-core.
+FEAT_NPU   := 0
 
 # ---------- периферия ----------
 # Железо есть — подтверждено стоковым config (dump/config/ipcam.conf, hw.conf):
@@ -48,9 +50,10 @@ FEAT_LIGHT   := 0
 FEAT_WIFI    := 1
 
 # ---------- картинка и сеть ----------
-FEAT_PHOTO  := 1       # jpeg.ko — аппаратный JPEG
-FEAT_OSD    := 1
-FEAT_RTSP   := 1
+# Включать по мере готовности: функция с FEAT_*=1 обязана работать, а не только собираться.
+FEAT_PHOTO  := 0       # jpeg.ko: hal_snap_jpeg и photo.c (ещё в проекте V851SE)
+FEAT_OSD    := 0       # hal_overlay.c — заглушка
+FEAT_RTSP   := 0       # нужен live555 под этот тулчейн (4.7)
 FEAT_WEBRTC := 0       # после того, как заработает RTSP
 
 # ---------- пути на камере ----------

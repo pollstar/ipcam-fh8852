@@ -28,7 +28,7 @@ FEAT_PTZ   := 1
 
 # ---------- детекция ----------
 # bgm.ko: аппаратное моделирование фона. Стоком не загружается (load_driver.sh его пропускает),
-# грузим сами в config/init; API — FH_BGM_ADV_* / FH_VPSS_GetBGMData.
+# грузим сами в local_early (sd/start.local.sh); API — FH_BGM_ADV_* / FH_VPSS_GetBGMData.
 FEAT_MOTION := 1
 # nna.ko: нейроускоритель VeriSilicon, модель model/persondet.nbg в формате NBG.
 FEAT_NPU   := 1

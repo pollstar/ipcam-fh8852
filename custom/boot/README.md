@@ -36,6 +36,20 @@ cp custom/boot/out/boot.scr custom/boot/out/uRamdisk_prod <карта>/
 #    см. write_env.sh
 ```
 
+## Драйверы
+
+`appfs` в этой ветке не монтируется, `/usr/app` пуст, поэтому стоковые `.ko` и
+`rtthread_arc.bin` лежат на карте в `custom/driver/`. Грузит их `load_drivers` из
+`custom/sd/start.local.sh` (`local_early`) в порядке стокового `load_driver.sh`, последним —
+`bgm.ko`. Положить на карту:
+
+```sh
+custom/tools/get_drivers.sh              # из dump/appfs/driver, со сверкой sha256
+custom/tools/deploy.sh admin@st426       # или --local на вынутую карту
+```
+
+Драйвера Wi-Fi (`atbm603x_comb_wifi.ko`) и его программ (`/usr/app/wifi`) на карте пока нет.
+
 ## Откат
 
 - Вынуть карту → камера грузится в сток (bootcmd пробует boot.scr, не находит → сток).

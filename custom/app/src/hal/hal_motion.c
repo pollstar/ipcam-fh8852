@@ -3,7 +3,7 @@
  *
  * bgm.ko (/dev/bgm) — аппаратное моделирование фона: гауссовы смеси и разность кадров.
  * Стоком НЕ ЗАГРУЖАЕТСЯ: load_driver.sh его пропускает, хотя ipcam его ищет
- * (check_bgm_device) и без него работает. При FEAT_MOTION=1 его грузит наш config/init.
+ * (check_bgm_device) и без него работает. Его грузит local_early (sd/start.local.sh).
  *
  * Что предстоит (API — doc/fh_symbols.txt, 33 имени FH_BGM_*):
  *   enable  FH_BGM_QueryMem / FH_BGM_InitMem, FH_BGM_SetCapality, FH_BGM_SetConfig,

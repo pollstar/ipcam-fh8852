@@ -17,6 +17,7 @@ custom/
     build.sh              сборка приложения в контейнере
     build_static.sh       статические busybox и dropbear (hard-float musl, V851SE)
     build_jsonfilter.sh   jsonfilter (нужен HTTP API)
+    get_drivers.sh        стоковые .ko и прошивка ARC из dump/appfs → на карту, в driver/
     deploy.sh             заливка на карту: по SSH или --local на вынутую карту
   sensor/               регистры сенсора cv2003
 ```

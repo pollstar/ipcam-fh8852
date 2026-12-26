@@ -9,6 +9,75 @@
 # Хук, которому важен свой код возврата, обязан кончиться явным return: иначе код достанется
 # от последней команды, а log почти всегда успешен.
 
+# ---------- модули ядра ----------
+# Повторяет стоковый driver/load_driver.sh, но с карты: при загрузке «карта → своё» appfs не
+# монтируется, /usr/app пуст и модули никто не грузит. Файлы кладёт custom/tools/get_drivers.sh.
+# При стоковой загрузке с хуком config/init модули к этому моменту уже загружены: такие
+# пропускаем, а GPIO не трогаем, чтобы не сбросить работающий сенсор и Wi-Fi.
+# Только builtin'ы, insmod и cat: функция обязана работать и на стоковом busybox.
+DRV=$CUSTOM/driver
+
+mod_loaded() {
+    while read -r _m _rest; do
+        [ "$_m" = "$1" ] && return 0
+    done < /proc/modules
+    return 1
+}
+
+# mod_load <модуль> [параметры] — из текущего каталога; уже загруженный пропускает.
+mod_load() {
+    _mod=$1; shift
+    mod_loaded "$_mod" && return 0
+    if _err=$(insmod "$_mod.ko" "$@" 2>&1); then
+        _loaded="$_loaded $_mod"
+        return 0
+    fi
+    log "insmod $_mod.ko FAILED: $_err"
+    return 1
+}
+
+# У ядра Fullhan каталоги называются GPIO13, а не gpio13.
+set_gpio() {
+    if [ ! -d /sys/class/gpio/GPIO$1 ]; then
+        echo $1 > /sys/class/gpio/export
+        echo out > /sys/class/gpio/GPIO$1/direction
+    fi
+    echo $2 > /sys/class/gpio/GPIO$1/value
+}
+
+load_drivers() {
+    if [ ! -f $DRV/vmm.ko ]; then
+        log "drivers: нет $DRV/vmm.ko — модули не загружены (custom/tools/get_drivers.sh, затем deploy.sh)"
+        return 1
+    fi
+    _loaded= _rc=0 _pwd=$PWD
+    # xbus_rpc открывает прошивку ARC по имени из fn= относительно текущего каталога.
+    cd $DRV || return 1
+
+    # Первые три — основа: без любого из них остальные не загрузятся, дальше не идём.
+    # Адрес mmz — граница mem=38400K из bootargs: при смене mem= пересчитать.
+    mod_load vmm mmz=anonymous,0,0xA2580000,26624K anony=1 || { cd "$_pwd"; return 1; }
+    if ! mod_loaded xbus_rpc; then
+        # Сенсор и Wi-Fi держим в сбросе, пока поднимается ARC. У Wi-Fi полярность обратная.
+        set_gpio 13 0
+        set_gpio 47 1
+        mod_load xbus_rpc fn=rtthread_arc.bin fa=0xbff80000 || _rc=1
+        set_gpio 13 1
+        set_gpio 47 0
+        [ $_rc = 0 ] || { cd "$_pwd"; return 1; }
+    fi
+    mod_load media_process || { cd "$_pwd"; return 1; }
+
+    # bgm — аппаратная модель фона для детекции движения (board.mk: FEAT_MOTION=1). Сток его не
+    # грузит. Зависит только от media_process; стоит последним, чтобы не менять стоковый порядок.
+    for _name in isp enc jpeg nna motor bgm; do
+        mod_load $_name || _rc=1
+    done
+    cd "$_pwd"
+    log "drivers: загружены${_loaded:- — ничего, все уже были}"
+    return $_rc
+}
+
 # ---------- энтропия ----------
 # Аппаратного ГСЧ в стоковом ядре нет, прерываний мало: само оно набирает энтропию к ~118-й
 # секунде (dmesg: "crng init done"), и до тех пор getrandom() блокируется — dropbear принимает
@@ -50,20 +119,7 @@ local_early() {
         || mount -t debugfs none /sys/kernel/debug 2>/dev/null \
         || log "debugfs mount FAILED"
 
-    # bgm.ko — аппаратное моделирование фона для детекции движения (board.mk: FEAT_MOTION=1).
-    # Стоковый load_driver.sh его НЕ грузит, хотя ipcam его ищет и без него просто работает
-    # без аппаратной детекции (README → «Назначение и параметры»). Грузим сами.
-    # Модуль лежит в appfs, который к этому моменту уже смонтирован стоковым rcS
-    # (mount -t squashfs /dev/mtdblock2 /usr/app), и зависит от media_process — его
-    # load_driver.sh грузит до хука, то есть порядок уже верный.
-    # insmod с абсолютным путём: стоковый скрипт делает cd в этот каталог, мы — нет.
-    if [ ! -c /dev/bgm ] && [ -f /usr/app/driver/bgm.ko ]; then
-        if insmod /usr/app/driver/bgm.ko 2>/dev/null; then
-            log "bgm.ko loaded"
-        else
-            log "insmod bgm.ko FAILED (детекция движения пойдёт без аппаратного BGM)"
-        fi
-    fi
+    load_drivers
 
     # Убить процесс по имени исполняемого файла. killall в стоковом busybox может
     # отсутствовать, поэтому идём по /proc сами.

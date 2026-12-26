@@ -170,7 +170,7 @@ config/init (во флеше, минимальная зацепка):
 start.sh (ipcam-core/runtime, на карте):
   ├─ busybox --install -s /tmp/bin   свой busybox поверх урезанного стокового (PATH)
   ├─ local_early                     ПЛАТФОРМЕННОЕ: killall system_wapper, telnetd,
-  │                                  insmod bgm.ko, debugfs
+  │                                  модули ядра с карты (load_drivers), debugfs
   ├─ etc/net.conf                    настройки, export TZ, hostname
   ├─ syslogd + klogd                 логи в RAM
   ├─ пользователи                    /tmp/etc/{passwd,shadow,group} → bind на /etc
@@ -456,7 +456,8 @@ Allwinner (этап 4.5); при `FEAT_RTSP=1` сборка останавлив
 `media_process`, `isp`, `enc`, `jpeg`, `nna`, `motor`, `atbm603x_comb_wifi`), `load_driver.sh`,
 `network.sh`, разметка флеша. Своих модулей ядра нет и, по текущему плану, не будет —
 единственное исключение `bgm.ko`, который лежит в стоковом `driver/`, но `load_driver.sh` его
-пропускает; грузим сами в `local_early`.
+пропускает; грузим сами в `local_early`. При загрузке «карта → своё» appfs не смонтирован,
+и тогда `local_early` грузит с карты (`custom/driver/`) все модули, повторяя `load_driver.sh`.
 
 ---
 

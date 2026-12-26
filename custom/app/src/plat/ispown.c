@@ -69,6 +69,7 @@
 #include "isp_sensor.h"
 #include "vpss_core.h"
 #include "isp_ae.h"
+#include "isp_awb.h"
 #include "media_consumers.h"
 #include "venc_core.h"
 
@@ -269,6 +270,7 @@ int main(int argc, char **argv)
 	int rearm = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	int use_ae = 0;
+	int use_awb = 0;	/* --awb: автоматический баланс белого */
 	unsigned ae_target = 0;
 	int no_consumers = 0;	/* --no-consumers: не открывать потребителей кадра */
 	/* --venc: поднять и запустить кодер H.264 перед пуском конвейера.
@@ -322,6 +324,8 @@ int main(int argc, char **argv)
 			isp_core_no_gamma(1);
 		else if (!strcmp(argv[i], "--no-curve3"))
 			isp_core_no_curve3(1);
+		else if (!strcmp(argv[i], "--awb"))
+			use_awb = 1;
 		else if (!strcmp(argv[i], "--mono"))
 			isp_core_mono(1);
 		else if (!strcmp(argv[i], "--drc"))
@@ -398,7 +402,7 @@ int main(int argc, char **argv)
 				" [--no-start] [--no-mipi] [--rate-code N]"
 				" [--no-bufs] [--frames N]"
 				" [--hold N] [--no-grab] [--dump-every N]"
-				" [--ae [яркость]] [--mono] [--drc]\n",
+				" [--ae [яркость]] [--awb] [--mono] [--drc]\n",
 				argv[0]);
 			return 2;
 		}
@@ -870,6 +874,9 @@ after_kick:
 			 * частые шаги дают раскачку вместо схождения. */
 			if (use_ae && isp_ae_init(ae_target) == 0)
 				ae_on = 1;
+			unsigned awb_acts = 0;
+			if (use_awb)
+				isp_awb_init();
 
 			while (time(NULL) < end) {
 				struct vpss_frame fr;
@@ -911,6 +918,19 @@ after_kick:
 						       ai.luma, ai.target,
 						       ai.intt, ai.gain,
 						       last_frame_luma);
+					}
+				}
+
+				/* Баланс белого — между шагами экспозиции: сенсор
+				 * он не трогает, пишет только регистры ISP. */
+				if (use_awb && (runs % 8) == 4) {
+					struct isp_awb_info wi;
+
+					if (isp_awb_step(&wi) > 0) {
+						awb_acts++;
+						printf("awb: R %4u, B %4u (512 = x1),"
+						       " серых ячеек %u\n",
+						       wi.r_gain, wi.b_gain, wi.cells);
 					}
 				}
 
@@ -997,6 +1017,14 @@ after_kick:
 			       "оборотов рабочего цикла: %u, "
 			       "переотправок ARM_VI: %u\n",
 			       got, failed, runs, rearms);
+			if (use_awb) {
+				struct isp_awb_info wi = { 0 };
+
+				isp_awb_step(&wi);
+				printf("awb: итог — R %u, B %u, серых ячеек %u, "
+				       "вмешательств %u\n",
+				       wi.r_gain, wi.b_gain, wi.cells, awb_acts);
+			}
 			if (ae_on) {
 				struct isp_ae_info ai;
 

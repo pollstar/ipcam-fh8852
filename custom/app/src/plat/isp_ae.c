@@ -33,37 +33,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/mman.h>
 
 #include "isp_ae.h"
-#include "isp_core.h"
 #include "isp_sensor.h"
-
-/* Буфер статистики: регистр 0x0524 держит физический адрес записи, которую
- * железо заполняет сейчас. Записей три, по кольцу, шаг 0x60c8, поэтому
- * указатель надо перечитывать перед каждым замером.
- *
- * Сетка яркости лежит по смещению +0x2030 от него: 1024 блока, на каждый по
- * ЧЕТЫРЕ 32-битных слова:
- *     слово0  сумма яркости по блоку
- *     слово1  число пикселей в блоке (480)
- *     слово2  минимум по блоку
- *     слово3  максимум по блоку
- *
- * Это четыре таблицы 16x16 подряд, каждая на весь кадр, — каналы байера;
- * по порядку красный, два зелёных, синий (проверено по предметам). Берём все
- * четыре, то есть яркость с двойным весом зелёного.
- *
- * Прежде здесь читалась страница указателя и бралось первое, что похоже на
- * начало записи. По +0x0000 сетки нет, поэтому находился хвост СОСЕДНЕЙ
- * записи: несколько десятков последних блоков кадра и мусор за ними. Замер
- * из-за этого расходился в разы между запусками в одной и той же сцене. */
-#define REG_STAT_PTR	0x0524u
-#define STAT_GRID_OFF	0x2030u
-#define STAT_BLOCKS	1024u
-#define STAT_BLOCK_PX	480u	/* пикселей в блоке; признак готового блока */
+#include "isp_stat.h"
 
 /* Предел выдержки cv2003 в строках; кадр — 1350. */
 #define INTT_MIN	2u
@@ -100,7 +73,7 @@
 #define STEP_LIMIT	4u
 
 struct ae_state {
-	int		memfd;
+	int		on;
 	unsigned	target;		/* целевая яркость */
 	unsigned	intt;		/* текущая выдержка (строки) */
 	unsigned	gain;		/* текущее усиление U.6 */
@@ -142,59 +115,22 @@ static uint32_t isqrt_u32(uint32_t v)
  */
 static int measure_luma(void)
 {
-	uint32_t ptr, addr, page;
-	size_t len;
-	void *m;
-	const volatile uint32_t *w;
+	static struct isp_stat st;
 	uint64_t acc = 0;
-	unsigned used = 0;
-	unsigned i;
+	unsigned p, i;
 
-	ptr = isp_core_read(REG_STAT_PTR);
-	if (ptr == 0) {
-		static int said;
-		if (!said++)
-			fprintf(stderr, "ae: указатель статистики нулевой\n");
+	if (isp_stat_read(&st) < 0)
 		return -1;
+
+	/* Все четыре канала: у зелёного выходит двойной вес. */
+	for (p = 0; p < STAT_PLANES; p++) {
+		for (i = 0; i < STAT_CELLS; i++) {
+			uint32_t mean = st.sum[p][i] / STAT_CELL_PX;
+
+			acc += (uint64_t)mean * mean;
+		}
 	}
-
-	addr = ptr + STAT_GRID_OFF;
-	page = addr & ~0xfffu;
-	len = (addr - page) + STAT_BLOCKS * 16u;
-
-	m = mmap(NULL, len, PROT_READ, MAP_SHARED, ae.memfd, page);
-	if (m == MAP_FAILED) {
-		static int said;
-		if (!said++)
-			fprintf(stderr, "ae: mmap 0x%08x не прошёл\n", page);
-		return -1;
-	}
-	w = (const volatile uint32_t *)((const char *)m + (addr - page));
-
-	for (i = 0; i < STAT_BLOCKS; i++) {
-		uint32_t mean;
-
-		if (w[i * 4 + 1] != STAT_BLOCK_PX)
-			continue;	/* блок не заполнен */
-		mean = w[i * 4] / STAT_BLOCK_PX;
-		if (mean > 4095)
-			continue;	/* больше разрядности сенсора — мусор */
-		acc += (uint64_t)mean * mean;
-		used++;
-	}
-
-	munmap(m, len);
-
-	/* Неполная сетка описывает не весь кадр — такой замер пропускаем. */
-	if (used < STAT_BLOCKS * 3u / 4u) {
-		static int said;
-		if (!said++)
-			fprintf(stderr, "ae: сетка 0x%08x не готова: %u из %u "
-				"блоков\n", addr, used, STAT_BLOCKS);
-		return -1;
-	}
-
-	return (int)isqrt_u32((uint32_t)(acc / used));
+	return (int)isqrt_u32((uint32_t)(acc / (STAT_PLANES * STAT_CELLS)));
 }
 
 /*
@@ -243,12 +179,6 @@ int isp_ae_init(unsigned target)
 {
 	memset(&ae, 0, sizeof(ae));
 
-	ae.memfd = open("/dev/mem", O_RDWR | O_SYNC);
-	if (ae.memfd < 0) {
-		fprintf(stderr, "ae: /dev/mem не открыт\n");
-		return -1;
-	}
-
 	ae.target = target ? target : TARGET_DEFAULT;
 
 	/* Начинаем с первой ступени 10 мс без усиления: она подходит для
@@ -258,17 +188,14 @@ int isp_ae_init(unsigned target)
 
 	if (cv2003_exposure_lines(ae.intt) != 0) {
 		fprintf(stderr, "ae: начальная выдержка не задана\n");
-		close(ae.memfd);
-		ae.memfd = -1;
 		return -1;
 	}
 	if (cv2003_gain_u6(ae.gain) != 0) {
 		fprintf(stderr, "ae: начальное усиление не задано\n");
-		close(ae.memfd);
-		ae.memfd = -1;
 		return -1;
 	}
 
+	ae.on = 1;
 	printf("ae: запуск, цель %u, выдержка %u, усиление %u/64\n",
 	       ae.target, ae.intt, ae.gain);
 	return 0;
@@ -276,9 +203,7 @@ int isp_ae_init(unsigned target)
 
 void isp_ae_close(void)
 {
-	if (ae.memfd >= 0)
-		close(ae.memfd);
-	ae.memfd = -1;
+	ae.on = 0;
 }
 
 /*
@@ -295,7 +220,7 @@ int isp_ae_step(struct isp_ae_info *info)
 	unsigned intt, gain;
 	uint32_t ev, want;
 
-	if (ae.memfd < 0)
+	if (!ae.on)
 		return -1;
 
 	luma = measure_luma();

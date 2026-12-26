@@ -217,6 +217,7 @@ static void *isp_thread(void *arg)
     if (!ae)
         vlog("auto exposure is off");
     isp_awb_init();
+    isp_core_nr_by_gain(64);
     for (n = 0; !v.th_stop; n++) {
         struct isp_ae_info ai;
         struct isp_awb_info wi;
@@ -229,6 +230,7 @@ static void *isp_thread(void *arg)
             pthread_mutex_lock(&v.mtx);
             v.ae = ai;
             pthread_mutex_unlock(&v.mtx);
+            isp_core_nr_by_gain(ai.gain);
         }
         if (n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
             pthread_mutex_lock(&v.mtx);

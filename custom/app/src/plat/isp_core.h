@@ -28,6 +28,9 @@ void isp_core_no_curve3(int on);
 void isp_core_mono(int on);
 void isp_core_drc(int on);
 
+/* Шумоподавление под текущее усиление (U.6, 64 = 1.0x). Звать после isp_core_start и после каждого шага AE. */
+void isp_core_nr_by_gain(unsigned gain);
+
 void isp_core_no_ispp(int on);
 void isp_core_no_ispf(int on);
 void isp_core_skip_range(uint32_t lo, uint32_t hi);

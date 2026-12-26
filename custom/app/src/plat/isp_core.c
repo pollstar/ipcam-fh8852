@@ -137,6 +137,10 @@
 
 #define REG_BYPASS_A 0x028u	/* биты обхода модулей: 1 = модуль выключен */
 #define BYPASS_A_DRC (1u << 22)
+#define BYPASS_A_NR3D (1u << 16)
+#define BYPASS_A_NR2D (1u << 17)
+#define REG_BYPASS_B 0x02cu
+#define BYPASS_B_YNR (1u << 3)
 #define BAYER_MASK (3u << 3)	/* там же: байеровский шаблон, биты 3..4 */
 #define BAYER_CV2003 (0u << 3)
 #define REG_CHROMA_MODE 0xe0cu
@@ -744,6 +748,34 @@ static void apply_rgb2yuv(void)
  * вдвое, а цветность не трогает, и без него цвета блёклые. */
 #define REG_SAT 0xe08u
 #define SAT_CV2003 0x03ff0180u
+
+/* Шумоподавление по усилению сенсора (U.6, 64 = 1.0x).
+ *
+ * Таблицы Ispp_Init/Ispf_Init задают его очень сильным, и сток потом каждый кадр ослабляет его по усилению
+ * (ynr_ctrl_run, nr2d_ctrl_run, nr3d_ctrl_run). Этих регуляторов у нас нет, и стартовые значения стирали
+ * фактуру: кадр выглядел акварелью. Замер на живом потоке, обходом по одному: сильнее всех мылит YNR, но
+ * детали возвращаются, только если обойти все три. APC (резкость) при этом нужен.
+ *
+ * При большом усилении возвращается NR3D: он временной и портит детали меньше остальных. Порог выбран на
+ * глаз, в темноте не проверен; зазор 4x/3x — чтобы режим не дёргался на границе. */
+#define NR_GAIN_ON  (4u * 64)
+#define NR_GAIN_OFF (3u * 64)
+
+void isp_core_nr_by_gain(unsigned gain)
+{
+	static int nr3d = -1;		/* -1 — ещё не ставили */
+	int want = gain >= NR_GAIN_ON ? 1 : gain < NR_GAIN_OFF ? 0 : nr3d > 0;
+	uint32_t v;
+
+	if (!core.regs || want == nr3d)
+		return;
+	nr3d = want;
+	v = rd(REG_BYPASS_A) | BYPASS_A_NR2D | BYPASS_A_NR3D;
+	wr(REG_BYPASS_A, want ? v & ~BYPASS_A_NR3D : v);
+	wr(REG_BYPASS_B, rd(REG_BYPASS_B) | BYPASS_B_YNR);
+	printf("isp: шумоподавление: NR3D %s, NR2D и YNR выключены (усиление %u.%02u)\n",
+	       want ? "включён" : "выключен", gain / 64, gain % 64 * 100 / 64);
+}
 
 /* Уровень чёрного, цвет и DRC. Отступает от стоковых таблиц намеренно: с ними
  * кадр белёсый и чёрно-белый. Проверено на живом потоке 2026-12-26.

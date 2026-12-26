@@ -1,0 +1,6 @@
+# vrec.conf — настройки приложения (строки KEY=value). На карте: <CUSTOM>/app/vrec.conf (VREC_CONF в board.mk).
+# Рабочий файл в git не хранится: в нём пароль, и его переписывает HTTP API. Чего здесь нет — берётся из
+# умолчаний платы (custom/app/src/plat/defaults.c).
+
+# RTSP: rtsp://имя:пароль@<камера>/stream. Без этой строки поток открыт всем в сети.
+#rtsp_auth=cam:ПАРОЛЬ

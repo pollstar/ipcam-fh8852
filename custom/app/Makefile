@@ -83,6 +83,17 @@ $(LIVE)/cppflags $(LIVE_LIBS):
 	@echo "нет live555 в $(LIVE): запустите custom/tools/build_live555.sh" >&2; exit 1
 endif
 
+# ---------- mbedTLS и libsrtp (WebRTC) ----------
+# Собирается один раз: custom/tools/build_webrtc.sh. Устроено так же, как live555 выше.
+WRTC ?= $(APP)/out/webrtc
+ifneq ($(filter 1,$(FEAT_WEBRTC)),)
+WRTC_LIBS := $(addprefix $(WRTC)/lib/lib, mbedtls.a mbedx509.a mbedcrypto.a srtp2.a)
+$(BUILD)/core_webrtc.o: CPPFLAGS += @$(WRTC)/cppflags
+$(BUILD)/core_webrtc.o: $(WRTC)/cppflags
+$(WRTC)/cppflags $(WRTC_LIBS):
+	@echo "нет mbedTLS и libsrtp в $(WRTC): запустите custom/tools/build_webrtc.sh" >&2; exit 1
+endif
+
 $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
@@ -270,11 +281,11 @@ VREC_LD := -Wl,--dynamic-linker=$(VREC_LIBDIR)/libc.so -Wl,-rpath,$(VREC_LIBDIR)
            -Wl,--as-needed -static-libgcc -static-libstdc++ \
            -L$(FH_LIB) -L$(BUILD) -Wl,-rpath-link,$(FH_LIB) -Wl,-rpath-link,$(BUILD)
 
-$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(BUILD)/libc.so.0 | $(OUT)
+$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(BUILD)/libc.so.0 | $(OUT)
 	@test -f $(FH_LIB)/libvmm.so \
 	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
-	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
+	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
 	$(STRIP) -o $@ $(BUILD)/vrec
 	@mkdir -p $(OUT)/lib
 	@install -m 755 $(FH_LIB)/libvmm.so $$($(CC) -print-file-name=libc.so) $(OUT)/lib/

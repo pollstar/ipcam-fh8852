@@ -732,6 +732,7 @@ custom/            своё: config-init.sh, регистры сенсора cv2
   custom/tools/get_toolchain.sh     # скачать в toolchain/, сверить sha256, relocate-sdk.sh
   custom/tools/build.sh core-info   # что включено этой платой
   custom/tools/build_live555.sh     # один раз: live555 для RTSP
+  custom/tools/build_webrtc.sh      # один раз: mbedTLS и libsrtp для WebRTC
   custom/tools/build.sh             # сборка в контейнере
   ```
 

@@ -75,6 +75,9 @@ void board_defaults(struct vrec_cfg *c)
     /* ---------- сеть ---------- */
     c->rtsp_port = 554;
     snprintf(c->rtsp_path, sizeof(c->rtsp_path), "%s", "stream");
+#if FEAT_WEBRTC
+    c->webrtc_port = 8555;              /* UDP: живое видео на странице управления */
+#endif
     snprintf(c->status, sizeof(c->status), "%s", VREC_STATUS);
 
     /* ---------- фото: jpeg.ko, аппаратный кодер ---------- */

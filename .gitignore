@@ -16,3 +16,6 @@ custom/sd/etc/seedrng/
 
 # библиотеки MPP Fullhan (1.9 МБ вендорских бинарников) — качаются get_sdk_libs.sh
 custom/app/sdk/lib/
+
+# рабочие настройки приложения: внутри пароль RTSP (образец — vrec.conf.sample)
+custom/sd/app/vrec.conf

@@ -54,7 +54,7 @@ FEAT_WIFI    := 1
 FEAT_PHOTO  := 0       # jpeg.ko: hal_snap_jpeg и photo.c (ещё в проекте V851SE)
 FEAT_OSD    := 0       # hal_overlay.c — заглушка
 FEAT_RTSP   := 1       # live555: custom/tools/build_live555.sh
-FEAT_WEBRTC := 0       # после того, как заработает RTSP
+FEAT_WEBRTC := 1       # mbedTLS и libsrtp: custom/tools/build_webrtc.sh
 
 # ---------- пути на камере ----------
 # Своё хозяйство живёт в разделе config (512K, JFFS2) и на SD. Раздел config тесный,

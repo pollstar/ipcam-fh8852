@@ -70,6 +70,19 @@ PLAT_SRC  := $(filter-out $(PROBE_SRC) $(SHIM_SRC),$(wildcard $(APP)/src/plat/*.
 
 include $(CORE)/mk/common.mk
 
+# ---------- live555 (RTSP) ----------
+# Собирается один раз: custom/tools/build_live555.sh. Порядок -l важен: каждая библиотека пользуется следующими.
+# После common.mk, потому что FEAT_RTSP приходит из board.mk.
+LIVE ?= $(APP)/out/live555
+ifneq ($(filter 1,$(FEAT_RTSP)),)          # filter, а не ifeq: в board.mk после значения пробелы
+LIVE_LIBS := $(addprefix $(LIVE)/lib/lib, liveMedia.a groupsock.a BasicUsageEnvironment.a UsageEnvironment.a)
+# cppflags пишет сборка live555: пути к заголовкам и определения, с которыми собрана сама библиотека.
+$(BUILD)/core_rtsp.o: CPPFLAGS += @$(LIVE)/cppflags
+$(BUILD)/core_rtsp.o: $(LIVE)/cppflags
+$(LIVE)/cppflags $(LIVE_LIBS):
+	@echo "нет live555 в $(LIVE): запустите custom/tools/build_live555.sh" >&2; exit 1
+endif
+
 $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
@@ -257,11 +270,11 @@ VREC_LD := -Wl,--dynamic-linker=$(VREC_LIBDIR)/libc.so -Wl,-rpath,$(VREC_LIBDIR)
            -Wl,--as-needed -static-libgcc -static-libstdc++ \
            -L$(FH_LIB) -L$(BUILD) -Wl,-rpath-link,$(FH_LIB) -Wl,-rpath-link,$(BUILD)
 
-$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(BUILD)/libc.so.0 | $(OUT)
+$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(BUILD)/libc.so.0 | $(OUT)
 	@test -f $(FH_LIB)/libvmm.so \
 	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
-	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
+	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
 	$(STRIP) -o $@ $(BUILD)/vrec
 	@mkdir -p $(OUT)/lib
 	@install -m 755 $(FH_LIB)/libvmm.so $$($(CC) -print-file-name=libc.so) $(OUT)/lib/

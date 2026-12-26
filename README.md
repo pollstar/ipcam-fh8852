@@ -731,6 +731,7 @@ custom/            своё: config-init.sh, регистры сенсора cv2
   ```sh
   custom/tools/get_toolchain.sh     # скачать в toolchain/, сверить sha256, relocate-sdk.sh
   custom/tools/build.sh core-info   # что включено этой платой
+  custom/tools/build_live555.sh     # один раз: live555 для RTSP
   custom/tools/build.sh             # сборка в контейнере
   ```
 
@@ -738,9 +739,8 @@ custom/            своё: config-init.sh, регистры сенсора cv2
   (`/home/runner/work/firmware/...`), без перенастройки gcc не найдёт свой sysroot.
   `toolchain/` (~400 МБ) в git не идёт.
 
-  Состояние: собираются все 17 объектов конфигурации ST426 (10 общих + 7 HAL); на линковке
-  не разрешается только `main` — он в `vrec.c`, который ещё не отделён от MPP Allwinner
-  (ROADMAP 4.5). При `FEAT_RTSP=1` сборка останавливается на `rtsp.cpp`: нет live555 (4.7).
+  Состояние (2026-12-26): `vrec` собирается целиком, вместе с RTSP, и работает на камере
+  (ROADMAP 4.5 и 4.7).
 
   **Линковка с библиотеками SDK проверена:** пробный `FH_SYS_Init` + `libdsp.so` + `libvmm.so`
   дают рабочий ARM-бинарник (soft-float, `ld-musl-arm.so.1`), ошибки `uses VFP register

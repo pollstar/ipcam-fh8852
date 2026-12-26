@@ -53,7 +53,7 @@ FEAT_WIFI    := 1
 # Включать по мере готовности: функция с FEAT_*=1 обязана работать, а не только собираться.
 FEAT_PHOTO  := 0       # jpeg.ko: hal_snap_jpeg и photo.c (ещё в проекте V851SE)
 FEAT_OSD    := 0       # hal_overlay.c — заглушка
-FEAT_RTSP   := 0       # нужен live555 под этот тулчейн (4.7)
+FEAT_RTSP   := 1       # live555: custom/tools/build_live555.sh
 FEAT_WEBRTC := 0       # после того, как заработает RTSP
 
 # ---------- пути на камере ----------

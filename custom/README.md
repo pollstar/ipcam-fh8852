@@ -15,6 +15,7 @@ custom/
   tools/                сборка и заливка
     get_toolchain.sh      тулчейн приложения (soft-float musl, FH8852)
     build.sh              сборка приложения в контейнере
+    build_live555.sh      live555 для RTSP: один раз, до build.sh
     build_static.sh       статические busybox и dropbear (hard-float musl, V851SE)
     build_jsonfilter.sh   jsonfilter (нужен HTTP API)
     get_drivers.sh        стоковые .ko и прошивка ARC из dump/appfs → на карту, в driver/

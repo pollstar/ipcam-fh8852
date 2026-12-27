@@ -299,11 +299,10 @@ out:
 void hal_ao_stop(void)
 {
     pthread_mutex_lock(&A.mtx);
-    if (A.fd >= 0) {
-        amp(0);                                 /* сначала усилитель: выключение кодека иначе щёлкнет */
-        if (A.on)
-            rpc1("AO_Disable", AC_AO_DISABLE, 0);
-    }
+    amp(0);                                     /* сначала усилитель: выключение кодека иначе щёлкнет. И без
+                                                 * start: до первого звука вывод никем не настроен */
+    if (A.fd >= 0 && A.on)
+        rpc1("AO_Disable", AC_AO_DISABLE, 0);
     A.on = 0;
     A.carry_len = 0;
     pthread_mutex_unlock(&A.mtx);

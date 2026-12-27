@@ -118,6 +118,16 @@ void board_defaults(struct vrec_cfg *c)
     c->white_sec = 30;
 #endif
 
+#if FEAT_SPEAKER
+    /* Громкость цифровая (speaker.c), аппаратная в hal_audio.c постоянная. 70 — как у V851SE; на слух
+     * проверялась только аппаратная 80 через aoprobe. */
+    c->spk = 1;
+    c->spk_volume = 70;
+    c->spk_max = 100;
+    c->spk_talk_volume = 100;
+    c->spk_talk_agc = 1;
+#endif
+
 #if FEAT_MOTION
     c->motion_min = 2;                  /* ячеек bgm.ko с движением */
 #endif

@@ -43,10 +43,12 @@ FEAT_NPU   := 0
 #   led_brightness=40, max_led_brightness=85, img_day_night_lux=3, img_ircut_delay=5
 # Включать по мере готовности соответствующего hal_*.c: сейчас это заглушки, и с FEAT_*=1
 # приложение просто не стартует. Порядок — после видеотракта.
-# Звук: вывод в hal_audio.c проверен на камере пробником aoprobe и на слух, но speaker.c
-# пока ходит в ALSA мимо HAL — поэтому 0. Захват — заглушки.
+# Звук: вывод (hal_ao_* в hal_audio.c) проверен на камере и на слух, speaker.c играет через него.
+# Захват — заглушки, поэтому FEAT_AUDIO = 0.
 FEAT_AUDIO   := 0
-FEAT_SPEAKER := 0
+FEAT_SPEAKER := 1
+# Свои звуки — там же, где их ищет cgi-bin/api ($CUSTOM/sounds). Стоковых подсказок нет: appfs не смонтирован.
+SPK_SOUNDS   := /mnt/sdcard/custom/sounds
 # Свет: ipcam-core/src/core/light.c и hal_light.c. Режим — light= в vrec.conf, без него off.
 FEAT_LIGHT   := 1
 # Wi-Fi atbm603x: драйвер и интерфейсы поднимаются, ассоциацию держал ipcam — своими средствами.

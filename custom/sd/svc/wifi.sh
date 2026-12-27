@@ -25,6 +25,13 @@
 # по кабелю связи нет (нет линка или адреса на eth0) дольше WIFI_WAIT с; линк и адрес вернулись и держатся
 # 60 с — Wi-Fi выключается. WIFI_BACKUP=0 — Wi-Fi работает всегда, вместе с eth0.
 # Маршрут по умолчанию через wlan0 — с метрикой 10 (eth0 главнее), DNS от wlan0 — только без адреса на eth0.
+#
+# Первая настройка (WIFI_SETUP=1, по умолчанию): кабеля нет, а сеть не задана или не подключается SETUP_WAIT с, —
+# камера поднимает свою точку доступа. Телефон подключается к ней, открывает страницу и вводит сеть (вкладка «Сеть»);
+# не подошла — точка возвращается. Если сеть была задана, а к точке никто не подключён, раз в SETUP_TRY с камера
+# пробует сеть снова: роутер мог просто перезагружаться. WIFI_MODE=off с сохранёнными сетями — Wi-Fi выключили
+# намеренно, точки не будет. Пароль — WIFI_AP_PASS; пуст — создаётся случайный и пишется в net.conf. Имя, пароль и
+# адрес страницы лежат в WIFI-SETUP.txt в корне карты.
 # Второй интерфейс того же чипа здесь называется p2p0 (у V851SE был wlan1, проверено: оба на phy0):
 # на нём ищем сети, когда wlan0 занят точкой доступа.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -44,9 +51,11 @@ W=/tmp/wifi
 IF=wlan0
 IF2=p2p0            # второй интерфейс того же радио: сканирование при занятом wlan0
 CTL=$W/ctl
-UP_HOLD=60          # eth0 снова в порядке столько секунд — резервный Wi-Fi выключается
+UP_HOLD=${UP_HOLD:-60}          # eth0 снова в порядке столько секунд — резервный Wi-Fi выключается
 APPLY_WAIT=45       # столько ждём подключения после смены настроек
 DRV_WAIT=10         # столько ждём wlan0 после загрузки модуля
+SETUP_WAIT=${SETUP_WAIT:-120}   # сеть не подключается столько секунд — точка доступа для настройки
+SETUP_TRY=${SETUP_TRY:-180}     # точка без клиентов работает столько, затем снова пробуем сеть
 MOD=atbm603x_comb_wifi      # грузит load_drivers; мы его не выгружаем (см. шапку)
 
 log() { logger -t wifi "$*"; }
@@ -63,7 +72,7 @@ conf() {
     WIFI_SSID= WIFI_PSK= WIFI_SSID2= WIFI_PSK2= WIFI_SSID3= WIFI_PSK3=
     WIFI_IPMODE=dhcp WIFI_IP= WIFI_NETMASK=255.255.255.0 WIFI_GATEWAY= WIFI_DNS=
     WIFI_AP_SSID= WIFI_AP_PASS= WIFI_AP_CHANNEL=6 WIFI_AP_IP=192.168.4.1
-    HOSTNAME=
+    WIFI_SETUP=1 HOSTNAME= HTTP_PORT=
     mkdir -p $W
     if [ -f $CUSTOM/etc/net.conf ]; then
         tr -d '\r' < $CUSTOM/etc/net.conf > $W/conf.$$ && . $W/conf.$$
@@ -71,6 +80,7 @@ conf() {
     fi
     case "$WIFI_MODE" in sta|ap) ;; *) WIFI_MODE=off ;; esac
     case "$WIFI_BACKUP" in 0) ;; *) WIFI_BACKUP=1 ;; esac
+    case "$WIFI_SETUP" in 0) ;; *) WIFI_SETUP=1 ;; esac
     case "$WIFI_WAIT" in ''|*[!0-9]*) WIFI_WAIT=30 ;; esac
     case "$WIFI_AP_CHANNEL" in [1-9]|1[0-3]) ;; *) WIFI_AP_CHANNEL=6 ;; esac
     [ -n "$WIFI_AP_SSID" ] || WIFI_AP_SSID=${HOSTNAME:-st426}-$(mac | tr -d ':\n' | tail -c 4)
@@ -258,6 +268,54 @@ EOF
     log "ap on $IF: '$WIFI_AP_SSID' channel $WIFI_AP_CHANNEL, camera $WIFI_AP_IP"
 }
 
+# Подключённые к точке: MAC по строке. hostapd_cli в стоке нет, но wpa_cli говорит на том же протоколе.
+ap_clients() {
+    local m
+    m=$(wpa_cli -p $W/hctl -i $IF raw STA-FIRST 2>/dev/null | head -n1)
+    while case "$m" in ??:??:??:??:??:??) true ;; *) false ;; esac; do
+        echo "$m"
+        m=$(wpa_cli -p $W/hctl -i $IF raw "STA-NEXT $m" 2>/dev/null | head -n1)
+    done
+}
+
+# ---------- точка доступа для первой настройки ----------
+setup_wanted() {
+    [ $WIFI_SETUP = 1 ] || return 1
+    case $WIFI_MODE in
+    sta) return 0 ;;
+    off) [ -z "$WIFI_SSID$WIFI_SSID2$WIFI_SSID3" ] ;;
+    *) return 1 ;;
+    esac
+}
+
+setup_creds() {     # пароль точки, если его нет, и памятка в корне карты
+    local n=$CUSTOM/etc/net.conf f=${CUSTOM%/*}/WIFI-SETUP.txt
+    if [ "$(printf '%s' "$WIFI_AP_PASS" | wc -c)" -lt 8 ]; then
+        WIFI_AP_PASS=$(tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 10)
+        { [ -f $n ] && tr -d '\r' < $n | grep -v '^WIFI_AP_PASS='; echo "WIFI_AP_PASS='$WIFI_AP_PASS'"; } > $n.new \
+            && mv -f $n.new $n && sync || log "setup: пароль точки доступа не записан в $n"
+    fi
+    cat > $W/setup.txt <<EOF
+Настройка Wi-Fi камеры с телефона
+
+1. Включите камеру без сетевого кабеля и подождите: ${WIFI_WAIT} с, а если сеть уже была задана — до $(((WIFI_WAIT + SETUP_WAIT + 59) / 60)) мин.
+2. Подключите телефон к сети Wi-Fi: $WIFI_AP_SSID
+   Пароль: $WIFI_AP_PASS
+   Телефон сообщит, что интернета нет, — оставайтесь в этой сети.
+3. Откройте http://$WIFI_AP_IP:${HTTP_PORT:-80}/#net (логин admin, пароль — как для SSH).
+4. Найдите свою сеть, введите её пароль и нажмите «Применить».
+EOF
+    cmp -s $W/setup.txt $f || { cp $W/setup.txt $f && sync; } || log "setup: нет записи в $f"
+}
+
+setup_on() {
+    radio_off
+    drv_on && ap_start || return 1
+    touch $W/setup
+    echo "ap $(up)" > $W/radio
+    log "setup: точка доступа '$WIFI_AP_SSID', страница http://$WIFI_AP_IP:${HTTP_PORT:-80}/#net"
+}
+
 # ---------- включить/выключить радио ----------
 radio_on() {
     drv_on || return 1
@@ -273,33 +331,73 @@ radio_off() {
         p=$(cat $f 2>/dev/null) && kill "$p" 2>/dev/null
         rm -f $f
     done
+    # Фоновый цикл могли снять посреди включения: процесс уже есть, а pid-файла ещё нет. Такой держал бы wlan0,
+    # и следующий запуск падал бы.
+    # pkill в нашем busybox нет.
+    p=$(pgrep -f "$W/(wpa|hostapd|udhcpd)[.]conf|wpa_cli.*$W/event[.]sh|udhcpc.* -i $IF ") && kill $p 2>/dev/null
     sleep 0.3
     ip -4 addr flush dev $IF 2>/dev/null
     ip link set $IF down 2>/dev/null
-    rm -f $W/radio $W/last_ssid /tmp/udhcpc.$IF.ip /tmp/udhcpc.$IF.fail
+    rm -f $W/radio $W/setup $W/last_ssid /tmp/udhcpc.$IF.ip /tmp/udhcpc.$IF.fail
     drv_off
 }
 
-# Резервный режим: Wi-Fi только пока нет связи по кабелю.
+sta_ok() {
+    [ "$(wcli status | sed -n 's/^wpa_state=//p')" = COMPLETED ] && [ -n "$(wlan_ip)" ]
+}
+
+# Фоновый цикл: резервный режим (Wi-Fi только пока нет связи по кабелю) и точка доступа для настройки.
 watch_loop() {
-    local bad=0 good=0 t
+    local bad=0 good=0 lost=0 t radio since
     echo $$ > $W/watch.pid
     while :; do
-        t=$(up)
+        t=$(up) radio= since=
+        [ -f $W/radio ] && read radio since < $W/radio
         if eth_ok; then
-            bad=0
+            bad=0 lost=0
             [ $good = 0 ] && good=$t
-            if [ -f $W/radio ] && [ $((t - good)) -ge $UP_HOLD ]; then
-                log "eth0 is back for ${UP_HOLD} s, backup Wi-Fi off"
-                radio_off
+            if [ -n "$radio" ] && [ $((t - good)) -ge $UP_HOLD ]; then
+                if [ $WIFI_BACKUP = 1 ] || [ $WIFI_MODE = off ]; then
+                    log "eth0 is back for ${UP_HOLD} s, backup Wi-Fi off"
+                    radio_off
+                elif [ -f $W/setup ]; then
+                    log "eth0 is back for ${UP_HOLD} s, setup access point off"
+                    radio_off
+                    radio_on
+                fi
+            elif [ -z "$radio" ] && [ $WIFI_BACKUP = 0 ] && [ $WIFI_MODE != off ]; then
+                radio_on        # включить не вышло — пробуем снова
             fi
             echo "eth $good" > $W/watch
         else
             good=0
             [ $bad = 0 ] && bad=$t
-            if [ ! -f $W/radio ] && [ $((t - bad)) -ge $WIFI_WAIT ]; then
-                log "no link or address on eth0 for ${WIFI_WAIT} s, backup Wi-Fi $WIFI_MODE on"
-                radio_on
+            if [ -z "$radio" ]; then
+                lost=0
+                if [ $((t - bad)) -ge $WIFI_WAIT ]; then
+                    if [ $WIFI_MODE = off ] || [ "$WIFI_MODE$WIFI_SSID$WIFI_SSID2$WIFI_SSID3" = sta ]; then
+                        setup_wanted && setup_on
+                    else
+                        log "no link or address on eth0 for ${WIFI_WAIT} s, Wi-Fi $WIFI_MODE on"
+                        radio_on
+                    fi
+                fi
+            elif [ -f $W/setup ]; then
+                if [ $WIFI_MODE = sta ] && [ -n "$WIFI_SSID$WIFI_SSID2$WIFI_SSID3" ] \
+                    && [ $((t - since)) -ge $SETUP_TRY ] && [ -z "$(ap_clients)" ]; then
+                    log "setup: к точке никто не подключён, пробую сохранённую сеть"
+                    radio_off
+                    radio_on
+                    lost=0
+                fi
+            elif [ "$radio" = sta ] && setup_wanted; then
+                if sta_ok; then lost=0
+                elif [ $lost = 0 ]; then lost=$t
+                elif [ $((t - lost)) -ge $SETUP_WAIT ]; then
+                    log "setup: сеть не подключается ${SETUP_WAIT} с"
+                    setup_on
+                    lost=0
+                fi
             fi
             echo "noeth $bad" > $W/watch
         fi
@@ -325,7 +423,7 @@ do_start() {
     done
     echo 1 > /proc/sys/net/ipv4/conf/all/arp_ignore
     echo 2 > /proc/sys/net/ipv4/conf/all/arp_announce
-    if [ $WIFI_MODE = off ]; then
+    if [ $WIFI_MODE = off ] && ! setup_wanted; then
         log "Wi-Fi off"
         return 0
     fi
@@ -335,16 +433,25 @@ do_start() {
         log "модуль $MOD не загружен (нет $CUSTOM/wifi/$MOD.ko?); Wi-Fi недоступен"
         return 1
     fi
-    if [ $WIFI_BACKUP = 1 ]; then
-        setsid sh "$SVC/wifi.sh" watch < /dev/null > /dev/null 2>&1 &
-        log "Wi-Fi $WIFI_MODE as backup: on after ${WIFI_WAIT} s without eth0"
-    else
-        radio_on
+    local rc=0
+    setup_wanted && setup_creds
+    if [ $WIFI_MODE != off ] && [ $WIFI_BACKUP = 0 ]; then
+        radio_on || rc=1
     fi
+    if [ $WIFI_BACKUP = 1 ] || setup_wanted; then
+        setsid sh "$SVC/wifi.sh" watch < /dev/null > /dev/null 2>&1 &
+    fi
+    if [ $WIFI_MODE = off ]; then
+        log "Wi-Fi не настроен: без кабеля через ${WIFI_WAIT} с — точка доступа '$WIFI_AP_SSID'"
+    elif [ $WIFI_BACKUP = 1 ]; then
+        log "Wi-Fi $WIFI_MODE as backup: on after ${WIFI_WAIT} s without eth0"
+    fi
+    return $rc
 }
 
 # ---------- состояние ----------
 wcli() { wpa_cli -p $CTL -i $IF "$@" 2>/dev/null; }
+wlan_ip() { ip -4 addr show dev $IF 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | head -n1; }
 
 do_status() {
     local radio since state ssid bssid freq rssi link ip clients watch wt apply
@@ -370,19 +477,19 @@ do_status() {
     elif [ "$radio" = ap ]; then
         alive $W/hostapd.pid && state=AP || state=FAILED
         ssid=$WIFI_AP_SSID
-        clients=$(ip neigh show dev $IF 2>/dev/null | grep -cE 'REACHABLE|STALE|DELAY')
+        clients=$(ap_clients | wc -l)
     fi
-    ip=$(ip -4 addr show dev $IF 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | head -n1)
+    ip=$(wlan_ip)
     read watch wt 2>/dev/null < $W/watch
     apply=null
     [ -f $W/apply ] && apply=$(cat $W/apply)
-    printf '{"mode":"%s","backup":%s,"wait":%s,"present":%s,"loaded":%s,"radio":%s,"since":%s,"eth_ok":%s,"eth_down_for":%s,"state":%s,"ssid":%s,"bssid":%s,"freq":%s,"rssi":%s,"linkspeed":%s,"ip":%s,"mac":%s,"clients":%s,"apply":%s}\n' \
+    printf '{"mode":"%s","backup":%s,"wait":%s,"present":%s,"loaded":%s,"radio":%s,"since":%s,"eth_ok":%s,"eth_down_for":%s,"state":%s,"ssid":%s,"bssid":%s,"freq":%s,"rssi":%s,"linkspeed":%s,"ip":%s,"mac":%s,"clients":%s,"setup":%s,"apply":%s}\n' \
         $WIFI_MODE $([ $WIFI_BACKUP = 1 ] && echo true || echo false) $WIFI_WAIT \
         $([ -d /sys/class/net/$IF ] && echo true || echo false) $(loaded && echo true || echo false) \
         "$([ -n "$radio" ] && js "$radio" || echo null)" "$([ -n "$since" ] && echo $(($(up) - since)) || echo null)" \
         $(eth_ok && echo true || echo false) "$([ "$watch" = noeth ] && echo $(($(up) - wt)) || echo null)" \
         "$([ -n "$state" ] && js "$state" || echo null)" "$(js "$ssid")" "$(js "$bssid")" "${freq:-null}" "${rssi:-null}" "${link:-null}" \
-        "$([ -n "$ip" ] && js "$ip" || echo null)" "$(js "$(mac)")" "$clients" "$apply"
+        "$([ -n "$ip" ] && js "$ip" || echo null)" "$(js "$(mac)")" "$clients" $([ -f $W/setup ] && echo true || echo false) "$apply"
 }
 
 do_config() {
@@ -453,11 +560,14 @@ do_scan() {
 
 # Применение с откатом: новый net.conf уже на карте, $1 — старый.
 do_apply() {
-    local old=$1 i radio since state ip why n0
-    n0=$(wc -l < /var/log/messages 2>/dev/null)
+    local old=$1 i radio since state ip why key=0 setup=0
+    [ -f $W/setup ] && setup=1
     echo "{\"state\":\"pending\",\"at\":$(up)}" > $W/apply
     sleep 1                                     # дать CGI отдать ответ до того, как пропадёт Wi-Fi
     do_start
+    # Кабеля нет — включаем и проверяем сразу, не дожидаясь WIFI_WAIT.
+    [ $WIFI_MODE != off ] && [ ! -f $W/radio ] && ! eth_ok && radio_on
+    radio=
     read radio since 2>/dev/null < $W/radio
     why=
     case "$radio" in
@@ -467,19 +577,24 @@ do_apply() {
             sleep 1
             i=$((i + 1))
             state=$(wcli status | sed -n 's/^wpa_state=//p')
-            ip=$(ip -4 addr show dev $IF | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | head -n1)
+            ip=$(wlan_ip)
             [ "$state" = COMPLETED ] && [ -n "$ip" ] && break
-            # Пароль не подошёл дважды — дальше ждать незачем.
-            tail -n +$((${n0:-0} + 1)) /var/log/messages 2>/dev/null | grep -q 'auth_failures=2 .*reason=WRONG_KEY' && break
+            # Неверный пароль: дошло до обмена ключами, и wpa_supplicant временно отключил сеть. В свой лог он
+            # об этом не пишет (сборка без отладки). Сеть одна — дальше ждать незачем.
+            [ "$state" = 4WAY_HANDSHAKE ] && key=1
+            if [ $key = 1 ] && wcli list_networks | grep -q 'TEMP-DISABLED'; then
+                key=2
+                [ -z "$WIFI_SSID2$WIFI_SSID3" ] && break
+            fi
         done
         if [ "$state" != COMPLETED ]; then
             why="not connected in $APPLY_WAIT s (state ${state:-none})"
-            # syslogd мог повернуть файл — тогда просто без уточнения причины.
-            tail -n +$((${n0:-0} + 1)) /var/log/messages 2>/dev/null | grep -q 'reason=WRONG_KEY' && why="wrong password"
+            [ $key = 2 ] && why="wrong password"
         elif [ -z "$ip" ]; then
             why="connected, but no address from DHCP in $APPLY_WAIT s"
         fi
         ;;
+    '') [ $WIFI_MODE = off ] || eth_ok || why="Wi-Fi did not start, see syslog (tag wifi)" ;;
     ap)
         sleep 2
         alive $W/hostapd.pid || why="hostapd failed: $(grep -v VLAN $W/hostapd.log | tail -n1)"
@@ -495,6 +610,8 @@ do_apply() {
         cp "$old" $CUSTOM/etc/net.conf.new && mv -f $CUSTOM/etc/net.conf.new $CUSTOM/etc/net.conf && sync
         do_start
     fi
+    # Настраивали через точку доступа — вернуть её сразу, чтобы телефон увидел причину отказа.
+    [ $setup = 1 ] && ! eth_ok && setup_on
     echo "{\"state\":\"rollback\",\"at\":$(up),\"error\":$(js "$why")}" > $W/apply
 }
 

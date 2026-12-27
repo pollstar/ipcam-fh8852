@@ -43,6 +43,8 @@ FEAT_NPU   := 0
 #   led_brightness=40, max_led_brightness=85, img_day_night_lux=3, img_ircut_delay=5
 # Включать по мере готовности соответствующего hal_*.c: сейчас это заглушки, и с FEAT_*=1
 # приложение просто не стартует. Порядок — после видеотракта.
+# Звук: вывод в hal_audio.c проверен на камере пробником aoprobe и на слух, но speaker.c
+# пока ходит в ALSA мимо HAL — поэтому 0. Захват — заглушки.
 FEAT_AUDIO   := 0
 FEAT_SPEAKER := 0
 # Свет: ipcam-core/src/core/light.c и hal_light.c. Режим — light= в vrec.conf, без него off.

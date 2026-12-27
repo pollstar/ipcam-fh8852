@@ -62,7 +62,7 @@ HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
-                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c)
+                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c aoprobe.c)
 # Подмена ioctl и выделения памяти под вендорские libisp/libispcore: нужна пробникам, которые с ними
 # линкуются (viprobe, memsize, bufmap). В приложении этих библиотек нет, а подмена ioctl задела бы своё.
 SHIM_SRC  := $(addprefix $(APP)/src/plat/, isp_alloc_shim.c isp_bufsize_shim.c isp_ioctl_shim.c)
@@ -99,7 +99,7 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace
+.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace lightprobe ptzprobe aoprobe
 all: $(OUT)/vrec
 
 # ---------- пробник видеотракта ----------
@@ -267,6 +267,12 @@ $(BUILD)/lightprobe: $(APP)/src/plat/lightprobe.c $(APP)/src/hal/hal_light.c | $
 ptzprobe: $(BUILD)/ptzprobe
 $(BUILD)/ptzprobe: $(APP)/src/plat/ptzprobe.c $(APP)/src/hal/hal_ptz.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -o $@
+	@echo "собрано: $@"
+
+# Динамик без vrec: проверяет сам hal_audio.c. Запуск по шагам — в шапке aoprobe.c.
+aoprobe: $(BUILD)/aoprobe
+$(BUILD)/aoprobe: $(APP)/src/plat/aoprobe.c $(APP)/src/hal/hal_audio.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -lm -o $@
 	@echo "собрано: $@"
 
 # ---------- генерация таблиц регистров ISP ----------

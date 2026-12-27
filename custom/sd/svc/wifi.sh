@@ -423,6 +423,7 @@ do_start() {
     done
     echo 1 > /proc/sys/net/ipv4/conf/all/arp_ignore
     echo 2 > /proc/sys/net/ipv4/conf/all/arp_announce
+    [ $WIFI_SETUP = 1 ] && setup_creds      # при любом режиме: имя и пароль точки могли сменить
     if [ $WIFI_MODE = off ] && ! setup_wanted; then
         log "Wi-Fi off"
         return 0
@@ -434,7 +435,6 @@ do_start() {
         return 1
     fi
     local rc=0
-    setup_wanted && setup_creds
     if [ $WIFI_MODE != off ] && [ $WIFI_BACKUP = 0 ]; then
         radio_on || rc=1
     fi
@@ -601,6 +601,8 @@ do_apply() {
         ;;
     esac
     if [ -z "$why" ]; then
+        # Сеть так и не задана (сменили, например, пароль точки) — поднять точку сразу, уже с новыми настройками.
+        [ $setup = 1 ] && [ $WIFI_MODE = off ] && setup_wanted && ! eth_ok && setup_on
         echo "{\"state\":\"ok\",\"at\":$(up)}" > $W/apply
         log "new settings applied (${radio:-radio off})"
         return 0

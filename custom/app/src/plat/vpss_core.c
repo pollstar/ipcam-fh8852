@@ -725,6 +725,55 @@ int vpss_set_frm_ctrl(unsigned chn, unsigned num, unsigned den)
 	return vpss_ioctl(VPSS_SET_FRM_CTRL, arg, "set_frm_ctrl");
 }
 
+/*
+ * Графический слой канала: nr=175, 72 б — FH_VPSS_SetChnGraphV2 стока
+ * (0x335680), в драйвере vpu_set_chn_gosd -> vpu_set_gosd -> vpu_set_logo_reg
+ * (разбор — doc/disasm/c/gosd_isp_ko.c, сторона стока — osd_stock.c).
+ *
+ * ЛОВУШКА: FH_VPSS_SetOsd / SetOsdAddr / OpenOsdtext, на которые указывали
+ * имена, — пустышки и в нашей libdsp, и в стоке (возвращают 0xa0094007,
+ * «не поддерживается»). Рабочий путь один — этот.
+ *
+ * Раскладка (18 слов). Имена полей драйвер называет сам в отказах
+ * vpu_set_gosd; у стока структура та же, только без первого слова и с
+ * переставленными enable и idx:
+ *   [0] chan_idx    [1] logo_idx 0..3   [2] enable
+ *   [3] бит на точку: 1, 2, 4, 8 — индексы палитры, 16, 32 — цвет напрямую
+ *   [4] физадрес картинки — уходит в регистр как есть
+ *   [5] прозрачный цвет включён   [6] прозрачный цвет (16 бит)
+ *   [7] общая альфа включена      [8] общая альфа (8 бит)
+ *   [9] тип RGB16 (3 бита); сток всегда пишет 2
+ *   [10] extmode  [11] dtvmode  [12] rgbmode — по одному биту
+ *   [13] ширина  [14] высота  [15] x  [16] y
+ *   [17] шаг строки в байтах; сток: ((ширина * бит + 63) >> 3) & ~7
+ * Драйвер проверяет, что слой целиком внутри кадра канала, и что канал
+ * открыт (иначе 0x80094008). Перед записью регистров ждёт конца кадра
+ * (vpu_wait_unuse), так что вызов занимает до одного кадра.
+ *
+ * Палитру (nr=179, 524 б) сток шлёт следом двумя вызовами; при 16 битах на
+ * точку она не участвует, и мы её не шлём.
+ */
+#define VPSS_SET_CHN_GOSD   0xc04869afu
+#define GOSD_RGB16_TYPE     2u
+
+int vpss_set_chn_gosd(unsigned chn, unsigned idx, const struct vpss_gosd *g)
+{
+	uint32_t arg[18] = { 0 };
+
+	arg[0] = chn;
+	arg[1] = idx;
+	arg[2] = g->enable;
+	arg[3] = 16;
+	arg[4] = g->paddr;
+	arg[9] = GOSD_RGB16_TYPE;
+	arg[13] = g->width;
+	arg[14] = g->height;
+	arg[15] = g->x;
+	arg[16] = g->y;
+	arg[17] = (g->width * 16u + 63u) >> 3 & ~7u;
+	return vpss_ioctl(VPSS_SET_CHN_GOSD, arg, "set_chn_gosd");
+}
+
 void vpss_chn_down(unsigned chn)
 {
 	uint32_t arg = chn;

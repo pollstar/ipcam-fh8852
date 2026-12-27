@@ -89,6 +89,21 @@ int vpss_open_ycmean(void);
 void vpss_close_ycmean(void);
 int vpss_get_ycmean(uint32_t out[7]);
 
+/*
+ * Графический слой (GOSD, у вендора «logo»): VPU сам подмешивает картинку из
+ * памяти в выходной кадр канала, поэтому она попадает во всё, что из канала
+ * берут — и в H.264, и в JPEG. Слоёв четыре на весь VPU (idx 0..3), каждый
+ * привязан к одному каналу. Разбор — шапка vpss_set_chn_gosd в vpss_core.c.
+ */
+struct vpss_gosd {
+	uint32_t enable;
+	uint32_t paddr;		/* физадрес картинки (libvmm) */
+	uint32_t width, height;	/* точек */
+	uint32_t x, y;		/* в кадре канала; железо берёт чётные */
+};
+/* Картинка — ARGB1555, строки без зазора (шаг = width * 2 байт). */
+int vpss_set_chn_gosd(unsigned chn, unsigned idx, const struct vpss_gosd *g);
+
 /* Свернуть канал: закрыть и выключить. Ошибки игнорируются — это путь выхода. */
 void vpss_chn_down(unsigned chn);
 

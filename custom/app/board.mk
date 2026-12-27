@@ -59,7 +59,7 @@ FEAT_WIFI    := 1
 # ---------- картинка и сеть ----------
 # Включать по мере готовности: функция с FEAT_*=1 обязана работать, а не только собираться.
 FEAT_PHOTO  := 1       # jpeg.ko: src/plat/jpeg_core.c, снимки — ipcam-core/src/core/photo.c
-FEAT_OSD    := 0       # hal_overlay.c — заглушка
+FEAT_OSD    := 1       # слой VPU (GOSD): src/hal/hal_overlay.c
 FEAT_RTSP   := 1       # live555: custom/tools/build_live555.sh
 FEAT_WEBRTC := 1       # mbedTLS и libsrtp: custom/tools/build_webrtc.sh
 

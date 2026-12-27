@@ -47,8 +47,10 @@ FEAT_NPU   := 0
 # Захват — заглушки, поэтому FEAT_AUDIO = 0.
 FEAT_AUDIO   := 0
 FEAT_SPEAKER := 1
-# Свои звуки — там же, где их ищет cgi-bin/api ($CUSTOM/sounds). Стоковых подсказок нет: appfs не смонтирован.
-SPK_SOUNDS   := /mnt/sdcard/custom/sounds
+# Свои звуки — там же, где их ищет cgi-bin/api ($CUSTOM/sounds). Стоковые подсказки вендора лежат в appfs,
+# а он в нашей загрузке не смонтирован — их кладёт на карту custom/tools/get_voices.sh ($CUSTOM/voice).
+SPK_SOUNDS     := /mnt/sdcard/custom/sounds
+SPK_VOICE_DIRS := /mnt/sdcard/custom/voice
 # Свет: ipcam-core/src/core/light.c и hal_light.c. Режим — light= в vrec.conf, без него off.
 FEAT_LIGHT   := 1
 # Wi-Fi atbm603x: драйвер и интерфейсы поднимаются, ассоциацию держал ipcam — своими средствами.

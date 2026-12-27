@@ -11,7 +11,9 @@
  *   — буфер статистики — до вооружения VI: первое прерывание ISP без него роняет ядро (isp_core.c);
  *   — закрыть /dev/isp, не создав группу VPSS, нельзя: vpu_drv_release читает по нулевому указателю. Поэтому
  *     разборка после раннего отказа группу всё-таки создаёт (isp_close);
- *   — кодер останавливается до закрытия канала VPSS, устройства кодера закрываются после него.
+ *   — кодер останавливается до закрытия канала VPSS;
+ *   — /dev/media_process закрывается последним, после /dev/isp: иначе прерывание VPU ходит по освобождённой
+ *     памяти, и остановка через раз роняет ядро (media_consumers.c).
  * Кадры с сенсора идут только после hal_venc_start: конвейер ISP пускается последним, когда кодер уже ждёт.
  *
  * AE и AWB в драйвере этой камеры нет (их вело стоковое приложение), их ведёт поток isp_thread.
@@ -44,6 +46,7 @@
 #define VENC_CHN 0u
 /* Второй канал VPSS — уменьшенный кадр для миниатюр и снимков по HTTP. Память под него драйвер требует в любом
  * случае (vpss_init_mem_all), ёмкость — 704x576. */
+#define SENSOR_QUIET_US 100000          /* дойти кадрам, уже начатым сенсором: два с запасом */
 #define SMALL_CHN 1u
 #define SMALL_W 640u
 #define SMALL_FPS 10
@@ -226,6 +229,13 @@ int hal_vi_start(struct pipe *p)
 void hal_vi_stop(struct pipe *p)
 {
     (void)p;
+    /* Сначала сенсор: без кадров прерывания ISP и VPU не приходят, и драйверы разбираются в тишине. Драйвер VPU
+     * освобождает группу раньше, чем снимает своё прерывание. */
+    if (v.sensor) {
+        isp_sensor_down();
+        usleep(SENSOR_QUIET_US);
+    }
+    v.sensor = 0;
     if (v.jpeg)
         jpeg_down();
     v.jpeg = 0;
@@ -237,12 +247,9 @@ void hal_vi_stop(struct pipe *p)
     v.chn = 0;
     if (v.vpss)
         vpss_close();
-    media_consumers_close();
     isp_close();                        /* смотрит на v.vpss */
     v.vpss = 0;
-    if (v.sensor)
-        isp_sensor_down();
-    v.sensor = 0;
+    media_consumers_close();            /* после /dev/isp */
     if (v.regs)
         isp_core_close();
     v.regs = 0;

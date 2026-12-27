@@ -827,9 +827,9 @@ int main(int argc, char **argv)
 
 	printf("\n-- пуск конвейера --\n");
 	if (isp_core_start() < 0) {
-		media_consumers_close();
 		venc_down();
 		close(ispfd);
+		media_consumers_close();
 		isp_sensor_down();
 		isp_core_close();
 		return 1;
@@ -845,9 +845,9 @@ int main(int argc, char **argv)
 	}
 	printf("\n-- поток с сенсора --\n");
 	if (isp_sensor_kick() < 0) {
-		media_consumers_close();
 		venc_down();
 		close(ispfd);
+		media_consumers_close();
 		isp_sensor_down();
 		isp_core_close();
 		return 1;
@@ -1128,11 +1128,11 @@ after_kick:
 		vpss_chn_down(VPSS_CHN);
 	}
 	vpss_close();
-	/* Потребителей закрываем ПОСЛЕ VPSS: пока канал жив, они могут
-	 * держать его буферы. */
-	media_consumers_close();
+	/* media_process — только после /dev/isp, иначе прерывание VPU ходит по
+	 * освобождённой памяти и роняет ядро (media_consumers.c). */
 	venc_down();
 	close(ispfd);
+	media_consumers_close();
 	isp_sensor_down();
 	isp_core_close();
 	return 0;
@@ -1140,9 +1140,9 @@ after_kick:
 fail_vpss:
 	vpss_close();
 fail_vpss_open:
-	media_consumers_close();
 	venc_down();
 	close(ispfd);
+	media_consumers_close();
 	isp_sensor_down();
 	isp_core_close();
 	return 1;

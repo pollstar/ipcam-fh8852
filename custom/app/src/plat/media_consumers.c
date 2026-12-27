@@ -52,6 +52,17 @@ static const char *const dev_names[MEDIA_CONS_COUNT] = {
 	"/dev/bgm",
 };
 
+/* /dev/media_process обязан закрыться ПОСЛЕДНИМ, после /dev/isp.
+ *
+ * Его последнее закрытие освобождает таблицу объектов целиком (media_object_exit), а драйвер VPU держит на неё
+ * указатели до своего закрытия и на каждом кадре, прямо в прерывании, зовёт по ним функцию
+ * (vpu_check_idle -> media_object_is_buf_used). Если память успели занять — паника. Проверено на камере
+ * 2026-12-27: ядро падало между закрытием media_process и закрытием /dev/isp.
+ *
+ * При аварийном завершении (kill -9, нехватка памяти) файлы закрывает ядро, по возрастанию номеров, а открывается
+ * media_process первым. Поэтому номер у него заведомо больше остальных. */
+#define MEDIA_FD_MIN 250
+
 static int fds[MEDIA_CONS_COUNT] = { -1, -1, -1, -1 };
 
 /* Открывает один /dev/media_process. Звать ДО первого открытия /dev/isp.
@@ -62,8 +73,16 @@ static int fds[MEDIA_CONS_COUNT] = { -1, -1, -1, -1 };
  * кадры идут, а привязка к кодеру отвечает 0x81014102. */
 int media_process_open(void)
 {
-	if (fds[MEDIA_CONS_MEDIA] < 0)
-		fds[MEDIA_CONS_MEDIA] = open(dev_names[MEDIA_CONS_MEDIA], O_RDWR);
+	if (fds[MEDIA_CONS_MEDIA] < 0) {
+		int fd = open(dev_names[MEDIA_CONS_MEDIA], O_RDWR);
+		int high = fd < 0 ? -1 : fcntl(fd, F_DUPFD, MEDIA_FD_MIN);
+
+		if (high >= 0) {
+			close(fd);
+			fd = high;
+		}
+		fds[MEDIA_CONS_MEDIA] = fd;
+	}
 	if (fds[MEDIA_CONS_MEDIA] < 0)
 		fprintf(stderr, "%s: %s\n", dev_names[MEDIA_CONS_MEDIA],
 			strerror(errno));
@@ -82,6 +101,7 @@ int media_consumers_open(void)
 	int i;
 
 	puts("\n-- потребители кадра --");
+	media_process_open();
 	for (i = 0; i < MEDIA_CONS_COUNT; i++) {
 		if (fds[i] >= 0)
 			continue;	/* уже открыт */
@@ -98,12 +118,12 @@ int media_consumers_open(void)
 	return opened;
 }
 
-/* Закрывает всех потребителей. Безопасно звать повторно. */
+/* Закрывает всех потребителей, media_process последним. Звать после закрытия /dev/isp. Безопасно звать повторно. */
 void media_consumers_close(void)
 {
 	int i;
 
-	for (i = 0; i < MEDIA_CONS_COUNT; i++) {
+	for (i = MEDIA_CONS_COUNT - 1; i >= 0; i--) {
 		if (fds[i] >= 0) {
 			close(fds[i]);
 			fds[i] = -1;

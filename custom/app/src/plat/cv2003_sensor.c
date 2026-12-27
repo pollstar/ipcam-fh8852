@@ -272,9 +272,14 @@ static FH_VOID cv2003_reset(FH_VOID)
     (void)reg_write(REG_STREAM, 0x01);
 }
 
+int cv2003_stream_off(void)
+{
+    return reg_write(REG_STREAM, 0x01);
+}
+
 static FH_SINT32 cv2003_deinit(FH_VOID)
 {
-    (void)reg_write(REG_STREAM, 0x01);
+    (void)cv2003_stream_off();
     bus_close();
     st.mode = NULL;
     return 0;

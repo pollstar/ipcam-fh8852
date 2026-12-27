@@ -41,6 +41,9 @@ int cv2003_gain_u6(unsigned gain);
 /* Зеркало и переворот: бит 0 flip, бит 1 mirror. Вместе с isp_core_flipmirror(). */
 int cv2003_flipmirror(unsigned bits);
 
+/* Остановить поток сенсора, ничего больше не трогая. Для сторожа (video_guard.c). */
+int cv2003_stream_off(void);
+
 /* Из cv2003_sensor.c. */
 struct isp_sensor_if;
 extern struct isp_sensor_if *Sensor_Create(void);

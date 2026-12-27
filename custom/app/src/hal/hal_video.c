@@ -40,6 +40,7 @@
 #include "plat/jpeg_core.h"
 #include "plat/media_consumers.h"
 #include "plat/venc_core.h"
+#include "plat/video_guard.h"
 #include "plat/vpss_core.h"
 
 #define VPSS_CHN 0u
@@ -99,12 +100,15 @@ static void vlog(const char *fmt, ...)
 
 int hal_video_init(void)
 {
+    if (video_guard_start(&g_stop) < 0)     /* до первого видеоустройства: прошлый vrec мог ещё не разобраться */
+        return -1;
     return media_process_open() < 0 ? -1 : 0;
 }
 
 void hal_video_deinit(void)
 {
     media_consumers_close();
+    video_guard_end();
     free(v.join);
     v.join = NULL;
     v.join_size = 0;
@@ -236,6 +240,7 @@ void hal_vi_stop(struct pipe *p)
         usleep(SENSOR_QUIET_US);
     }
     v.sensor = 0;
+    video_guard_disarm();               /* дальше кадров нет, а закрытие здесь должно быть последним */
     if (v.jpeg)
         jpeg_down();
     v.jpeg = 0;
@@ -399,6 +404,8 @@ int hal_venc_start(struct pipe *p)
     (void)p;
     if (venc_start(media_consumers_fd(MEDIA_CONS_MEDIA), VPSS_CHN) < 0)
         return -1;
+    if (video_guard_arm() < 0)
+        vlog("no guard: if vrec is killed the kernel may crash");
     if (isp_core_start() < 0 || isp_sensor_kick() < 0)
         return -1;
     v.th_stop = 0;

@@ -155,7 +155,7 @@ spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)
 из env → `boot.scr` с карты → наш initramfs → наше окружение (без стокового ipcam и вендорских
 дыр). Без карты `fatload boot.scr` сбоит и цепочка уходит в чистый сток. Проверено по SSH:
 с картой — `ipcam`/`system_wapper`/`telnetd` НЕ запущены, `appfs` не смонтирован, `cmdline` без
-`quiet` (= загрузка через наш `boot.scr`), работают наш dropbear:22 и httpd:8080.
+`quiet` (= загрузка через наш `boot.scr`), работают наш dropbear:22 и httpd:80.
 
 Собранный `boot.scr` (в КОРНЕ карты, исходник — `custom/boot/boot.cmd`):
 

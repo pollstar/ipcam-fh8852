@@ -257,9 +257,12 @@ end $net.199
 max_leases 100
 lease_file $W/udhcpd.leases
 option subnet 255.255.255.0
+option router $WIFI_AP_IP
+option dns $WIFI_AP_IP
 option lease 3600
 EOF
-    # Без option router: телефон не пускает через камеру интернет и не теряет мобильный.
+    # router и dns обязательны, хотя интернета и DNS-сервера здесь нет. Без них Android считает сеть неполной и
+    # открывает http://<камера> через мобильный интернет: телефон подключён, а страницы нет (видели 2026-12-27).
     touch $W/udhcpd.leases
     # pidfile из конфига busybox не пишет (FEATURE_PIDFILE выключен): -f в фоне и свой pid.
     udhcpd -f -S $W/udhcpd.conf < /dev/null > /dev/null 2>&1 &
@@ -288,6 +291,13 @@ setup_wanted() {
     esac
 }
 
+setup_url() {       # вкладку «Сеть» страница в режиме настройки открывает сама
+    case "${HTTP_PORT:-80}" in
+    80) echo "http://$WIFI_AP_IP" ;;
+    *)  echo "http://$WIFI_AP_IP:$HTTP_PORT" ;;
+    esac
+}
+
 setup_creds() {     # пароль точки, если его нет, и памятка в корне карты
     local n=$CUSTOM/etc/net.conf f=${CUSTOM%/*}/WIFI-SETUP.txt
     if [ "$(printf '%s' "$WIFI_AP_PASS" | wc -c)" -lt 8 ]; then
@@ -301,8 +311,9 @@ setup_creds() {     # пароль точки, если его нет, и пам
 1. Включите камеру без сетевого кабеля и подождите: ${WIFI_WAIT} с, а если сеть уже была задана — до $(((WIFI_WAIT + SETUP_WAIT + 59) / 60)) мин.
 2. Подключите телефон к сети Wi-Fi: $WIFI_AP_SSID
    Пароль: $WIFI_AP_PASS
-   Телефон сообщит, что интернета нет, — оставайтесь в этой сети.
-3. Откройте http://$WIFI_AP_IP:${HTTP_PORT:-80}/#net (логин admin, пароль — как для SSH).
+   Телефон спросит, остаться ли в сети без интернета, — ответьте «да». Не спросил и страница не
+   открывается — выключите на время мобильный интернет.
+3. Откройте $(setup_url) (логин admin, пароль — как для SSH).
 4. Найдите свою сеть, введите её пароль и нажмите «Применить».
 EOF
     cmp -s $W/setup.txt $f || { cp $W/setup.txt $f && sync; } || log "setup: нет записи в $f"
@@ -313,7 +324,7 @@ setup_on() {
     drv_on && ap_start || return 1
     touch $W/setup
     echo "ap $(up)" > $W/radio
-    log "setup: точка доступа '$WIFI_AP_SSID', страница http://$WIFI_AP_IP:${HTTP_PORT:-80}/#net"
+    log "setup: точка доступа '$WIFI_AP_SSID', страница $(setup_url)"
 }
 
 # ---------- включить/выключить радио ----------

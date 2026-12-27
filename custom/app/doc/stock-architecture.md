@@ -294,7 +294,7 @@ cat /proc/driver/mipi                             # счётчики приём�
 |---|---|---|
 | PTZ | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | `ipcam` — через ioctl (`MOTOR_SET_GPIO`, `MOTOR_CALL_POS`, …). GPIO: pan 38,37,42,41, tilt 0,1,2,3; разбор — README, «PTZ: драйвер `motor.ko`». Ход: pan 8000, tilt 1200, home `4849,1003` |
 | Звук | `/dev/rtxbus` → ARC | Кодек ведёт второе ядро; `FH_AC_*` — запросы к нему. ALSA и `/dev/dsp` нет. Сток: A-law 8 кГц, `ao_volume=100`; усилитель — GPIO 26. См. 3.8 |
-| NPU | `/dev/nna` | Исполняет `model/persondet.nbg` (VeriSilicon NBG), кадры получает привязкой `FH_SYS_BindVpu2Nn` |
+| NPU | `/dev/nna` | Исполняет `model/persondet.nbg` (свой формат Fullhan, не VeriSilicon NBG; один класс — человек, вход 512×288), кадры получает привязкой `FH_SYS_BindVpu2Nn` |
 | GPIO | **sysfs**, `/sys/class/gpio/GPIO<N>/value` | Не через `/dev/mem`. Имя каталога `GPIO<N>`, не `gpio<N>`. Номера назначает `ipcam` по модели (`WS03T`) |
 | IR-cut | GPIO 4 и 40 | Импульс 100 мс, см. 3.7 |
 | ИК и белый свет | PWM0 (GPIO 43) и PWM1 (GPIO 44), `/proc/driver/pwm` | ШИМ 100 кГц, см. 3.7 |

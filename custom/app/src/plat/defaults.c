@@ -99,7 +99,7 @@ void board_defaults(struct vrec_cfg *c)
 #endif
 
 #if FEAT_NPU
-    /* nna.ko, модель в формате NBG рядом с приложением. */
+    /* nna.ko, модель в формате Fullhan (.nbg, не VeriSilicon) рядом с приложением. */
     c->npu = 1;
     c->npu_rate = 3;
     c->npu_thr = 50;

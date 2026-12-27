@@ -31,7 +31,8 @@ FEAT_PTZ   := 1
 # грузим сами в local_early (sd/start.local.sh); API — FH_BGM_ADV_* / FH_VPSS_GetBGMData.
 # Выключено до готовности hal_motion.c: сейчас там заглушка, карты движения нет, и зоны молчали бы.
 FEAT_MOTION := 0
-# nna.ko: нейроускоритель VeriSilicon, модель model/persondet.nbg в формате NBG.
+# nna.ko: собственный нейроускоритель Fullhan, модель model/persondet.nbg (один класс — человек).
+# Формат модели свой, с NBG VeriSilicon (V851SE) не совместим.
 # Выключено до готовности hal_npu.c и переноса npu.c в ipcam-core.
 FEAT_NPU   := 0
 

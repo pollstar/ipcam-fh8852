@@ -467,7 +467,7 @@ ARC-сопроцессор, и отпускается только после �
 | `isp.ko` | `/dev/isp`, `/proc/driver/isp`, `/proc/driver/vpu`, `/proc/driver/pinctrl`, `/proc/driver/pwm`, `/proc/driver/clock` | ISP + приём с MIPI CSI (`mipi_proc_help`) + VPU. Тракт от сенсора до YUV: автоэкспозиция/баланс белого, статистика (`ispfb_get_stat`), recovery по сбою (`isp_driver_reset_*`, `isp_driver_recover_hw_reg`) | `vpu_mode:string` (не задаётся при insmod; команды — через `/proc/driver/vpu`, `echo help`) |
 | `enc.ko` | `/dev/enc`, `/proc/driver/enc` | Видеоэнкодер H.264/H.265 (`ENC_CORE`, `fh_register_hevc_callback`, VEU, `fh_rc_*` — rate control, GOP, QP) | `enc_mode:string` (аналогично — через proc) |
 | `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Аппаратный JPEG-энкодер (снапшоты, превью) | `jpeg_mode:string` |
-| `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в формате VeriSilicon NBG | `nna_mode:string` |
+| `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в собственном формате Fullhan (не VeriSilicon NBG) | `nna_mode:string` |
 | `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | Шаговые двигатели PTZ. Управляется ioctl'ами (см. ниже). GPL, `author=wangyx@fullhan.com` | нет |
 | `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: аппаратное моделирование фона (гауссовы смеси `bgm_*GauAttr`, разность кадров) для детекции движения. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
 

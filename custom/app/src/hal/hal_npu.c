@@ -1,17 +1,22 @@
 /*
  * hal_npu.c — нейроускоритель ST426-8M через nna.ko: ЗАГЛУШКИ.
  *
- * nna.ko (/dev/nna) — NPU VeriSilicon, исполняет model/persondet.nbg (формат NBG).
- * Формат тот же, что у V851SE (VIPLite), поэтому разбор выхода сети (src/core/yolo.c:
- * сетка, якоря, NMS, классы COCO) переносится как есть — здесь только подача кадра.
+ * nna.ko (/dev/nna) — собственный ускоритель Fullhan, исполняет model/persondet.nbg.
+ * Расширение .nbg совпадает с VeriSilicon, но формат свой: с V851SE (VIPLite) модели не
+ * взаимозаменяемы. Класс один — человек, вход 512x288 RGB888.
+ *
+ * Это не YOLO, src/core/yolo.c сюда не подходит. Выход — 4 пары тензоров int8 «класс, рамка»
+ * (масштаб 0.0627451, ноль 96), якоря квадратные, всего 12240:
+ *   сетка 32x18: 24 px (плотность 4x4) и 48 px (2x2); сетка 16x9: 96 px (2x2) и 192 px (1).
+ * NMS 0.35. Параметры лежат в секции 4 самой модели.
  *
  * Что предстоит (API — doc/fh_symbols.txt, 15 имён FH_NNA_*):
  *   init    FH_NNA_InitNet, FH_NNA_GetNetInfo (отсюда же вход сети для hal_npu_input_size)
  *   run     FH_SYS_BindVpu2Nn, FH_NNA_SubmitFrame, FH_NNA_DET_Forward / FH_NNA_DET_Process
  *   deinit  FH_NNA_RleaseGraph (так в бинарнике), FH_NNA_DeInitGraph
  *
- * Параметры квантования выхода брать из FH_NNA_GetNetInfo и класть в hal_npu_out:
- * yolo.c по ним переводит int8 в float.
+ * hal_npu_out рассчитан на сырые тензоры YOLO; здесь разбор выхода свой, поэтому перед
+ * реализацией контракт hal_npu.h стоит перевести на готовые рамки.
  */
 #define LOG_TAG "npu"
 

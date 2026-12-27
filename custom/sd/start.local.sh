@@ -109,6 +109,21 @@ seed_random() {
     return 0
 }
 
+# ---------- сторожевой таймер ----------
+# bin/wdog (src/plat/wdog.c) взводит /dev/watchdog: зависшая камера сбрасывается сама через ~35 с. Он же перезагружает её,
+# если приложение должно работать (/tmp/app.want, ставит run.sh), а кадров нет 5 минут.
+# Не взводить — файл etc/wdog.off. Снять на ходу — kill -INT, с -9 камера сбросится.
+start_wdog() {
+    [ -x $CUSTOM/bin/wdog ] || { log "wdog: нет $CUSTOM/bin/wdog — зависшая камера сама не перезагрузится"; return 0; }
+    [ -f $CUSTOM/etc/wdog.off ] && { log "wdog: выключен (etc/wdog.off)"; return 0; }
+    for _p in /proc/[0-9]*/comm; do     # повторный запуск start.sh; pidof в стоковом busybox нет
+        read -r _c 2>/dev/null < $_p && [ "$_c" = wdog ] && return 0
+    done
+    $CUSTOM/bin/wdog -t 16 -a 300 -n 3 -c $CUSTOM/etc/wdog.count \
+        -r "PATH=/tmp/bin:\$PATH; sh $CUSTOM/app/run.sh stop; sync; reboot" < /dev/null > /dev/null 2>&1 &
+    log "wdog: запущен, pid $! (взведён ли — dmesg | grep wdog)"
+}
+
 # ---------- до сети ----------
 local_early() {
     # Паника ядра — перезагрузка через 5 с, а не зависание до снятия питания. Вендорские драйверы видео роняют
@@ -116,6 +131,8 @@ local_early() {
     # это страховка на остальные случаи. Oops тоже считаем паникой: после него видео без перезагрузки всё равно не поднять.
     echo 5 > /proc/sys/kernel/panic
     echo 1 > /proc/sys/kernel/panic_on_oops
+
+    start_wdog              # до модулей ядра: зависание при их загрузке тоже накрыть
 
     seed_random
 

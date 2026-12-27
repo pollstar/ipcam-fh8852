@@ -423,6 +423,10 @@ sync; umount /tmp/etc/config
 Значит, при остановке до `ipcam` (файл `debug`) watchdog не активен; если же его открыть
 самому — кормить записью в `/dev/watchdog` или закрывать с magic close (`V`).
 
+В своей загрузке таймер взводит и кормит `bin/wdog` ([`wdog.c`](custom/app/src/plat/wdog.c)), зависшая камера
+сбрасывается за ~35 с. Снять на ходу — `kill -INT $(pidof wdog)`, не взводить — файл `custom/etc/wdog.off`
+на карте. После `kill -9` камера сбросится.
+
 ## Стоковые модули ядра (`appfs/driver/`)
 
 Все `.ko` собраны под **Linux 4.9.129, `preempt mod_unload ARMv7 p2v8`** — vermagic должен

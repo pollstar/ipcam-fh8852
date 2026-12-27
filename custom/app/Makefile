@@ -62,7 +62,7 @@ HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
-                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c)
+                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c wdog.c)
 # Подмена ioctl и выделения памяти под вендорские libisp/libispcore: нужна пробникам, которые с ними
 # линкуются (viprobe, memsize, bufmap). В приложении этих библиотек нет, а подмена ioctl задела бы своё.
 SHIM_SRC  := $(addprefix $(APP)/src/plat/, isp_alloc_shim.c isp_bufsize_shim.c isp_ioctl_shim.c)
@@ -100,7 +100,18 @@ $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
 .PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace
-all: $(OUT)/vrec
+all: $(OUT)/vrec wdog
+
+# ---------- сторожевой таймер ----------
+# Отдельная программа, запускает её start.local.sh. Статическая: работает закреплённой в памяти, без карты.
+WDOG := $(APP)/out/sd/custom/bin/wdog
+.PHONY: wdog
+wdog: $(WDOG)
+$(WDOG): $(APP)/src/plat/wdog.c | $(BUILD)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -static $< -o $(BUILD)/wdog
+	$(STRIP) -o $@ $(BUILD)/wdog
+	@ls -l $@
 
 # ---------- пробник видеотракта ----------
 # Проверяет на живой камере то, чего реверс дать не может: соответствие «имя поля → смещение»

@@ -73,6 +73,13 @@ load_drivers() {
     for _name in isp enc jpeg nna motor bgm; do
         mod_load $_name || _rc=1
     done
+    # Wi-Fi+BLE: прошивка чипа и весь стек внутри модуля, wifi_bt_comb=1 — как у стока. Последним: без него
+    # видео и кабель работают.
+    if cd $CUSTOM/wifi 2>/dev/null; then
+        mod_load atbm603x_comb_wifi wifi_bt_comb=1 || _rc=1
+    else
+        log "drivers: нет $CUSTOM/wifi — Wi-Fi не будет (custom/tools/get_drivers.sh, затем deploy.sh)"
+    fi
     cd "$_pwd"
     log "drivers: загружены${_loaded:- — ничего, все уже были}"
     return $_rc

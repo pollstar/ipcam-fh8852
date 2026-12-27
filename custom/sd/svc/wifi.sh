@@ -11,14 +11,14 @@
 #   wifi.sh watch             фоновый цикл резервного режима (запускает start)
 #
 # Модуль здесь НЕ выгружается — отличие от V851SE, где radio_off делал rmmod 8188fu и снимал питание
-# по GPIO139. Причины: драйвер atbm603x_comb_wifi комбинированный (Wi-Fi+BLE, стоковый run.sh грузит
-# его с wifi_bt_comb=1 ещё до нашего хука), GPIO питания у этой платы неизвестен, а обратная загрузка
+# по GPIO139. Причины: драйвер atbm603x_comb_wifi комбинированный (Wi-Fi+BLE, его грузит load_drivers
+# из start.local.sh, а при стоковой загрузке — run.sh), GPIO питания у этой платы неизвестен, а обратная загрузка
 # модуля проверяема только на живой камере — при неудаче Wi-Fi пропал бы до перезагрузки. Поэтому
 # radio_on/radio_off поднимают и опускают интерфейс, а ~0,65 МБ памяти драйвера остаются заняты всегда.
 # Если понадобится экономия — сначала проверить insmod/rmmod вручную, кабель при этом не трогать.
 #
-# Программы — стоковые, из /usr/app/wifi: wpa_supplicant 2.0 (единственный бэкенд nl80211, проверено
-# `-h`), wpa_cli 2.0, hostapd 2.6, iwlist/iwconfig. DHCP — busybox с карты (udhcpc, udhcpd).
+# Программы — стоковые, с карты (<CUSTOM>/wifi, кладёт custom/tools/get_drivers.sh): wpa_supplicant 2.0 (единственный бэкенд nl80211, проверено
+# `-h`), wpa_cli 2.0, hostapd 2.6. DHCP — busybox с карты (udhcpc, udhcpd).
 # wpa_passphrase и iw в стоке нет: PSK из пароля считает страница (PBKDF2-SHA1), сети ищет wpa_cli.
 #
 # WIFI_MODE: off | sta (клиент сети) | ap (своя точка доступа). WIFI_BACKUP=1 — включать, только когда
@@ -27,7 +27,7 @@
 # Маршрут по умолчанию через wlan0 — с метрикой 10 (eth0 главнее), DNS от wlan0 — только без адреса на eth0.
 # Второй интерфейс того же чипа здесь называется p2p0 (у V851SE был wlan1, проверено: оба на phy0):
 # на нём ищем сети, когда wlan0 занят точкой доступа.
-PATH=/tmp/bin:/usr/app/wifi:/usr/sbin:/usr/bin:/sbin:/bin   # /usr/app/wifi — стоковые wpa_supplicant, wpa_cli, hostapd
+PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # CUSTOM не зашивается: у каждой платы он свой (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
 # Берём из окружения (его экспортирует start.sh), иначе — от пути скрипта: svc/ внутри CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
@@ -38,13 +38,16 @@ if [ -z "${CUSTOM:-}" ]; then
     CUSTOM=$(cd "$_d/.." 2>/dev/null && pwd)
 fi
 SVC=$CUSTOM/svc
+# wpa_supplicant, wpa_cli, hostapd: с карты; /usr/app/wifi — запасной, есть только при стоковой загрузке.
+export PATH=/tmp/bin:$CUSTOM/wifi:/usr/app/wifi:/usr/sbin:/usr/bin:/sbin:/bin
 W=/tmp/wifi
 IF=wlan0
 IF2=p2p0            # второй интерфейс того же радио: сканирование при занятом wlan0
 CTL=$W/ctl
 UP_HOLD=60          # eth0 снова в порядке столько секунд — резервный Wi-Fi выключается
 APPLY_WAIT=45       # столько ждём подключения после смены настроек
-MOD=atbm603x_comb_wifi      # грузит стоковый run.sh; мы его не выгружаем (см. шапку)
+DRV_WAIT=10         # столько ждём wlan0 после загрузки модуля
+MOD=atbm603x_comb_wifi      # грузит load_drivers; мы его не выгружаем (см. шапку)
 
 log() { logger -t wifi "$*"; }
 # uptime через builtin read, а не cut: служба может быть вызвана из API в окружении без /tmp/bin.
@@ -82,17 +85,21 @@ mac() {
 loaded() { grep -q "^$MOD " /proc/modules; }
 
 # ---------- драйвер ----------
-# Модуль грузит стоковый run.sh (insmod ... wifi_bt_comb=1) до нашего хука, и мы его не трогаем:
-# drv_on только проверяет, что радио на месте, drv_off — ничего не делает (см. шапку).
-# Если стоковая загрузка когда-нибудь уйдёт вместе с run.sh (этап 4.4), insmod надо будет добавить
-# сюда: модуль лежит в /usr/app/wifi/atbm603x_comb_wifi.ko, параметр wifi_bt_comb=1 обязателен,
-# mac80211.ko грузить НЕ надо (у стока эта строка закомментирована — стек внутри модуля).
+# Модуль грузит load_drivers (start.local.sh), и мы его не трогаем: drv_on только проверяет, что радио
+# на месте, drv_off — ничего не делает (см. шапку).
+# Интерфейс появляется позже insmod: чип после сброса определяется на USB и получает прошивку (при загрузке
+# камеры — секунды через полторы после модуля), поэтому ждём до DRV_WAIT с.
 drv_on() {
+    local i=0
+    while [ ! -d /sys/class/net/$IF ] && loaded && [ $i -lt $((DRV_WAIT * 5)) ]; do
+        sleep 0.2
+        i=$((i + 1))
+    done
     [ -d /sys/class/net/$IF ] && { mkdir -p $W; cat /sys/class/net/$IF/address > $W/mac; return 0; }
     if loaded; then
         log "$MOD загружен, но интерфейса $IF нет"
     else
-        log "$MOD не загружен (его грузит стоковый run.sh); Wi-Fi недоступен"
+        log "$MOD не загружен (нет $CUSTOM/wifi/$MOD.ko?); Wi-Fi недоступен"
     fi
     return 1
 }
@@ -152,9 +159,8 @@ sta_start() {
     cat > $W/event.sh <<'EOF'
 #!/tmp/bin/sh
 # wpa_cli -a: $1 — интерфейс, $2 — CONNECTED | DISCONNECTED
-# /usr/app/wifi обязателен: wpa_cli лежит только там (стоковый), и без него SSID не читается —
-# в логе было "connected to ''", а смена сети не сбрасывала аренду DHCP. Проверено на камере.
-PATH=/tmp/bin:/usr/app/wifi:/usr/sbin:/usr/bin:/sbin:/bin
+# PATH достаётся от wifi.sh: в нём каталог с wpa_cli. Без него SSID не читается — в логе было
+# "connected to ''", а смена сети не сбрасывала аренду DHCP. Проверено на камере.
 case "$2" in
 CONNECTED)
     ssid=$(wpa_cli -p /tmp/wifi/ctl -i "$1" status | sed -n 's/^ssid=//p')
@@ -323,9 +329,10 @@ do_start() {
         log "Wi-Fi off"
         return 0
     fi
-    # Радио должно быть на месте: модуль грузит стоковый run.sh, интерфейс появляется сам.
-    if [ ! -d /sys/class/net/$IF ]; then
-        log "нет интерфейса $IF (модуль $MOD $(loaded && echo "загружен" || echo "не загружен")); Wi-Fi недоступен"
+    # Нет модуля — не будет и радио. Самого wlan0 здесь не ждём: в резервном режиме он нужен не сразу,
+    # а в постоянном его дождётся drv_on.
+    if ! loaded; then
+        log "модуль $MOD не загружен (нет $CUSTOM/wifi/$MOD.ko?); Wi-Fi недоступен"
         return 1
     fi
     if [ $WIFI_BACKUP = 1 ]; then

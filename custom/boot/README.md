@@ -44,11 +44,13 @@ cp custom/boot/out/boot.scr custom/boot/out/uRamdisk_prod <карта>/
 `bgm.ko`. Положить на карту:
 
 ```sh
-custom/tools/get_drivers.sh              # из dump/appfs/driver, со сверкой sha256
+custom/tools/get_drivers.sh              # из dump/appfs, со сверкой sha256
 custom/tools/deploy.sh admin@st426       # или --local на вынутую карту
 ```
 
-Драйвера Wi-Fi (`atbm603x_comb_wifi.ko`) и его программ (`/usr/app/wifi`) на карте пока нет.
+Wi-Fi — в `custom/wifi/`: `atbm603x_comb_wifi.ko` (прошивка чипа внутри модуля, отдельного файла нет) и стоковые
+`wpa_supplicant`, `wpa_cli`, `hostapd`. Модуль грузит тот же `load_drivers`, последним. Библиотеки uClibc для
+программ есть в самом initramfs.
 
 ## Откат
 

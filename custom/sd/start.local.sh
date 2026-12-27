@@ -234,6 +234,15 @@ local_late() {
     REC_DEV=/dev/mmcblk0p2
     REC_DIR=/mnt/rec
 
+    # Страница берёт записи и миниатюры статикой /rec/... (www/index.html: recUrl): busybox httpd отдаёт
+    # файлы с Range. Для этого раздел виден и в корне сайта. Без этого архив пуст на вид, хотя файлы есть.
+    rec_www() {
+        _www=$CUSTOM/app/www/rec
+        [ -d $CUSTOM/app/www ] || return 0
+        grep -q " $_www " /proc/mounts && return 0
+        mkdir -p $_www && mount -o bind $REC_DIR $_www || log "rec: bind $REC_DIR на $_www FAILED"
+    }
+
     rec_mount() {
         rm -f /tmp/rec.ready
         # fsck.fat в стоковом busybox нет, в своём он тоже не собран (сборка требует
@@ -245,6 +254,7 @@ local_late() {
         if mount -t vfat -o noatime,nodiratime,errors=remount-ro $REC_DEV $REC_DIR; then
             mkdir -p $REC_DIR/video $REC_DIR/photo
             echo $REC_DIR > /tmp/rec.ready
+            rec_www
             logger -t rec "$REC_DEV mounted on $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')" 2>/dev/null
             log "rec: $REC_DEV на $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')"
         else
@@ -257,6 +267,7 @@ local_late() {
             # Уже смонтирован (повторный запуск start.sh) — только отдать путь.
             mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null
             echo $REC_DIR > /tmp/rec.ready
+            rec_www
             log "rec: $REC_DEV уже смонтирован на $REC_DIR"
         else
             rec_mount > /dev/null 2>&1 &
@@ -267,6 +278,7 @@ local_late() {
         REC_DIR=$CUSTOM/app/vrec
         if mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null; then
             echo $REC_DIR > /tmp/rec.ready
+            rec_www
             log "rec: нет $REC_DEV — пишем в $REC_DIR на системный раздел (мало места; разметьте карту custom/tools/mksd.sh)"
         else
             log "rec: не создать $REC_DIR — записи писать некуда"

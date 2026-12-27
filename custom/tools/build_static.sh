@@ -21,7 +21,7 @@
 #   ../openipc_v851se/firmware/output/buildroot-*/dl/dropbear-openipc/dropbear-2022.82.tar.bz2
 # Конфиг busybox — OpenIPC (general/package/busybox/busybox.config) плюс applet'ы ниже.
 #
-# mdnsd здесь НЕ собирается: mDNS — этап 3.3, после того как заработает сеть.
+# mdnsd собирается отдельно: custom/tools/build_mdnsd.sh.
 # Результат: custom/app/out/sd/custom/bin/{busybox,dropbear} (dropbear multi: dropbear, dropbearkey, scp).
 #
 # О statx: musl 1.2.x на 32-битных платформах зовёт statx (ARM syscall 397) и откатывается

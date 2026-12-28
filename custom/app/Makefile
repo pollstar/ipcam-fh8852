@@ -62,7 +62,7 @@ HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
-                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c bleprobe.c wdog.c aoprobe.c \
+                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c bleprobe.c wdog.c aoprobe.c aiprobe.c \
                  nnaprobe.c npuprobe.c)
 # Подмена ioctl и выделения памяти под вендорские libisp/libispcore: нужна пробникам, которые с ними
 # линкуются (viprobe, memsize, bufmap). В приложении этих библиотек нет, а подмена ioctl задела бы своё.
@@ -95,12 +95,23 @@ $(WRTC)/cppflags $(WRTC_LIBS):
 	@echo "нет mbedTLS и libsrtp в $(WRTC): запустите custom/tools/build_webrtc.sh" >&2; exit 1
 endif
 
+# ---------- vo-aacenc (AAC для микрофона) ----------
+# Собирается один раз: custom/tools/build_aacenc.sh.
+AAC ?= $(APP)/out/aacenc
+ifneq ($(filter 1,$(FEAT_AUDIO)),)
+AAC_LIBS := $(AAC)/lib/libvo-aacenc.a
+$(BUILD)/core_audio.o: CPPFLAGS += @$(AAC)/cppflags
+$(BUILD)/core_audio.o: $(AAC)/cppflags
+$(AAC)/cppflags $(AAC_LIBS):
+	@echo "нет vo-aacenc в $(AAC): запустите custom/tools/build_aacenc.sh" >&2; exit 1
+endif
+
 $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace lightprobe ptzprobe bleprobe aoprobe nnaprobe npuprobe
+.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace lightprobe ptzprobe bleprobe aoprobe aiprobe nnaprobe npuprobe
 all: $(OUT)/vrec wdog
 
 # ---------- сторожевой таймер ----------
@@ -293,6 +304,12 @@ $(BUILD)/aoprobe: $(APP)/src/plat/aoprobe.c $(APP)/src/hal/hal_audio.c | $(BUILD
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -lm -o $@
 	@echo "собрано: $@"
 
+# Микрофон без vrec: включает hal_audio.c целиком. Ключи — в шапке aiprobe.c.
+aiprobe: $(BUILD)/aiprobe
+$(BUILD)/aiprobe: $(APP)/src/plat/aiprobe.c $(APP)/src/hal/hal_audio.c | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -lpthread -lm -o $@
+	@echo "собрано: $@"
+
 # Сеть на ускорителе без vrec: nna_core.c на кадрах из файла. Запуск — в шапке nnaprobe.c.
 nnaprobe: $(BUILD)/nnaprobe
 $(BUILD)/nnaprobe: $(APP)/src/plat/nnaprobe.c $(APP)/src/plat/nna_core.c $(APP)/src/plat/nna_core.h \
@@ -302,8 +319,8 @@ $(BUILD)/nnaprobe: $(APP)/src/plat/nnaprobe.c $(APP)/src/plat/nna_core.c $(APP)/
 
 # Сеть на живом кадре: весь HAL как в vrec, но вместо vrec.o — свой main. Запуск — в шапке npuprobe.c.
 npuprobe: $(BUILD)/npuprobe
-$(BUILD)/npuprobe: $(BUILD)/npuprobe.o $(filter-out %/core_vrec.o,$(CORE_OBJ)) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(BUILD)/libc.so.0
-	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $@
+$(BUILD)/npuprobe: $(BUILD)/npuprobe.o $(filter-out %/core_vrec.o,$(CORE_OBJ)) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(BUILD)/libc.so.0
+	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $@
 	$(STRIP) $@
 	@echo "собрано: $@"
 
@@ -331,11 +348,11 @@ VREC_LD := -Wl,--dynamic-linker=$(VREC_LIBDIR)/libc.so -Wl,-rpath,$(VREC_LIBDIR)
            -Wl,--as-needed -static-libgcc -static-libstdc++ \
            -L$(FH_LIB) -L$(BUILD) -Wl,-rpath-link,$(FH_LIB) -Wl,-rpath-link,$(BUILD)
 
-$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(BUILD)/libc.so.0 | $(OUT)
+$(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(BUILD)/libc.so.0 | $(OUT)
 	@test -f $(FH_LIB)/libvmm.so \
 	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
-	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
+	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
 	$(STRIP) -o $@ $(BUILD)/vrec
 	@mkdir -p $(OUT)/lib
 	@install -m 755 $(FH_LIB)/libvmm.so $$($(CC) -print-file-name=libc.so) $(OUT)/lib/

@@ -118,6 +118,28 @@ void board_defaults(struct vrec_cfg *c)
     c->white_sec = 30;
 #endif
 
+#if FEAT_AUDIO
+    /*
+     * Микрофон выключен, пока его не включат: камера в жилом помещении. Включённый — AAC 16 кГц в поток и файлы.
+     * mic_gain — ступени ARC 0..31 (hal_audio.c), 18 — стоковое (ai_volume=80 * 0.23). Шумоподавление на ARC
+     * включено, как у стока. Подавление эха выключено: в нашей сборке не проверено, без него разговор через
+     * динамик полудуплексный.
+     */
+    snprintf(c->audio, sizeof(c->audio), "%s", "off");
+    c->audio_rate = 16000;
+    c->audio_kbps = 32;
+    c->mic_gain = 18;
+    c->audio_record = 1;
+    c->audio_live = 1;
+    c->ans = 1;
+    c->aec = 0;
+    c->agc = 0;
+    c->agc_target = -20;
+    c->agc_max_gain = 20;
+    c->agc_speed = 6;
+    c->agc_noise_floor = -50;
+#endif
+
 #if FEAT_SPEAKER
     /* Громкость цифровая (speaker.c), аппаратная в hal_audio.c постоянная. 70 — как у V851SE; на слух
      * проверялась только аппаратная 80 через aoprobe. */

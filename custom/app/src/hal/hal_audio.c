@@ -1,9 +1,10 @@
 /*
- * hal_audio.c — звук ST426-8M. Вывод на динамик написан по стоковому ipcam; захват — пока заглушки.
+ * hal_audio.c — звук ST426-8M: динамик и микрофон. Написано по стоковому ipcam.
  *
  * Последовательность снята чтением кода (doc/stock-architecture.md, 3.8; doc/disasm/c/audio_stock.c) и
  * проверена на камере пробником aoprobe (2026-12-27, 8 кГц): команды проходят, вывод идёт в темпе звука.
- * Звучит чисто (тон и стоковая подсказка, громкость 80); 16 кГц не проверено.
+ * Звучит чисто (тон и стоковая подсказка, громкость 80).
+ * Микрофон проверен пробником aiprobe (2026-12-28): 8 и 16 кГц, темп ровный, потерь нет; на слух не проверен.
  *
  * КАК ЭТО УСТРОЕНО У СТОКА. Звуком занимается не Linux, а второе ядро — ARC с RT-Thread
  * (rtthread_arc.bin, его грузит xbus_rpc.ko). ALSA и /dev/dsp нет. FH_AC_* в ipcam — тонкие обёртки:
@@ -15,6 +16,8 @@
  *              ожидание идут без группы, чтобы долгий вызов не запирал остальные
  *   память     ARC отдаёт физический адрес и размер общей области, её отображают через mmap того же
  *              дескриптора; ХВОСТ области — буфер вывода. Кадр копируют туда и шлют команду с длиной
+ *   захват     у стока включается вместе с выводом одной командой (AC_SYNC): общие часы нужны эхоподавлению.
+ *              Пока он идёт, вывод настроен всё время, а hal_ao_start/_stop трогают только громкость и усилитель
  *   усилитель  GPIO 26, включён НУЛЁМ (hw.conf: speaker_level=0). Сток держит его включённым только
  *              на время проигрывания
  *
@@ -46,19 +49,27 @@
 #define AC(n)      (0x01040000u | (n))  /* группа 1 */
 #define AC_INIT       AC(0x04)          /* { внешний_кодек } -> { физадрес, размер, размер буфера вывода } */
 #define AC_SET_CONFIG AC(0x05)
+#define AC_AI_ENABLE  AC(0x06)
+#define AC_AI_DISABLE AC(0x07)
 #define AC_AO_ENABLE  AC(0x08)
 #define AC_AO_DISABLE AC(0x0a)
+#define AC_AI_VOL     AC(0x0f)          /* усиление микрофона: сток ставит 0..23 (громкость * 0.23) */
+#define AC_AI_MICIN   AC(0x10)          /* предусилитель: у стока всегда 2 */
 #define AC_AO_VOL     AC(0x11)          /* аналоговое усиление выхода: сток ставит 4, при громкости 0 — 0 */
 #define AC_AO_DVOL    AC(0x1c)          /* цифровая громкость: сток передаёт 1..100 */
+#define AC_SYNC       AC(0x21)          /* включить захват и вывод разом: общие часы, нужно эхоподавлению */
 #define AC_ALGO       AC(0x22)          /* { что, AI=1/AO=0, длина } + данные */
+#define AC_AI_GET     0x01008000u       /* -> { длина, физадрес в общей области, u64 метка, мкс }; ждёт кадр */
 #define AC_AO_SEND    0x01008002u       /* { длина, физадрес буфера вывода }; ждёт места в очереди */
 #define AC_AO_WAIT    0x01000003u       /* ждёт, пока доиграет */
 
 #define ALGO_GET   0x83u
 #define ALGO_SET   0x04u
 #define ALGO_LEN   0xea                 /* столько сток читает и пишет */
+#define MIC_MAX    31                   /* ступеней усиления микрофона: до 31 громкость растёт */
 
-#define IO_SPK_OUT 2                    /* FH_AC_SPK_OUT; 0 — микрофон */
+#define IO_MIC_IN  0
+#define IO_SPK_OUT 2                    /* FH_AC_SPK_OUT */
 #define PERIOD     320                  /* отсчётов в кадре: у стока так и для 8, и для 16 кГц */
 #define FRAME      (PERIOD * 2)         /* байт */
 #define MAP_MAX    (4u << 20)           /* у стока область 0x9000; больше — в ответе мусор */
@@ -74,7 +85,9 @@ static struct {
     size_t map_len;
     uint8_t *ao;                        /* буфер вывода: хвост общей области */
     uint32_t ao_phys, ao_max;
+    uint32_t phys;                      /* физадрес области: по нему ищутся кадры захвата */
     int on;                             /* вывод включён */
+    int ai_on, ai_rate, ai_vol, ao_rate;    /* захват включён; частоты, с которыми настроен ARC */
     int volume;
     uint8_t carry[FRAME];               /* неполный кадр до следующего вызова */
     unsigned carry_len;
@@ -95,7 +108,8 @@ static void alog(const char *fmt, ...)
 struct xhdr { uint32_t want; uint16_t room, len; };
 
 /*
- * Один запрос. body — тело целиком (команда, итог, параметры), len — его длина, reply — сколько ждём назад.
+ * Один запрос. body — тело целиком (команда, итог, параметры), len — его длина, reply — сколько ждём назад:
+ * ответ ложится в body, места там должно хватать.
  * 0 — выполнено; иначе в логе код: 0x804f.... — транспорт (0x804f0006 — ARC не ответил), 0x8013.... — звук.
  * Это не errno, strerror к ним не применять.
  */
@@ -105,7 +119,7 @@ static int rpc(const char *what, uint32_t *body, unsigned len, unsigned reply)
     uint32_t cmd = body[0];
     int rc;
 
-    if (len > sizeof(m) - sizeof(m.h))
+    if (len > sizeof(m) - sizeof(m.h) || reply > sizeof(m) - sizeof(m.h))
         return -1;
     m.h.want = reply;
     m.h.room = reply;
@@ -119,7 +133,7 @@ static int rpc(const char *what, uint32_t *body, unsigned len, unsigned reply)
         alog("%s (0x%08x): 0x%08x", what, (unsigned)cmd, (unsigned)rc);
         return -1;
     }
-    memcpy(body, m.w + 2, reply > len ? len : reply);
+    memcpy(body, m.w + 2, reply);
     return 0;
 }
 
@@ -184,6 +198,7 @@ static int bus_open(void)
     }
     A.map = p;
     A.map_len = b[4];
+    A.phys = b[3];
     A.ao_max = b[5];
     A.ao = A.map + (b[4] - b[5]);
     A.ao_phys = b[3] + (b[4] - b[5]);
@@ -254,9 +269,66 @@ static int frame_send(const uint8_t *pcm, unsigned len)
     return rpc("AO_SendFrame", b, sizeof(b), sizeof(b));
 }
 
+static int io_config(int io, int rate, int vol)
+{
+    uint32_t cfg[2 + 8] = {
+        AC_SET_CONFIG, 0, (uint32_t)io, (uint32_t)rate, 16 /* бит */, 0 /* PCM */, 1 /* маска каналов */,
+        PERIOD, (uint32_t)vol, 4 /* хвост FH_AC_Set_Config_Ext, у стока всегда 4 */
+    };
+
+    return rpc("AC_Set_Config", cfg, sizeof(cfg), 8);
+}
+
+/* Захват вместе с выводом, как FUN_003126a4 стока. Захват при этом начинается заново. */
+static int sync_start(int ai_rate, int ao_rate)
+{
+    rpc1("AI_Disable", AC_AI_DISABLE, 0);
+    if (io_config(IO_MIC_IN, ai_rate, A.ai_vol))
+        return -1;
+    rpc1("AO_Disable", AC_AO_DISABLE, 0);
+    if (io_config(IO_SPK_OUT, ao_rate, A.volume) || rpc1("AI_AO_SYNC_Enable", AC_SYNC, 0))
+        return -1;
+    A.ai_rate = ai_rate;
+    A.ao_rate = ao_rate;
+    return 0;
+}
+
+/*
+ * Обработка захвата на ARC. Таблица — g_ses_talk_param стока (им он пользуется всегда), слова по 16 бит. ARC держит
+ * её до перезагрузки, поэтому пишется при каждом запуске целиком. Что включают слова, выяснено на камере пробником
+ * aiprobe в тишине, по одному (2026-12-28): 2 — шумоподавление (фон -52 -> -73 dBFS), 3 — АРУ (фон -52 -> -33),
+ * 7 — фильтр низких частот (-52 -> -69, убирает гул). Слова 0 и 1 в тишине не меняют ничего; сток включает их
+ * вместе с остальными, значит, это эхоподавление — вывод по исключению, прямо не проверен.
+ */
+static const int16_t algo_stock[ALGO_LEN / 2] = {
+    1, 2, 1, 1, 0, 0, 0, 4, 0, 0, 40, 100, 165, 4, 10746, 4, 1, 1500, 5638, 3000, 12300, 1, 1, 5, 10, 24, 324,
+    324, 324, 324, 324, 324, 524, 524, 3, 0, 16240, 10240, 0, 30, 20, 13, 20, 1, 1, 24, 10000, 8192, 0, 5154,
+    42, 32, 32, 0, 0, 0, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 6, 10, 6, 0, 0, 0, 0, 0, 1, 10000,
+    2, 2, 1, 20, 1000, 100, 3
+};
+
+static int ai_algo(const struct hal_audio_cfg *c)
+{
+    uint32_t b[5 + (ALGO_LEN + 3) / 4] = { AC_ALGO, 0, ALGO_SET, 1 /* захват */, ALGO_LEN };
+    int16_t *w = (int16_t *)(b + 5);
+
+    memcpy(w, algo_stock, sizeof(algo_stock));
+    if (!c->aec)
+        w[0] = w[1] = 0;
+    if (!c->ans)
+        w[2] = 0;
+    if (!c->agc)
+        w[3] = 0;
+    return rpc("AI_Set_Algo_Param", b, 5 * 4 + ALGO_LEN, 5 * 4 + ALGO_LEN);
+}
+
+static int mic_set(void)
+{
+    return rpc1("AI_MICIN_SetVol", AC_AI_MICIN, 2) || rpc1("AI_SetVol", AC_AI_VOL, (uint32_t)A.ai_vol) ? -1 : 0;
+}
+
 int hal_ao_start(const struct hal_audio_cfg *c)
 {
-    uint32_t cfg[2 + 8];
     int rc = -1;
 
     if (!c || c->channels != 1 || (c->rate != 8000 && c->rate != 16000)) {
@@ -270,24 +342,22 @@ int hal_ao_start(const struct hal_audio_cfg *c)
     }
     if (bus_open())
         goto out;
-    rpc1("AO_Disable", AC_AO_DISABLE, 0);       /* как сток: перед настройкой, итог не важен */
-    cfg[0] = AC_SET_CONFIG;
-    cfg[2] = IO_SPK_OUT;
-    cfg[3] = (uint32_t)c->rate;
-    cfg[4] = 16;                                /* бит */
-    cfg[5] = 0;                                 /* кодирование: PCM */
-    cfg[6] = 1;                                 /* маска каналов */
-    cfg[7] = PERIOD;
-    cfg[8] = (uint32_t)A.volume;
-    cfg[9] = 4;                                 /* хвост FH_AC_Set_Config_Ext, у стока всегда 4 */
-    if (rpc("AC_Set_Config", cfg, sizeof(cfg), 8) || rpc1("AO_Enable", AC_AO_ENABLE, 0))
-        goto out;
+    if (A.ai_on) {                              /* вывод уже включён вместе с захватом */
+        if (A.ao_rate != c->rate && (sync_start(A.ai_rate, c->rate) || mic_set()))
+            goto out;
+    } else {
+        rpc1("AO_Disable", AC_AO_DISABLE, 0);   /* как сток: перед настройкой, итог не важен */
+        if (io_config(IO_SPK_OUT, c->rate, A.volume) || rpc1("AO_Enable", AC_AO_ENABLE, 0))
+            goto out;
+        A.ao_rate = c->rate;
+    }
     A.on = 1;
     A.carry_len = 0;
     if (volume_set(A.volume) || amp(1)) {
         A.on = 0;
         amp(0);
-        rpc1("AO_Disable", AC_AO_DISABLE, 0);
+        if (!A.ai_on)
+            rpc1("AO_Disable", AC_AO_DISABLE, 0);
         goto out;
     }
     rc = 0;
@@ -301,7 +371,7 @@ void hal_ao_stop(void)
     pthread_mutex_lock(&A.mtx);
     amp(0);                                     /* сначала усилитель: выключение кодека иначе щёлкнет. И без
                                                  * start: до первого звука вывод никем не настроен */
-    if (A.fd >= 0 && A.on)
+    if (A.fd >= 0 && A.on && !A.ai_on)
         rpc1("AO_Disable", AC_AO_DISABLE, 0);
     A.on = 0;
     A.carry_len = 0;
@@ -378,20 +448,83 @@ out:
     return rc;
 }
 
-/* ---------- захват: не сделан ---------- */
-/*
- * Команды те же (разобраны там же): настройка с io_type=0, AI_Enable AC(0x06), кадр — 0x01008000,
- * в ответе длина, физадрес внутри общей области и метка времени. Сток включает захват и вывод
- * разом командой AC(0x21) (AI_AO_SYNC_Enable) — при добавлении захвата hal_ao_start придётся с ней согласовать.
- */
+/* ---------- захват ---------- */
 
-int hal_ai_start(const struct hal_audio_cfg *c) { (void)c; return -1; }
-void hal_ai_stop(void) {}
+int hal_ai_start(const struct hal_audio_cfg *c)
+{
+    int rc = -1;
 
+    if (!c || c->channels != 1 || c->codec != HAL_ACODEC_PCM || (c->rate != 8000 && c->rate != 16000)) {
+        alog("ai: only PCM mono 8000 or 16000 Hz");
+        return -1;
+    }
+    pthread_mutex_lock(&A.mtx);
+    if (A.ai_on) {
+        alog("ai: already started");
+        goto out;
+    }
+    A.ai_vol = c->mic_gain < 0 ? 0 : c->mic_gain > MIC_MAX ? MIC_MAX : c->mic_gain;
+    if (bus_open() || ai_algo(c) || sync_start(c->rate, A.on ? A.ao_rate : 16000))
+        goto out;
+    A.ai_on = 1;
+    if (mic_set() || (A.on && volume_set(A.volume))) {
+        A.ai_on = 0;
+        rpc1("AI_Disable", AC_AI_DISABLE, 0);
+        goto out;
+    }
+    rc = 0;
+out:
+    pthread_mutex_unlock(&A.mtx);
+    return rc;
+}
+
+void hal_ai_stop(void)
+{
+    pthread_mutex_lock(&A.mtx);
+    if (A.ai_on) {
+        rpc1("AI_Disable", AC_AI_DISABLE, 0);
+        if (!A.on)
+            rpc1("AO_Disable", AC_AO_DISABLE, 0);
+        A.ai_on = 0;
+    }
+    pthread_mutex_unlock(&A.mtx);
+}
+
+int hal_ai_gain(int g)
+{
+    int rc;
+
+    pthread_mutex_lock(&A.mtx);
+    A.ai_vol = g < 0 ? 0 : g > MIC_MAX ? MIC_MAX : g;
+    rc = A.ai_on ? mic_set() : 0;
+    pthread_mutex_unlock(&A.mtx);
+    return rc;
+}
+
+/* Метка — начало кадра, мкс от тех же часов, что у видео (PTS_NOW в /proc/driver/vpu); CLOCK_MONOTONIC они
+ * опережают на ~3.2 с. Без A.mtx: команда ждёт кадр (20-40 мс), вывод звука её ждать не должен. Кадр копируется сразу:
+ * сколько ARC его держит, неизвестно, сток копирует так же. */
 int hal_ai_get(const void **data, unsigned *len, uint64_t *pts_us, int timeout_ms)
 {
-    (void)data; (void)len; (void)pts_us; (void)timeout_ms;
-    return -1;
+    static int16_t frame[2048];
+    uint32_t b[6] = { AC_AI_GET, 0, 0, 0, 0, 0 };
+    uint32_t off;
+
+    (void)timeout_ms;                           /* срок задаёт драйвер */
+    if (!A.ai_on || rpc("AI_GetFrame", b, 8, sizeof(b)))
+        return -1;
+    off = b[3] - A.phys;
+    if (!b[2])
+        return 0;
+    if (b[2] > sizeof(frame) || off >= A.map_len || b[2] > A.map_len - off) {
+        alog("AI_GetFrame: bad frame: phys 0x%08x len %u", (unsigned)b[3], (unsigned)b[2]);
+        return -1;
+    }
+    memcpy(frame, A.map + off, b[2]);
+    *data = frame;
+    *len = b[2];
+    *pts_us = (uint64_t)b[5] << 32 | b[4];
+    return 1;
 }
 
 void hal_ai_release(void) {}

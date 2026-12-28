@@ -745,6 +745,7 @@ custom/            своё: config-init.sh, регистры сенсора cv2
   custom/tools/build.sh core-info   # что включено этой платой
   custom/tools/build_live555.sh     # один раз: live555 для RTSP
   custom/tools/build_webrtc.sh      # один раз: mbedTLS и libsrtp для WebRTC
+  custom/tools/build_aacenc.sh      # один раз: vo-aacenc, кодер AAC для микрофона
   custom/tools/build.sh             # сборка в контейнере
   ```
 

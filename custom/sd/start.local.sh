@@ -215,7 +215,74 @@ local_early() {
 }
 
 # ---------- перед приложением ----------
+# ---------- определение типа камеры по заводскому config (mtd3) ----------
+# У экземпляров WS03T на одном SoC РАЗНОЕ железо (проверено: ход PTZ 2770 против 8000,
+# направления осей, схема ламп). Заводской config (jffs2, mtd3) хранит это в hw.conf и
+# присутствует на любой камере. Наше окружение его не монтирует штатно (берём свой net.conf
+# с карты), но для автоопределения монтируем ro на миг и читаем.
+#
+# ЧТО ДЕЛАЕМ:
+#  - все железные параметры hw.conf пишем в $CUSTOM/hw.detected и в лог как ПОДСКАЗКИ;
+#  - АВТОПРИМЕНЯЕМ только то, что маппится в наш конфиг один-к-одному и проверено:
+#    max_ptz_horizontal_step -> ptz_pan_steps, max_ptz_vertical_step -> ptz_tilt_steps.
+#    Прочее (ptz_*_convert, скорости, lamp_type, ircut) у нас устроено иначе (своя модель
+#    light, направление осей знаком шагов) — слепой перенос сломал бы поведение, поэтому
+#    только показываем, настраивается осознанно в vrec.conf.
+#  - автозначение дописываем в vrec.conf ТОЛЬКО если ключа там ещё нет: ручная правка и
+#    HTTP API (conf_write сохраняет чужие ключи) имеют приоритет навсегда.
+HW_MTD=/dev/mtdblock3
+hw_detect() {
+    local mnt=/tmp/factory_cfg hw pan tilt
+
+    [ -b $HW_MTD ] || { log "hw: нет $HW_MTD — определение типа пропущено"; return 0; }
+    mkdir -p $mnt
+    if ! mount -t jffs2 -o ro $HW_MTD $mnt 2>/dev/null; then
+        log "hw: не смонтировать заводской config ($HW_MTD) — тип не определён"
+        return 0
+    fi
+    hw=$mnt/hw.conf
+    if [ ! -f $hw ]; then
+        log "hw: в заводском config нет hw.conf — тип не определён"
+        umount $mnt 2>/dev/null; return 0
+    fi
+
+    # Подсказки: все железные ключи на карту и в лог (значения — как есть у вендора).
+    tr -d '\r' < $hw > $CUSTOM/hw.detected
+    log "hw: заводской hw.conf -> $CUSTOM/hw.detected (подсказки по железу)"
+    for k in max_ptz_horizontal_step max_ptz_vertical_step ptz_horizontal_convert \
+             ptz_vertical_convert ptz_horizontal_speed ptz_vertical_speed lamp_type \
+             infraredlamp_level whitelamp_level ircut_convert; do
+        v=$(sed -n "s/^$k=\([^ #]*\).*/\1/p" $hw | tr -d '\r' | tail -n1)
+        [ -n "$v" ] && log "hw:   $k=$v"
+    done
+
+    # Автоприменение PTZ-хода (единственный точный маппинг).
+    pan=$(sed -n 's/^max_ptz_horizontal_step=\([0-9]*\).*/\1/p' $hw | tail -n1)
+    tilt=$(sed -n 's/^max_ptz_vertical_step=\([0-9]*\).*/\1/p' $hw | tail -n1)
+    umount $mnt 2>/dev/null
+
+    local vc=$CUSTOM/app/vrec.conf
+    [ -f $vc ] || : > $vc
+    hw_apply() {    # hw_apply <ключ> <значение> <мин> <макс>: дописать в vrec.conf, если ключа там ещё нет
+        local key=$1 val=$2 lo=$3 hi=$4
+        [ -n "$val" ] || return 0
+        [ "$val" -ge "$lo" ] 2>/dev/null && [ "$val" -le "$hi" ] 2>/dev/null || {
+            log "hw: $key=$val вне $lo..$hi — не применяю"; return 0; }
+        if grep -q "^[[:space:]]*$key=" $vc 2>/dev/null; then
+            log "hw: $key уже задан в vrec.conf — заводское ($val) не навязываю"
+        else
+            echo "$key=$val" >> $vc && log "hw: применил $key=$val (из заводского hw.conf)"
+        fi
+    }
+    hw_apply ptz_pan_steps  "$pan"  100 8000
+    hw_apply ptz_tilt_steps "$tilt"  50 8000
+    return 0
+}
+
 local_late() {
+    # Определение типа камеры (заводской hw.conf) — до запуска приложения в start.sh.
+    hw_detect
+
     # Диагностика на карту: шелла на камере может не быть, данные смотрим на ПК.
     # Состав — под это железо (модули Fullhan, ARC-сопроцессор, сенсор cv2003, моторы).
     {

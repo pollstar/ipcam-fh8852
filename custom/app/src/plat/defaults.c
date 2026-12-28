@@ -85,16 +85,20 @@ void board_defaults(struct vrec_cfg *c)
 
 #if FEAT_PTZ
     /*
-     * Поворотная платформа. Ход стоковый (hw.conf: max_ptz_horizontal_step, max_ptz_vertical_step) и проверен по
-     * кадрам 2026-12-26: от упора до упора pan ~8200 шагов, tilt 1200.
+     * Поворотная платформа. pan — стоковый ход (hw.conf: max_ptz_horizontal_step), по кадрам от упора до упора ~8200.
+     * tilt — меньше стоковых 1200: голова упирается на ~1115 (замер 2026-12-29), а в упоре счёт шагов сбивается.
      * Градусы — оценка, их знает только показ в API, на управление не влияют.
      * ptz_period — в 0.1 мс на шаг pan, 20 — стоковая скорость (hal_ptz.c).
      */
     c->ptz = 1;
     c->ptz_pan_steps = 8000;
-    c->ptz_tilt_steps = 1200;
+    c->ptz_tilt_steps = 1100;
+    /* Сдвиг сцены, 1e-5 кадра на шаг, для зон и масок (замер по кадрам 2026-12-29, rotate=1: знаки обратные видимым).
+     * pan — для tilt от 780; выше к потолку меньше: 36 при 650, 31 при 500. */
+    c->ptz_pan_shift = -44;
+    c->ptz_tilt_shift = 213;
     c->ptz_pan_deg = 350;
-    c->ptz_tilt_deg = 100;
+    c->ptz_tilt_deg = 92;
     c->ptz_period = 20;
 #endif
 

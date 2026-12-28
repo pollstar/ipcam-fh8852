@@ -275,6 +275,8 @@ hw_detect() {
         fi
     }
     hw_apply ptz_pan_steps  "$pan"  100 8000
+    # Заводские 1200 больше настоящего хода: упор на ~1115 (замер 2026-12-29), за ним счёт шагов сбивается.
+    [ "$tilt" = 1200 ] && tilt=1100
     hw_apply ptz_tilt_steps "$tilt"  50 8000
     return 0
 }

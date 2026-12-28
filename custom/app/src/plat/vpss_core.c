@@ -97,6 +97,7 @@
 #define VPSS_QUERY_USE_CACHE 0xc00469b5u /* nr=181, 4 б — FH_VPSS_QueryUseCache 0x334870 */
 #define VPSS_SET_VO_MODE    0xc00869a4u /* nr=164,  8 б */
 #define VPSS_GET_CHN_FRAME  0xc0686970u /* nr=112, 104 б — FH_VPSS_GetChnFrame_Ex 0x333e90 */
+#define VPSS_GET_BGM_DATA   0xc02069a0u /* nr=160,  32 б — FH_VPSS_GetBGMData, vpu_get_bgm_data в isp.ko */
 #define VPSS_UNLOCK_FRAME   0xc0086976u /* nr=118,   8 б — FH_VPSS_UnlockChnFrameAdv 0x334518 */
 
 /* Из libvmm. Заголовка в SDK нет, сигнатура и раскладка сняты с кода самой
@@ -639,6 +640,21 @@ int vpss_release_frame(unsigned chn, uint32_t index)
 {
 	uint32_t arg[2] = { chn, index };
 	return vpss_ioctl(VPSS_UNLOCK_FRAME, arg, "unlock_frame");
+}
+
+/* Ответ: {w, h, физ, вирт, размер, байт в строке, pts}. Номер канала драйвер не читает: всегда нулевой. */
+int vpss_get_bgm(struct vpss_luma *out)
+{
+	uint32_t a[8] = { 0 };
+
+	if (vpss_ioctl(VPSS_GET_BGM_DATA, a, "get_bgm_data") != 0)
+		return -1;
+	out->w = a[0];
+	out->h = a[1];
+	out->paddr = a[2];
+	out->stride = a[5];
+	out->pts = a[6] | (uint64_t)a[7] << 32;
+	return 0;
 }
 
 /* Прочитать атрибуты входа и ЗАОДНО разморозить видео.

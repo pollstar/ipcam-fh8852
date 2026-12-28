@@ -66,6 +66,15 @@ struct vpss_frame {
 int vpss_get_frame(unsigned chn, unsigned timeout_ms, struct vpss_frame *out);
 int vpss_release_frame(unsigned chn, uint32_t index);
 
+/* Кадр яркости канала 0, уменьшенный в 8 раз, — вход для bgm.ko. VPU пишет его сам, буферы (три, по кругу) драйвер
+ * выделяет вместе с каналом. Ждёт СЛЕДУЮЩИЙ кадр, до секунды; возвращать буфер не нужно. */
+struct vpss_luma {
+	uint32_t w, h, stride;
+	uint32_t paddr;
+	uint64_t pts;
+};
+int vpss_get_bgm(struct vpss_luma *out);
+
 /* Прочитать атрибуты входа. Побочный эффект, ради которого это и нужно:
  * драйвер при этом размораживает видео (vpu_unfreeze_video) — снимает
  * признак [группа+0x318] и включает открытые каналы. Сток зовёт регулярно.

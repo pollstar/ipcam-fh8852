@@ -469,7 +469,7 @@ ARC-сопроцессор, и отпускается только после �
 | `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Аппаратный JPEG-энкодер (снапшоты, превью) | `jpeg_mode:string` |
 | `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в собственном формате Fullhan (не VeriSilicon NBG) | `nna_mode:string` |
 | `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | Шаговые двигатели PTZ. Управляется ioctl'ами (см. ниже). GPL, `author=wangyx@fullhan.com` | нет |
-| `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: аппаратное моделирование фона (гауссовы смеси `bgm_*GauAttr`, разность кадров) для детекции движения. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
+| `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: сравнение кадра с опорным для детекции движения. Гауссовы смеси (`bgm_*GauAttr`) в коде есть, но в FH8852V201 выключены по версии блока. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
 
 #### PTZ: драйвер `motor.ko`
 

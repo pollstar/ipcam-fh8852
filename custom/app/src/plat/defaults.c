@@ -97,6 +97,7 @@ void board_defaults(struct vrec_cfg *c)
      * pan — для tilt от 780; выше к потолку меньше: 36 при 650, 31 при 500. */
     c->ptz_pan_shift = -44;
     c->ptz_tilt_shift = 213;
+    c->ptz_tilt_backlash = 36;          /* замер по кадрам 2026-12-29: 34–36 шагов */
     c->ptz_pan_deg = 350;
     c->ptz_tilt_deg = 92;
     c->ptz_period = 20;

@@ -43,9 +43,10 @@
 #define MAX_FDS 16
 #define NAME "vguard"
 
-/* Порядок закрытия: media_process после /dev/isp (media_consumers.c), память кадров последней. */
+/* Порядок закрытия: сеть первой — пока сторож ждал кадры, её последний прогон (~85 мс) закончился, а память кадра
+ * и весов ещё цела; media_process после /dev/isp (media_consumers.c), память кадров последней. */
 static const char *const devs[] = {
-	"/dev/isp", "/dev/enc", "/dev/jpeg", "/dev/bgm", "/dev/media_process", "/dev/vmm_userdev",
+	"/dev/nna", "/dev/isp", "/dev/enc", "/dev/jpeg", "/dev/bgm", "/dev/media_process", "/dev/vmm_userdev",
 };
 #define NDEVS (sizeof(devs) / sizeof(devs[0]))
 

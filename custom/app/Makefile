@@ -62,7 +62,8 @@ HAL_SRC  := $(wildcard $(APP)/src/hal/*.c)
 PROBE_SRC := $(addprefix $(APP)/src/plat/, \
                  firstframe.c viprobe.c memsize.c memtest.c bufmap.c ispown.c \
                  framegrab.c ispdump.c ispoke.c memdump.c detectwatch.c snsregs.c \
-                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c bleprobe.c wdog.c aoprobe.c)
+                 ispdetect.c ispspy.c isptrace.c lightprobe.c ptzprobe.c bleprobe.c wdog.c aoprobe.c \
+                 nnaprobe.c npuprobe.c)
 # Подмена ioctl и выделения памяти под вендорские libisp/libispcore: нужна пробникам, которые с ними
 # линкуются (viprobe, memsize, bufmap). В приложении этих библиотек нет, а подмена ioctl задела бы своё.
 SHIM_SRC  := $(addprefix $(APP)/src/plat/, isp_alloc_shim.c isp_bufsize_shim.c isp_ioctl_shim.c)
@@ -99,7 +100,7 @@ $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
 $(BUILD)/%.o: $(APP)/src/plat/%.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
-.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace lightprobe ptzprobe bleprobe aoprobe
+.PHONY: all headers clean firstframe viprobe ispown sensor-regs isp-regs framegrab isptrace lightprobe ptzprobe bleprobe aoprobe nnaprobe npuprobe
 all: $(OUT)/vrec wdog
 
 # ---------- сторожевой таймер ----------
@@ -290,6 +291,20 @@ $(BUILD)/bleprobe: $(APP)/src/plat/bleprobe.c | $(BUILD)
 aoprobe: $(BUILD)/aoprobe
 $(BUILD)/aoprobe: $(APP)/src/plat/aoprobe.c $(APP)/src/hal/hal_audio.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -lm -o $@
+	@echo "собрано: $@"
+
+# Сеть на ускорителе без vrec: nna_core.c на кадрах из файла. Запуск — в шапке nnaprobe.c.
+nnaprobe: $(BUILD)/nnaprobe
+$(BUILD)/nnaprobe: $(APP)/src/plat/nnaprobe.c $(APP)/src/plat/nna_core.c $(APP)/src/plat/nna_core.h \
+                   $(BUILD)/libc.so.0 | $(BUILD)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(filter %.c,$^) $(VREC_LD) -lvmm -o $@
+	@echo "собрано: $@"
+
+# Сеть на живом кадре: весь HAL как в vrec, но вместо vrec.o — свой main. Запуск — в шапке npuprobe.c.
+npuprobe: $(BUILD)/npuprobe
+$(BUILD)/npuprobe: $(BUILD)/npuprobe.o $(filter-out %/core_vrec.o,$(CORE_OBJ)) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(BUILD)/libc.so.0
+	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $@
+	$(STRIP) $@
 	@echo "собрано: $@"
 
 # ---------- генерация таблиц регистров ISP ----------

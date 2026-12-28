@@ -99,12 +99,12 @@ void board_defaults(struct vrec_cfg *c)
 #endif
 
 #if FEAT_NPU
-    /* nna.ko, модель в формате Fullhan (.nbg, не VeriSilicon) рядом с приложением. */
+    /* nna.ko, модель в формате Fullhan (.nbg, не VeriSilicon): custom/tools/get_model.sh. */
     c->npu = 1;
     c->npu_rate = 3;
     c->npu_thr = 50;
     c->npu_photo = 1;
-    snprintf(c->npu_model, sizeof(c->npu_model), "%s", "model/persondet.nbg");
+    snprintf(c->npu_model, sizeof(c->npu_model), "%s", "/mnt/sdcard/custom/app/models/persondet.nbg");
     snprintf(c->npu_classes, sizeof(c->npu_classes), "%s", "person");
 #endif
 

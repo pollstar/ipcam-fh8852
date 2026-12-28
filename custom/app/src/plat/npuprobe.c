@@ -76,6 +76,8 @@ static int look(struct pipe *p, double sec, float thr)
 		struct hal_npu_result r;
 		int rc = hal_npu_run(p, thr, NULL, &r);
 
+		if (rc == 1)
+			hal_npu_release(p);
 		none += rc == 0;
 		bad += rc < 0;
 		if (rc != 1)
@@ -131,14 +133,14 @@ int main(int argc, char **argv)
 		sleep(2);
 		printf("до сети: кодер %.1f к/с\n", (frames - f0) / 2.0);
 	}
-	if (hal_npu_init(argv[1]))
+	if (hal_npu_init(argv[1]) || hal_npu_open(p))
 		goto stop;
 	rc = look(p, atof(argv[2]), 0.3f);
 	if (argc > 3)
 		dump(argv[3]);
 	hal_npu_deinit();
 	puts("-- повторный запуск сети");
-	rc |= hal_npu_init(argv[1]) || look(p, 3, 0.3f);
+	rc |= hal_npu_init(argv[1]) || hal_npu_open(p) || look(p, 3, 0.3f);
 	hal_npu_deinit();
 stop:
 	p->stop = 1;

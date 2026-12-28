@@ -33,8 +33,8 @@ FEAT_PTZ   := 1
 FEAT_MOTION := 0
 # nna.ko: собственный нейроускоритель Fullhan, модель model/persondet.nbg (один класс — человек).
 # Формат модели свой, с NBG VeriSilicon (V851SE) не совместим.
-# Выключено до готовности hal_npu.c и переноса npu.c в ipcam-core.
-FEAT_NPU   := 0
+# Модель вендорская, на карту её кладёт custom/tools/get_model.sh.
+FEAT_NPU   := 1
 
 # ---------- периферия ----------
 # Железо есть — подтверждено стоковым config (dump/config/ipcam.conf, hw.conf):

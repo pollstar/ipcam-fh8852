@@ -243,6 +243,11 @@ if __name__ == '__main__':
     ap.add_argument('--out', default='custom/app/src/plat/isp_nr_stock.h')
     a = ap.parse_args()
     live = read_live(a.live)
+    # Регуляторы смотрят на обходы модулей: setNr3dMtParam связывает резкость с детектором движения
+    # NR3D, только если NR3D не в обходе. Срез мог быть снят до включения шумоподавления, поэтому
+    # ставим то состояние, в котором таблицы будут работать: NR3D, NR2D, YNR, CNR и APC включены.
+    live[0x28] = live.get(0x28, 0) & ~(1 << 16 | 1 << 17)
+    live[0x2c] = live.get(0x2c, 0) & ~(1 << 3 | 1 << 4 | 1 << 5)
 
     w = []
     w.append('/* Создан custom/tools/gen_isp_nr.py — руками не править.')

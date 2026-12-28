@@ -101,6 +101,7 @@ custom/tools/build_mdnsd.sh         # http://st426.local
 # файлы из dump/appfs
 custom/tools/get_drivers.sh         # модули ядра, прошивка ARC, Wi-Fi
 custom/tools/get_model.sh           # модель детекции людей
+custom/tools/get_sensor.sh          # заводские профили картинки сенсора (день и ночь)
 custom/tools/get_voices.sh          # голосовые подсказки: en (по умолчанию), zh, tone
 
 # приложение и сторожевой таймер wdog

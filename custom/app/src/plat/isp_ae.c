@@ -211,6 +211,11 @@ void isp_ae_close(void)
  * Выбрать режим и вернуть цель для него. need — экспозиция, при которой
  * яркость равна обычной цели.
  */
+void isp_ae_set_target(unsigned target)
+{
+	ae.target = target ? target : TARGET_DEFAULT;
+}
+
 static unsigned pick_target(uint32_t need)
 {
 	const uint32_t first = FLICKER_LINES(1) * GAIN_MIN;

@@ -36,6 +36,7 @@
 #include "plat/isp_ae.h"
 #include "plat/isp_awb.h"
 #include "plat/isp_core.h"
+#include "plat/isp_iq.h"
 #include "plat/isp_sensor.h"
 #include "plat/jpeg_core.h"
 #include "plat/media_consumers.h"
@@ -52,6 +53,12 @@
 #define SMALL_W 640u
 #define SMALL_FPS 10
 #define ISP_BUFS 2u                     /* буферов кадра у ISP */
+/* Заводской профиль картинки: на карту его кладёт custom/tools/get_sensor.sh. */
+#ifndef ISP_IQ_DIR
+#define ISP_IQ_DIR "/mnt/sdcard/custom/app/sensor"
+#endif
+#define ISP_IQ_DAY ISP_IQ_DIR "/cv2003_mipi_attr.hex"
+#define ISP_IQ_NIGHT ISP_IQ_DIR "/cv2003_mipi_night_attr.hex"
 #define MIPI_RATE_CODE 9u               /* 800..999 Мбит/с, как у стока */
 
 /* Поток ISP: оборот раз в кадр сенсора. Экспозиция и баланс — раз в 8 оборотов и вразбивку: измерение отстаёт
@@ -150,6 +157,10 @@ static int isp_up(int rot180, uint32_t *w, uint32_t *h)
     v.regs = 1;
     v.sensor = 1;                       /* и после неудачи: подъём мог остановиться на полпути */
     isp_core_flipmirror(rot180 ? 3 : 0);
+    if (isp_iq_load(ISP_IQ_DAY, 0) < 0) /* до isp_core_start: профиль решает, включён ли DRC */
+        vlog("no sensor profile: gamma and DRC stay on built-in tables");
+    else if (isp_iq_load(ISP_IQ_NIGHT, 1) < 0)
+        vlog("no night sensor profile: the day one stays in IR mode");
     /* Регистр переживает перезапуск vrec, поэтому 0 тоже пишется. */
     if (isp_sensor_up(w, h) < 0 || cv2003_flipmirror(rot180 ? 3 : 0) < 0 || isp_mipi_init(sensor_lanes(), MIPI_RATE_CODE, 0) < 0 || isp_core_init(*w, *h) < 0)
         return -1;
@@ -260,8 +271,8 @@ void hal_vi_stop(struct pipe *p)
     v.regs = 0;
 }
 
-/* Ночь с ИК — ч/б: без фильтра кадр пурпурный. Остальное от дневного профиля: отдельные ночные таблицы стока
- * (cv2003_mipi_night_attr.hex) не разобраны. Баланс белого на это время замирает (isp_thread): под ИК он ушёл бы
+/* Ночь с ИК — ч/б: без фильтра кадр пурпурный. Заводской ночной профиль (своя гамма, шумоподавление, резкость,
+ * цель экспозиции) ставит isp_thread, заметив v.mono: драйвер и регистры на ходу трогает только он. Баланс белого на это время замирает (isp_thread): под ИК он ушёл бы
  * далеко, и утренний кадр начинался бы с чужого цвета. */
 void hal_isp_load_cfg(const struct pipe *p, int ir_mode)
 {
@@ -305,14 +316,25 @@ static void rotate_step(void)
 
 static void *isp_thread(void *arg)
 {
-    int ae = isp_ae_init(0) == 0;       /* 0 — цель по умолчанию */
+    int ae = isp_ae_init(isp_iq_ae_target()) == 0;   /* 0 (профиля нет) — цель по умолчанию */
     unsigned n, errs = 0, awb_from = 0;
+    int night = 0;                      /* какой профиль стоит: 0 дневной, 1 ночной */
 
     (void)arg;
     if (!ae)
         vlog("auto exposure is off");
     isp_awb_init();
-    isp_core_nr_by_gain(64);
+    if (!isp_iq_loaded()) {
+        isp_core_nr_by_gain(64);
+    } else {
+        struct isp_awb_info wi;
+
+        if (isp_iq_start(v.ispfd, 64) < 0)
+            vlog("sensor profile was not applied in full");
+        isp_iq_by_gain(64, 337); /* до первого шага AE: день, одна ступень выдержки */
+        isp_awb_get(&wi);
+        isp_iq_by_wb(wi.r_gain, wi.b_gain);
+    }
     for (n = 0; !v.th_stop; n++) {
         struct isp_ae_info ai;
         struct isp_awb_info wi;
@@ -320,6 +342,22 @@ static void *isp_thread(void *arg)
         if (v.rot_req >= 0) {
             rotate_step();
             awb_from = n + ISP_CTRL_EVERY;      /* замер ещё от прежнего кадра: красный и синий в нём наоборот */
+        }
+        if (v.mono != night) {
+            unsigned gain, intt;
+
+            night = v.mono;
+            pthread_mutex_lock(&v.mtx);
+            gain = v.ae.gain ? v.ae.gain : 64;
+            intt = v.ae.intt ? v.ae.intt : 337;
+            pthread_mutex_unlock(&v.mtx);
+            if (isp_iq_set_night(v.ispfd, night, gain, intt) > 0) {
+                isp_ae_set_target(isp_iq_ae_target());
+                if (!night) {
+                    isp_awb_get(&wi);
+                    isp_iq_by_wb(wi.r_gain, wi.b_gain);
+                }
+            }
         }
         if (isp_core_run_once(v.ispfd) && ++errs == 3) {
             vlog("ISP statistics failed: exposure and white balance are frozen");
@@ -329,12 +367,16 @@ static void *isp_thread(void *arg)
             pthread_mutex_lock(&v.mtx);
             v.ae = ai;
             pthread_mutex_unlock(&v.mtx);
-            isp_core_nr_by_gain(ai.gain);
+            if (isp_iq_loaded())
+                isp_iq_by_gain(ai.gain, ai.intt);
+            else
+                isp_core_nr_by_gain(ai.gain);
         }
         if (!v.mono && n >= awb_from && n % ISP_CTRL_EVERY == ISP_CTRL_EVERY / 2 && isp_awb_step(&wi) >= 0) {
             pthread_mutex_lock(&v.mtx);
             v.awb = wi;
             pthread_mutex_unlock(&v.mtx);
+            isp_iq_by_wb(wi.r_gain, wi.b_gain);
         }
         usleep(ISP_TICK_US);
     }

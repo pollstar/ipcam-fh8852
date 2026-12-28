@@ -67,6 +67,13 @@ void isp_awb_init(void)
 	moving = 1;
 }
 
+void isp_awb_get(struct isp_awb_info *info)
+{
+	info->r_gain = cur_r;
+	info->b_gain = cur_b;
+	info->cells = 0;
+}
+
 void isp_awb_reapply(void)
 {
 	isp_core_write(REG_WB_LO, (isp_core_blue_first() ? cur_b : cur_r) | GAIN_ONE << 16);

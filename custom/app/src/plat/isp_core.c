@@ -736,13 +736,33 @@ static const int rgb2yuv[10] = {
 	0
 };
 
+/* Усиления строк U и V, 64 = 1.0. Сток (cie_ctrl) каждый кадр пересчитывает эти
+ * две строки из байтов 0x4e2/0x4e3 профиля — так в нём заданы раздельные
+ * усиления синей и красной цветности. Коэффициенты у него BT.601; у нас
+ * остаются BT.709, масштаб тот же. */
+static unsigned chroma_u = 64, chroma_v = 64;
+
 static void apply_rgb2yuv(void)
 {
+	int m[10];
 	unsigned i;
 
+	for (i = 0; i < 10; i++) {
+		unsigned k = i >= 3 && i < 6 ? chroma_u : i >= 6 && i < 9 ? chroma_v : 64;
+
+		m[i] = rgb2yuv[i] * (int)k / 64;
+	}
 	for (i = 0; i < 10; i += 2)
-		wr(REG_RGB2YUV + i * 2, ((uint32_t)rgb2yuv[i] & 0xfffu) |
-		   ((uint32_t)rgb2yuv[i + 1] & 0xfffu) << 16);
+		wr(REG_RGB2YUV + i * 2, ((uint32_t)m[i] & 0xfffu) |
+		   ((uint32_t)m[i + 1] & 0xfffu) << 16);
+}
+
+void isp_core_chroma_gain(unsigned u, unsigned v)
+{
+	chroma_u = u;
+	chroma_v = v;
+	if (core.regs)
+		apply_rgb2yuv();
 }
 
 /* Насыщенность: младшие биты — усиление U и V (256 = 1.0), старшее полуслово —

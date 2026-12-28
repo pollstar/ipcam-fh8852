@@ -12,6 +12,8 @@ struct isp_ae_info {
 
 /* target: целевая яркость в единицах замера; 0 — взять умолчание (40). */
 int  isp_ae_init(unsigned target);
+/* Сменить цель на ходу (день/ночь); 0 — умолчание. Звать из того же потока, что isp_ae_step. */
+void isp_ae_set_target(unsigned target);
 void isp_ae_close(void);
 
 /* Один шаг регулятора. Возвращает:

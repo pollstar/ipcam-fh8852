@@ -38,6 +38,9 @@ void isp_core_flipmirror_live(unsigned bits);
 int isp_core_blue_first(void);
 void isp_core_drc(int on);
 
+/* Раздельные усиления цветности U и V в матрице RGB -> YUV, 64 = 1.0. */
+void isp_core_chroma_gain(unsigned u, unsigned v);
+
 /* Шумоподавление под текущее усиление (U.6, 64 = 1.0x). Звать после isp_core_start и после каждого шага AE. */
 void isp_core_nr_by_gain(unsigned gain);
 

@@ -750,28 +750,46 @@ int vpss_set_frm_ctrl(unsigned chn, unsigned num, unsigned den)
  * открыт (иначе 0x80094008). Перед записью регистров ждёт конца кадра
  * (vpu_wait_unuse), так что вызов занимает до одного кадра.
  *
- * Палитру (nr=179, 524 б) сток шлёт следом двумя вызовами; при 16 битах на
- * точку она не участвует, и мы её не шлём.
+ * Палитра — отдельной командой (nr=179, 524 б), при 16 битах на точку она не
+ * участвует: vpss_set_gosd_palette.
  */
 #define VPSS_SET_CHN_GOSD   0xc04869afu
 #define GOSD_RGB16_TYPE     2u
 
+#define VPSS_SET_GOSD_COLOR 0xc20c69b3u
+
+uint32_t vpss_gosd_stride(uint32_t width, uint32_t bpp)
+{
+	return (width * bpp + 63u) >> 3 & ~7u;
+}
+
 int vpss_set_chn_gosd(unsigned chn, unsigned idx, const struct vpss_gosd *g)
 {
-	uint32_t arg[18] = { 0 };
+	uint32_t arg[18] = { 0 }, bpp = g->bpp ? g->bpp : 16;
 
 	arg[0] = chn;
 	arg[1] = idx;
 	arg[2] = g->enable;
-	arg[3] = 16;
+	arg[3] = bpp;
 	arg[4] = g->paddr;
 	arg[9] = GOSD_RGB16_TYPE;
 	arg[13] = g->width;
 	arg[14] = g->height;
 	arg[15] = g->x;
 	arg[16] = g->y;
-	arg[17] = (g->width * 16u + 63u) >> 3 & ~7u;
+	arg[17] = vpss_gosd_stride(g->width, bpp);
 	return vpss_ioctl(VPSS_SET_CHN_GOSD, arg, "set_chn_gosd");
+}
+
+/* [0] канал, [1] слой, [2] половина палитры, [3..130] 128 цветов. Сток шлёт
+ * обе половины, но драйвер берёт из первой 16 слов, а вторую не пишет вовсе
+ * (vpu_set_gosd_color) — шлём одну. */
+int vpss_set_gosd_palette(unsigned chn, unsigned idx, const uint32_t *argb, unsigned n)
+{
+	uint32_t arg[131] = { chn, idx, 0 };
+
+	memcpy(arg + 3, argb, (n > 16 ? 16 : n) * sizeof *argb);
+	return vpss_ioctl(VPSS_SET_GOSD_COLOR, arg, "set_gosd_color");
 }
 
 void vpss_chn_down(unsigned chn)

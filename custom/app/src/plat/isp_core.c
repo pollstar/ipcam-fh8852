@@ -978,7 +978,7 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	uint8_t addrs[120];	/* 0x40786904 — поля для обработчика прерывания */
 	uint8_t bufs[88];	/* 0x40016920 — раскладка по регистрам ISP */
 	uint32_t pa_frame, pa_r2f4, pa_r304, pa_r314, pa_r644;
-	uint32_t pa_r4ec, pa_r524, pa_r2dc;
+	uint32_t pa_pkg, pa_r4ec, pa_r524, pa_r2dc;
 	uint32_t sz_stat;
 	int rc;
 
@@ -1007,6 +1007,7 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	/* Раскладка пула снята с ЖИВОГО стока (срез регистров ispdump при
 	 * работающем ipcam, база пула 0xa2f20000) — гадать больше не нужно:
 	 *
+	 *   +0x000000    512 Б  -> регистр 0xf8, таблица с палитрами GOSD
 	 *   +0x000200  8 240 Б  -> регистр 0x524
 	 *   +0x002230 66 256 Б  -> 0x4ec   (статистика)
 	 *   +0x012500 20 480 Б  -> 0x2f4
@@ -1025,6 +1026,7 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	{
 		const uint32_t b = pool[0];
 
+		pa_pkg  = b;
 		pa_r524 = b + 0x000200u;
 		pa_r4ec = b + 0x002230u;
 		pa_r2f4 = b + 0x012500u;
@@ -1093,7 +1095,12 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	 *   0x18 -> 0x2ec                      0x24 -> 0x2f4, 0x2fc
 	 *   0x1c -> 0x304, 0x30c               0x28 -> 0x644, 0x654
 	 *   0x20 -> 0x314, 0x31c, 0x418, 0xaa4 0x34 -> 0x2e4
-	 *   0x3c -> ioremap 512 Б -> +0xa4, затем ispp_set_stat_addr */
+	 *   0x3c -> 0xf8 и ioremap 512 Б -> +0xa4, затем ispp_set_stat_addr
+	 *
+	 * По 0x3c — таблица, которую железо само читает каждый кадр: заголовок
+	 * 0x4000041c (64 слова с адреса 0x41c * 4 = 0x1070 в VPU) и палитры
+	 * четырёх слоёв GOSD. Раньше сюда шёл адрес буфера статистики 0x524,
+	 * и железо затирало палитру: слои с индексным цветом были невидимы. */
 	memset(bufs, 0, sizeof bufs);
 	memcpy(&bufs[0x18], &pa_frame, 4);	/* -> 0x2ec  кадр */
 	memcpy(&bufs[0x1c], &pa_r304,  4);	/* -> 0x304, 0x30c */
@@ -1101,7 +1108,7 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	memcpy(&bufs[0x24], &pa_r2f4,  4);	/* -> 0x2f4, 0x2fc */
 	memcpy(&bufs[0x28], &pa_r644,  4);	/* -> 0x644, 0x654 */
 	memcpy(&bufs[0x34], &pa_frame, 4);	/* -> 0x2e4  тот же кадр */
-	memcpy(&bufs[0x3c], &pa_r524,  4);	/* -> ioremap 512 Б -> +0xa4 */
+	memcpy(&bufs[0x3c], &pa_pkg,   4);	/* -> 0xf8, ioremap 512 Б -> +0xa4 */
 
 	if (ioctl(ispfd, ISP_IOC_SET_BUFS, bufs) != 0) {
 		fprintf(stderr, "isp: ioctl 0x%08x (регистры): %s\n",

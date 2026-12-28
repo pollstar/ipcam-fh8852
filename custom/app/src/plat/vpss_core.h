@@ -100,9 +100,14 @@ struct vpss_gosd {
 	uint32_t paddr;		/* физадрес картинки (libvmm) */
 	uint32_t width, height;	/* точек */
 	uint32_t x, y;		/* в кадре канала; железо берёт чётные */
+	uint32_t bpp;		/* 0 или 16 — ARGB1555; 1, 2, 4 — индексы палитры */
 };
-/* Картинка — ARGB1555, строки без зазора (шаг = width * 2 байт). */
+/* Байт в строке картинки: при 16 битах — width * 2 с выравниванием на 8. */
+uint32_t vpss_gosd_stride(uint32_t width, uint32_t bpp);
 int vpss_set_chn_gosd(unsigned chn, unsigned idx, const struct vpss_gosd *g);
+
+/* Палитра слоя: n первых цветов (до 16), остальные — нули. */
+int vpss_set_gosd_palette(unsigned chn, unsigned idx, const uint32_t *argb, unsigned n);
 
 /* Свернуть канал: закрыть и выключить. Ошибки игнорируются — это путь выхода. */
 void vpss_chn_down(unsigned chn);

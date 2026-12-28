@@ -13,4 +13,4 @@ echo "1. снять mtd0:   ssh st426 '/tmp/bin/base64 /dev/mtd0' | base64 -d > 
 echo "2. на хосте:     python3 custom/boot/write_env.py mtd0.bin '<новый bootcmd>' mtd0_new.bin"
 echo "3. залить:       base64 mtd0_new.bin | ssh st426 'base64 -d > /tmp/mtd0_new.bin'"
 echo "4. записать:     ssh st426 'flashcp -v /tmp/mtd0_new.bin /dev/mtd0'"
-echo "откат:           flashcp стоковый dump/fulldump/mtd0.bin обратно"
+echo "откат:           flashcp стоковый dump/mtd_uboot.bin обратно"

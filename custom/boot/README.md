@@ -55,5 +55,5 @@ Wi-Fi — в `custom/wifi/`: `atbm603x_comb_wifi.ko` (прошивка чипа 
 ## Откат
 
 - Вынуть карту → камера грузится в сток (bootcmd пробует boot.scr, не находит → сток).
-- Вернуть стоковый bootcmd: `flashcp` обратно `dump/fulldump/mtd0.bin`.
+- Вернуть стоковый bootcmd: `flashcp` обратно `dump/mtd_uboot.bin`.
 - Полный откат флеша: программатор + `dump/st426_full_8MB_<дата>.bin`.

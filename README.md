@@ -43,7 +43,7 @@
 - `bootdelay=1`, autoboot **прерывается** нажатием пробела или Ctrl+C (в отличие от cv610).
 - `bootcmd` (**наш, записан во флеш 2026-12-26**): `fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000; bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`.
   Стоковый был `bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`
-  (он сохранён в `dump/fulldump/mtd0.bin` для отката). Развилка «карта → своё, нет карты → сток»
+  (он сохранён в `dump/mtd_uboot.bin` для отката). Развилка «карта → своё, нет карты → сток»
   работает сама — см. «Развилка `bootcmd`» ниже.
 - `bootupdate 3` при старте ищет на SD файлы `recovery.ini` и `WS03T.recovery`. `product=WS03T`.
   **Разобран по дампу U-Boot** (Ghidra, база `0xa07f7800`, функция `bootupdate` @ `0xa0808d98`,
@@ -232,7 +232,7 @@ Linux раздел `uboot` (`mtd0`) пишется штатно через mtd.
 
 ⚠️ `sf probe 0 0 0` (с аргументами режима) **вешает U-Boot намертво** — только `sf probe 0`.
 
-**Откат** к стоковой загрузке: `flashcp` обратно `dump/fulldump/mtd0.bin` (стоковый env), либо
+**Откат** к стоковой загрузке: `flashcp` обратно `dump/mtd_uboot.bin` (стоковый env), либо
 весь флеш программатором — `dump/st426_full_8MB_<дата>.bin`.
 
 ## Доступ root

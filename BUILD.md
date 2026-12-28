@@ -34,11 +34,27 @@ custom/tools/deploy.sh -r admin@st426 app/vrec
 ```
 <каталог внутри $HOME>/
   openipc_st426_8m/   этот репозиторий
-  ipcam-core/         общий код камер (другой путь — переменная CORE)
+    core/             общий код камер, ipcam-core (submodule)
   openipc_v851se/     тулчейн утилит, архивы исходников, Docker-образ (V851, DL)
 ```
 
 Всё должно лежать внутри `$HOME`: в контейнер монтируется только он.
+
+Общий код скачивается вместе с репозиторием, его коммит записан здесь же:
+
+```sh
+git clone --recurse-submodules git@github.com:pollstar/openipc_st426_8m.git
+git submodule update --init core      # если склонировано без submodule и после git pull
+```
+
+Проверить правку общего кода до коммита — взять его из рабочей копии:
+`CORE=$HOME/ipcam-core custom/tools/build.sh`. Готовую правку сначала отправить в `ipcam-core`,
+потом перевести на неё камеру:
+
+```sh
+git submodule update --remote core
+git add core && git commit
+```
 
 Программы:
 
@@ -54,7 +70,7 @@ sudo apt install git curl squashfs-tools u-boot-tools xz-utils cpio dosfstools f
 | Тулчейн hard-float и исходники busybox, dropbear | `firmware/output/` после сборки OpenIPC | `build_static.sh`, `build_jsonfilter.sh`, `build_mdnsd.sh` |
 | Архивы live555, mbedTLS, libsrtp, json-c, jsonpath, libubox | `sdk/dl/` | `build_live555.sh`, `build_webrtc.sh`, `build_jsonfilter.sh` |
 
-Если архива нет, ссылка на загрузку есть в шапке одноимённого скрипта в `ipcam-core/tools/`.
+Если архива нет, ссылка на загрузку есть в шапке одноимённого скрипта в `core/tools/`.
 
 Нужен и дамп флеша **своей** камеры, `dump/full.bin`: из него берутся модули ядра, модель детекции
 и голосовые подсказки. Как снять — README, «Дамп флеша на SD». Распаковать раздел `appfs`:
@@ -247,7 +263,7 @@ ssh st426 '. ~/.profile; sh /mnt/sdcard/custom/app/run.sh restart'
 
 | Что случилось | Что делать |
 |---|---|
-| Новая сборка `vrec` не работает | вернуться на прежний коммит **в обоих** репозиториях (здесь и в `ipcam-core`), собрать, залить `app/vrec` |
+| Новая сборка `vrec` не работает | вернуться на прежний коммит, выполнить `git submodule update --init core` (вернёт и общий код), собрать, залить `app/vrec` |
 | Не стартует своё окружение | создать на карте файл `custom/disable`: `start.sh` не запустится. Сети и SSH тогда тоже нет, доступ только через UART; чтобы вернуть, удалить файл на ПК |
 | Нужен сток | выключить камеру и вынуть карту. В стоке открыт вендорский доступ (`system_wapper`, `telnetd:2360`), поэтому не оставляйте её так в общей сети |
 | Вернуть стоковый `bootcmd` | записать `dump/mtd_uboot.bin` через `flashcp`, как в разделе 5 |
@@ -259,7 +275,7 @@ ssh st426 '. ~/.profile; sh /mnt/sdcard/custom/app/run.sh restart'
 |---|---|
 | `GLIBC_2.34 not found` | компилятор запущен на хосте; собирать через `custom/tools/build.sh` |
 | `нет образа openipc-build:24.04` | собрать его: `openipc_v851se/firmware/build.sh` |
-| `не найден ipcam-core` | положить рядом или задать `CORE=<путь>` |
+| `не найден ipcam-core` | `git submodule update --init core` или задать `CORE=<путь>` |
 | `нет live555 в …`, `нет mbedTLS и libsrtp в …` | не выполнены `build_live555.sh`, `build_webrtc.sh` |
 | `uses VFP register arguments` | в `vrec` попала библиотека hard-float |
 | `нет bin/jsonfilter в источниках` | не выполнен `build_jsonfilter.sh` |

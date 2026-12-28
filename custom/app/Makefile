@@ -1,9 +1,9 @@
 # Сборка приложения ST426-8M (Fullhan FH8852V201).
 #
-#   make CORE=../../../ipcam-core          общий код из соседнего каталога
+#   make CORE=$HOME/ipcam-core             общий код из рабочей копии, а не из core/
 #   make core-info                         что включено этой платой
 #
-# Общий код — ipcam-core (submodule). Платформенное — здесь, в src/hal и src/plat.
+# Общий код — ipcam-core (submodule core/ в корне репозитория). Платформенное — здесь, в src/hal и src/plat.
 #
 # Тулчейн: arm-openipc-linux-musleabi- (gcc 13.3.0 + musl), готовый у OpenIPC ровно под эту
 # плату — releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz. Запускать в контейнере
@@ -16,7 +16,7 @@
 # Стоковый ipcam hard-float, но MPP в нём влинкован статически, так что API он не отдаёт.
 # Следствие: libc берём свою (musl из тулчейна), от стокового rootfs приложение не зависит.
 
-CORE  ?= $(abspath ../../../ipcam-core)
+CORE  ?= $(abspath ../../core)
 BOARD_MK := $(abspath board.mk)
 
 CROSS ?= arm-openipc-linux-musleabi-

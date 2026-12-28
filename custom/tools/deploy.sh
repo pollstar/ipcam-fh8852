@@ -17,8 +17,8 @@ set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
-CORE=${CORE:-$(cd "$PROJ/../ipcam-core" 2>/dev/null && pwd || echo "")}
-[ -n "$CORE" ] || { echo "не найден ipcam-core: задайте CORE=<путь>" >&2; exit 1; }
+CORE=${CORE:-$PROJ/core}
+[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
 
 # Каталоги-источники сливаются в порядке перечисления (позже — поверх). Общая часть идёт
 # первой, своё платы — поверх: так настройки платы перекрывают образцы, а не наоборот.

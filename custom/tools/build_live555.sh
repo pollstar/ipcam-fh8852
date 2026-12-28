@@ -20,10 +20,10 @@ PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
 SDK=$PROJ/toolchain/arm-openipc-linux-musleabi_sdk-buildroot
 IMAGE=${IMAGE:-openipc-build:24.04}
-CORE=${CORE:-$(cd "$PROJ/../ipcam-core" 2>/dev/null && pwd || echo "")}
+CORE=${CORE:-$PROJ/core}
 DL=${DL:-$PROJ/../openipc_v851se/sdk/dl}
 
-[ -n "$CORE" ] || { echo "не найден ipcam-core: задайте CORE=<путь>" >&2; exit 1; }
+[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
 
 if [ "${1:-}" != "--inner" ]; then
     sh "$PROJ/custom/tools/get_toolchain.sh" --check

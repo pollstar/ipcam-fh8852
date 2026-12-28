@@ -24,10 +24,10 @@ PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
 IMAGE=${IMAGE:-openipc-build:24.04}
 V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
-CORE=${CORE:-$(cd "$PROJ/../ipcam-core" 2>/dev/null && pwd || echo "")}
+CORE=${CORE:-$PROJ/core}
 
 if [ "${1:-}" != "--inner" ]; then
-    [ -n "$CORE" ] || { echo "не найден ipcam-core: задайте CORE=<путь>" >&2; exit 1; }
+    [ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
     [ -n "$V851" ] || { echo "не найден openipc_v851se (тулчейн и архивы): задайте V851=<путь>" >&2; exit 1; }
     docker image inspect "$IMAGE" > /dev/null 2>&1 \
         || { echo "нет образа $IMAGE: соберите его через $V851/firmware/build.sh" >&2; exit 1; }
@@ -37,7 +37,7 @@ if [ "${1:-}" != "--inner" ]; then
         "$IMAGE" sh "$PROJ/custom/tools/build_jsonfilter.sh" --inner
 fi
 
-[ -n "$CORE" ] || { echo "не найден ipcam-core: задайте CORE=<путь>" >&2; exit 1; }
+[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
 [ -n "$V851" ] || { echo "не найден openipc_v851se: задайте V851=<путь>" >&2; exit 1; }
 export PATH="$V851/firmware/output/host/bin:$PATH"
 

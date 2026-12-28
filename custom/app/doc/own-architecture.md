@@ -33,7 +33,7 @@
 ## 2. Два репозитория и граница между ними
 
 ```
-~/ipcam-core/                         общее для всех камер (submodule)
+core/                                 общее для всех камер (submodule ipcam-core)
   include/core/board.h                FEAT_* — что есть на плате (значения из board.mk как -D)
   include/core/core.h                 struct vrec_cfg, struct pipe — состояние без типов MPP
   include/core/ipcam.h                интерфейсы модулей; у отсутствующей функции — inline-заглушка

@@ -60,7 +60,7 @@ static int cmd(unsigned long nr, void *arg, const char *what)
 	r = ioctl(b.fd, nr, arg);
 	if (r == 0)
 		return 0;
-	fprintf(stderr, "BGM %s: вернул 0x%08x, errno %d\n", what, (unsigned)r, errno);
+	fprintf(stderr, "BGM %s: returned 0x%08x, errno %d\n", what, (unsigned)r, errno);
 	return -1;
 }
 
@@ -77,7 +77,7 @@ int bgm_up(int fd, uint32_t w, uint32_t h)
 	/* There is nothing to free libvmm blocks with, so one taken once also serves the next start. */
 	if (!b.mem[1] || b.mem[2] < q[3]) {
 		if (buffer_malloc_withname(b.mem, q[3], 0x400, "bgm") || !b.mem[1]) {
-			fprintf(stderr, "BGM: не хватило видеопамяти, нужно %u б\n", (unsigned)q[3]);
+			fprintf(stderr, "BGM: not enough video memory, need %u B\n", (unsigned)q[3]);
 			memset(b.mem, 0, sizeof b.mem);
 			return -1;
 		}
@@ -133,11 +133,11 @@ static int run(uint32_t paddr, uint32_t a[40])
 		if (rc == 0 && a[34] == b.seq)
 			return 0;
 		if (rc && (uint32_t)rc != BGM_NOT_READY) {
-			fprintf(stderr, "BGM hw_stat: вернул 0x%08x, errno %d\n", (unsigned)rc, errno);
+			fprintf(stderr, "BGM hw_stat: returned 0x%08x, errno %d\n", (unsigned)rc, errno);
 			return -1;
 		}
 	}
-	fprintf(stderr, "BGM: нет результата за %d мс\n", WAIT_MAX_MS);
+	fprintf(stderr, "BGM: no result in %d ms\n", WAIT_MAX_MS);
 	return -1;
 }
 
@@ -159,7 +159,7 @@ int bgm_diff(uint32_t paddr, struct bgm_map *m)
 	m->stride = b.w / 8;
 	ofs = a[24] - b.mem[0];
 	if (a[24] < b.mem[0] || ofs > b.mem[2] || m->stride * m->h > b.mem[2] - ofs) {
-		fprintf(stderr, "BGM: карта по адресу 0x%x — вне своего блока\n", (unsigned)a[24]);
+		fprintf(stderr, "BGM: map at address 0x%x is outside its block\n", (unsigned)a[24]);
 		return -1;
 	}
 	m->bits = (const uint8_t *)(uintptr_t)(b.mem[1] + ofs);

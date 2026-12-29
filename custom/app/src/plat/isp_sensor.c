@@ -92,14 +92,14 @@ static int gpio_set(int gpio, int value)
 static void sensor_reset(void)
 {
 	if (gpio_set(SENSOR_RESET_GPIO, 0) != 0) {
-		printf("сенсор: GPIO %d недоступен, сброса не будет\n"
-		       "        экспортировать: echo %d > /sys/class/gpio/export\n",
+		printf("sensor: GPIO %d is unavailable, no reset\n"
+		       "        export it: echo %d > /sys/class/gpio/export\n",
 		       SENSOR_RESET_GPIO, SENSOR_RESET_GPIO);
 		return;
 	}
 	usleep(10000);
 	if (gpio_set(SENSOR_RESET_GPIO, 1) != 0)
-		printf("сенсор: ОШИБКА, GPIO %d не вернулся в 1 — сенсор остался в сбросе\n",
+		printf("sensor: ERROR, GPIO %d did not return to 1, the sensor is still in reset\n",
 		       SENSOR_RESET_GPIO);
 }
 
@@ -109,15 +109,15 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 {
 	sns = Sensor_Create();
 	if (!sns) {
-		fprintf(stderr, "сенсор: Sensor_Create вернул NULL\n");
+		fprintf(stderr, "sensor: Sensor_Create returned NULL\n");
 		return -1;
 	}
-	printf("сенсор: драйвер \"%s\"\n", sns->name ? (char *)sns->name : "?");
+	printf("sensor: driver \"%s\"\n", sns->name ? (char *)sns->name : "?");
 
 	/* The sensor is soldered to the board, but it is worth asking: this also checks
 	 * that the I2C bus is alive and the address is right, before any configuration. */
 	if (sns->is_sensor_connect && sns->is_sensor_connect() != 1) {
-		fprintf(stderr, "сенсор: не отвечает по I2C (Chip ID не сошёлся)\n");
+		fprintf(stderr, "sensor: no answer over I2C (Chip ID does not match)\n");
 		return -1;
 	}
 
@@ -126,18 +126,18 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	ISP_VI_ATTR_S attr;
 	memset(&attr, 0, sizeof attr);
 	if (!sns->get_vi_attr || sns->get_vi_attr(&attr) != 0) {
-		fprintf(stderr, "сенсор: get_vi_attr не отдал параметры\n");
+		fprintf(stderr, "sensor: get_vi_attr returned no parameters\n");
 		return -1;
 	}
 	/* We take the processed size (u16PicWidth/Height), not the window one:
 	 * the stock API_ISP_Init reads offsets +28/+30 from the structure, and in
 	 * ISP_VI_ATTR_S these are exactly u16PicHeight and u16PicWidth. */
-	printf("сенсор: окно %ux%u, вход %ux%u, картинка %ux%u, %u к/с\n",
+	printf("sensor: window %ux%u, input %ux%u, picture %ux%u, %u fps\n",
 	       attr.u16WndWidth, attr.u16WndHeight,
 	       attr.u16InputWidth, attr.u16InputHeight,
 	       attr.u16PicWidth, attr.u16PicHeight, attr.u16FrameRate);
 	if (!attr.u16PicWidth || !attr.u16PicHeight) {
-		fprintf(stderr, "сенсор: get_vi_attr вернул нулевой размер картинки\n");
+		fprintf(stderr, "sensor: get_vi_attr returned a zero picture size\n");
 		return -1;
 	}
 	*width = attr.u16PicWidth;
@@ -152,16 +152,16 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	 * will answer with its one via get_sns_reg_info("lane_num"). */
 	if (sns->set_lane_num_max) {
 		if (sns->set_lane_num_max(ISP_MIPI_LANE_MAX) != 0) {
-			fprintf(stderr, "сенсор: set_lane_num_max(%u) не прошёл\n",
+			fprintf(stderr, "sensor: set_lane_num_max(%u) failed\n",
 				ISP_MIPI_LANE_MAX);
 			return -1;
 		}
-		printf("сенсор: предел линий MIPI объявлен (%u)\n",
+		printf("sensor: MIPI lane limit declared (%u)\n",
 		       ISP_MIPI_LANE_MAX);
 	}
 
 	if (sns->init && sns->init() != 0) {
-		fprintf(stderr, "сенсор: init не прошёл\n");
+		fprintf(stderr, "sensor: init failed\n");
 		return -1;
 	}
 
@@ -169,11 +169,11 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	sensor_reset();
 
 	if (sns->set_sns_fmt && sns->set_sns_fmt(SENSOR_FMT_1080P25) != 0) {
-		fprintf(stderr, "сенсор: set_sns_fmt(0x%04x) не прошёл\n",
+		fprintf(stderr, "sensor: set_sns_fmt(0x%04x) failed\n",
 			SENSOR_FMT_1080P25);
 		return -1;
 	}
-	printf("сенсор: режим 0x%04x задан\n", SENSOR_FMT_1080P25);
+	printf("sensor: mode 0x%04x set\n", SENSOR_FMT_1080P25);
 	return 0;
 }
 
@@ -274,9 +274,9 @@ int isp_mipi_init(unsigned lanes, unsigned rate_code, int wdr)
 				ISP_IOC_MIPI_CFG_B, strerror(errno));
 			rc = -1;
 		} else {
-			printf("mipi: приёмник настроен "
-			       "(линий %u, скорость код %u, WDR %s)\n",
-			       lanes, rate_code, wdr ? "вкл" : "выкл");
+			printf("mipi: receiver configured "
+			       "(lanes %u, rate code %u, WDR %s)\n",
+			       lanes, rate_code, wdr ? "on" : "off");
 		}
 	}
 
@@ -292,11 +292,11 @@ int isp_core_driver_start(int ispfd)
 	uint32_t dummy = 0;
 
 	if (ioctl(ispfd, ISP_IOC_START, &dummy) != 0) {
-		fprintf(stderr, "isp: ioctl 0x%04x (запуск): %s\n",
+		fprintf(stderr, "isp: ioctl 0x%04x (start): %s\n",
 			ISP_IOC_START, strerror(errno));
 		return -1;
 	}
-	printf("isp: драйвер запустил ISP (ioctl 0x%04x)\n", ISP_IOC_START);
+	printf("isp: the driver started the ISP (ioctl 0x%04x)\n", ISP_IOC_START);
 	return 0;
 }
 
@@ -305,25 +305,25 @@ int isp_sensor_arm(int ispfd)
 	/* Exactly the ioctl that stands in isp_core_resume before Isp_PkgEnable.
 	 * The argument does not matter to stock (r2 keeps the address of its buffer), we pass 0. */
 	if (ioctl(ispfd, ISP_IOC_ARM_VI, 0) != 0) {
-		fprintf(stderr, "сенсор: ioctl 0x%04x: %s\n", ISP_IOC_ARM_VI,
+		fprintf(stderr, "sensor: ioctl 0x%04x: %s\n", ISP_IOC_ARM_VI,
 			strerror(errno));
 		return -1;
 	}
-	printf("сенсор: VI и статистика вооружены (ioctl 0x%04x)\n", ISP_IOC_ARM_VI);
+	printf("sensor: VI and statistics armed (ioctl 0x%04x)\n", ISP_IOC_ARM_VI);
 	return 0;
 }
 
 int isp_sensor_kick(void)
 {
 	if (!sns) {
-		fprintf(stderr, "сенсор: kick до подъёма\n");
+		fprintf(stderr, "sensor: kick before bring-up\n");
 		return -1;
 	}
 	if (sns->kick && sns->kick() != 0) {
-		fprintf(stderr, "сенсор: kick не прошёл\n");
+		fprintf(stderr, "sensor: kick failed\n");
 		return -1;
 	}
-	printf("сенсор: поток запущен (kick)\n");
+	printf("sensor: stream started (kick)\n");
 	return 0;
 }
 

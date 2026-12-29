@@ -2,8 +2,6 @@
 
 # Fullhan FH8852 API: what is known and from where
 
-Some of the programs quoted below print in Russian; their output is given here in translation.
-
 ## State of affairs
 
 The camera has no `.so` files of its own: there is not one in `appfs`, the whole MPP is statically linked into the stock

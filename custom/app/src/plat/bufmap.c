@@ -19,12 +19,12 @@ extern int FH_SYS_Init(void);
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("== раскладка буферов ISP: спрашиваем у самой библиотеки\n\n");
+    printf("== ISP buffer layout: asking the library itself\n\n");
 
     /* The size table is filled by Buffer_ModuleBufferSizeCacluate inside MemInit, so
      * the regular initialisation comes first — otherwise we would read zeros. */
     if (FH_SYS_Init_Pre() != 0 || FH_SYS_Init() != 0) {
-        printf("FH_SYS_Init не прошла\n");
+        printf("FH_SYS_Init failed\n");
         return 1;
     }
     const int rc = API_ISP_MemInit(1920, 1080);
@@ -34,11 +34,11 @@ int main(void)
     memset(nums, 0, sizeof nums);
     Buffer_GetBufferNum(nums);
 
-    printf("число буферов по модулям (Buffer_GetBufferNum):\n");
+    printf("number of buffers per module (Buffer_GetBufferNum):\n");
     for (unsigned i = 0; i < 16; i++)
         printf("  [%2u] %u\n", i, nums[i]);
 
-    printf("\nразмеры модулей (core_size):\n");
+    printf("\nmodule sizes (core_size):\n");
     uint64_t total = 0;
     for (unsigned i = 0; i < 18; i++) {
         printf("  [%2u] %10u", i, core_size[i]);
@@ -50,10 +50,10 @@ int main(void)
         printf("\n");
     }
 
-    printf("\nсумма произведений: %llu байт = %llu КиБ\n",
+    printf("\nsum of products:    %llu bytes = %llu KiB\n",
            (unsigned long long)total, (unsigned long long)total / 1024);
-    printf("эталон стока:       3088384 байт = 3016 КиБ\n");
-    printf("разница:            %lld байт\n",
+    printf("stock reference:    3088384 bytes = 3016 KiB\n");
+    printf("difference:         %lld bytes\n",
            (long long)total - 3088384LL);
     return 0;
 }

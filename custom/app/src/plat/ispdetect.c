@@ -69,7 +69,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	printf("наблюдаю регистры детекта входа, %u срезов по %u мс\n\n",
+	printf("watching the input detection registers, %u samples every %u ms\n\n",
 	       rounds, delay_ms);
 
 	for (i = 0; i < rounds; i++) {
@@ -84,7 +84,7 @@ int main(int argc, char **argv)
 		w = hsz / (hdiv ? hdiv : 1);
 		h = vsz / (vdiv ? vdiv : 1);
 
-		printf("срез %2u: детект %ux%u   (hdiv=%u vdiv=%u hsz=0x%08x vsz=0x%08x)\n",
+		printf("sample %2u: detected %ux%u   (hdiv=%u vdiv=%u hsz=0x%08x vsz=0x%08x)\n",
 		       i, w, h, hdiv, vdiv, hsz, vsz);
 
 		printf("        ");

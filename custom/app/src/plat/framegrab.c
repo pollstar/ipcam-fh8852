@@ -28,8 +28,8 @@
 int main(int argc, char **argv)
 {
 	if (argc != 5) {
-		fprintf(stderr, "как звать: %s <физадрес> <ширина> <высота> <файл>\n"
-				"например:   %s 0xa2888000 1920 1080 /mnt/sdcard/f.nv12\n",
+		fprintf(stderr, "usage: %s <physaddr> <width> <height> <file>\n"
+				"example: %s 0xa2888000 1920 1080 /mnt/sdcard/f.nv12\n",
 			argv[0], argv[0]);
 		return 2;
 	}
@@ -88,11 +88,11 @@ int main(int argc, char **argv)
 		if (v < mn) mn = v;
 		if (v > mx) mx = v;
 	}
-	printf("снято %lux%lu в %s\n", w, h, out);
-	printf("яркость: от %lu до %lu, среднее %lu\n", mn, mx,
+	printf("captured %lux%lu to %s\n", w, h, out);
+	printf("luma: from %lu to %lu, mean %lu\n", mn, mx,
 	       sum / (((size_t)w * h + 96) / 97));
 	if (mn == mx)
-		puts("все отсчёты одинаковы — это не картинка, а заливка");
+		puts("all samples are equal: this is a solid fill, not a picture");
 
 	munmap(p, len);
 	close(fd);

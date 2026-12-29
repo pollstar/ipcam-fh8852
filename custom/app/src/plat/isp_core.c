@@ -326,25 +326,25 @@ static size_t apply(const char *name, const struct isp_reg_init *tab, size_t n)
 			/* In the live area this is a real surprise: we name
 			 * each such register individually, otherwise it can't be figured out. */
 			if (tab[i].off < ISP_LIVE_LIMIT)
-				printf("isp:   [0x%04x] не принял 0x%08x\n",
+				printf("isp:   [0x%04x] did not accept 0x%08x\n",
 				       tab[i].off, tab[i].val);
 		} else {
 			masked++;
 			if (tab[i].off < ISP_LIVE_LIMIT && masked <= 12)
-				printf("isp:   [0x%04x] = 0x%08x, записывали 0x%08x\n",
+				printf("isp:   [0x%04x] = 0x%08x, wrote 0x%08x\n",
 				       tab[i].off, got, tab[i].val);
 		}
 	}
 
-	printf("isp: %-16s %zu из %zu принято", name, ok, n);
+	printf("isp: %-16s %zu of %zu accepted", name, ok, n);
 	if (skipped)
-		printf(", %zu пропущено (0x%04x..0x%04x)", skipped, skip_lo, skip_hi);
+		printf(", %zu skipped (0x%04x..0x%04x)", skipped, skip_lo, skip_hi);
 	if (masked)
-		printf(", %zu с маскированием", masked);
+		printf(", %zu masked", masked);
 	if (dead)
-		printf(", %zu не принято (с 0x%04x%s)", dead, first_dead,
-		       first_dead >= ISP_LIVE_LIMIT ? ", неактивная область — так и надо"
-						    : ", В ЖИВОЙ ОБЛАСТИ!");
+		printf(", %zu not accepted (from 0x%04x%s)", dead, first_dead,
+		       first_dead >= ISP_LIVE_LIMIT ? ", inactive area, as expected"
+						    : ", IN THE LIVE AREA!");
 	putchar('\n');
 	return ok;
 }
@@ -361,7 +361,7 @@ static void apply_rmw(const char *name, const struct isp_reg_rmw *tab, size_t n)
 		uint32_t now = (was & ~tab[i].clr) | tab[i].set;
 
 		wr(tab[i].off, now);
-		printf("isp: %s [0x%04x] 0x%08x -> 0x%08x (ставим 0x%08x)\n",
+		printf("isp: %s [0x%04x] 0x%08x -> 0x%08x (setting 0x%08x)\n",
 		       name, tab[i].off, was, rd(tab[i].off), tab[i].set);
 	}
 }
@@ -398,11 +398,11 @@ int isp_core_open(void)
 	if ((id & ISP_ID_MASK) != ISP_ID_EXPECT) {
 		/* We don't bail out: the point of the check is to catch a wrong address, not
 		 * to reject an unfamiliar revision. But we must not stay silent about it. */
-		fprintf(stderr, "isp: предупреждение: ID 0x%08x, ожидался 0x%08x "
-				"по маске 0x%08x — проверьте базу регистров\n",
+		fprintf(stderr, "isp: warning: ID 0x%08x, expected 0x%08x "
+				"under mask 0x%08x: check the register base\n",
 			id, ISP_ID_EXPECT, ISP_ID_MASK);
 	} else {
-		printf("isp: регистры отображены, ID 0x%08x\n", id);
+		printf("isp: registers mapped, ID 0x%08x\n", id);
 	}
 	return 0;
 }
@@ -437,7 +437,7 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 	 * i.e. the limit is 8192; but the meaningful top for this ISP is 1080p, see
 	 * doc/fullhan-api.md about the cv2003 sensor. */
 	if (!width || !height || width > 8192 || height > 8192) {
-		fprintf(stderr, "isp: негодное разрешение %ux%u\n", width, height);
+		fprintf(stderr, "isp: invalid resolution %ux%u\n", width, height);
 		return -1;
 	}
 
@@ -529,8 +529,8 @@ int isp_set_geometry(uint32_t width, uint32_t height)
 		wr(REG_STATWIN_B1, 0x00510051u);
 		wr(REG_STATWIN_B2, 0x000000cbu);
 	} else {
-		printf("isp: окна статистики для %ux%u неизвестны, "
-		       "оставляю как есть\n", width, height);
+		printf("isp: statistics windows for %ux%u are unknown, "
+		       "leaving as is\n", width, height);
 	}
 
 	/* Processing module mask. The value was taken from a live stock: the function
@@ -612,14 +612,14 @@ int isp_set_vi_pol(int (*get_attr)(char *name, uint32_t *value))
 		return 0;
 
 	if (get_attr(name, &pol) == -1) {
-		printf("isp: сенсор не задаёт VI_POL — полярности из таблицы\n");
+		printf("isp: the sensor does not set VI_POL, polarities taken from the table\n");
 		return 0;
 	}
 
 	uint32_t v = rd(REG_PKG_CTRL);
 	v = (v & ~REG_VI_POL_MASK) | ((pol << REG_VI_POL_SHIFT) & REG_VI_POL_MASK);
 	wr(REG_PKG_CTRL, v);
-	printf("isp: полярности VI от сенсора: 0x%x, pkg ctrl = 0x%08x\n", pol, v);
+	printf("isp: VI polarities from the sensor: 0x%x, pkg ctrl = 0x%08x\n", pol, v);
 	return 0;
 }
 
@@ -654,14 +654,14 @@ int isp_core_init(uint32_t width, uint32_t height)
 		ok += APPLY(ispp_init_regs);
 		total += sizeof(ispp_init_regs) / sizeof(ispp_init_regs[0]);
 	} else {
-		puts("isp: таблицу Ispp НЕ применяю (--no-ispp)");
+		puts("isp: Ispp table NOT applied (--no-ispp)");
 	}
 	if (!no_ispf) {
 		ok += APPLY(ispf_init_regs);
 		total += sizeof(ispf_init_regs) / sizeof(ispf_init_regs[0]);
 		APPLY_RMW(ispf_init_regs_rmw);
 	} else {
-		puts("isp: таблицу Ispf НЕ применяю (--no-ispf)");
+		puts("isp: Ispf table NOT applied (--no-ispf)");
 	}
 	/* Gamma curve (0x690..0x890, 129 entries). In a LIVE STOCK this whole
 	 * block is zero — checked with a register snapshot taken with
@@ -672,7 +672,7 @@ int isp_core_init(uint32_t width, uint32_t height)
 		ok += APPLY(isp_gamma_regs);
 		total += sizeof(isp_gamma_regs) / sizeof(isp_gamma_regs[0]);
 	} else {
-		puts("isp: гамма-кривую НЕ применяю (--no-gamma)");
+		puts("isp: gamma curve NOT applied (--no-gamma)");
 	}
 	ok += APPLY(isp_ltm_regs);
 	total += sizeof(isp_ltm_regs) / sizeof(isp_ltm_regs[0]);
@@ -684,7 +684,7 @@ int isp_core_init(uint32_t width, uint32_t height)
 		ok += APPLY(isp_curve3_regs);
 		total += sizeof(isp_curve3_regs) / sizeof(isp_curve3_regs[0]);
 	} else {
-		puts("isp: третью кривую НЕ применяю (--no-curve3)");
+		puts("isp: third curve NOT applied (--no-curve3)");
 	}
 	/* The missing registers go after the main tables, before the geometry:
 	 * the geometry may rewrite some of them, and stock does the same. */
@@ -692,13 +692,13 @@ int isp_core_init(uint32_t width, uint32_t height)
 		ok += APPLY(isp_extra_regs);
 		total += sizeof(isp_extra_regs) / sizeof(isp_extra_regs[0]);
 	} else {
-		puts("isp: недостающие регистры НЕ применяю (--no-extra-regs)");
+		puts("isp: extra registers NOT applied (--no-extra-regs)");
 	}
 
 	if (isp_set_geometry(width, height) < 0)
 		return -1;
 
-	printf("isp: принято %zu из %zu регистров, кадр %ux%u\n",
+	printf("isp: accepted %zu of %zu registers, frame %ux%u\n",
 	       ok, total, width, height);
 	return 0;
 }
@@ -802,8 +802,8 @@ void isp_core_nr_by_gain(unsigned gain)
 	v = rd(REG_BYPASS_A) | BYPASS_A_NR2D | BYPASS_A_NR3D;
 	wr(REG_BYPASS_A, want ? v & ~BYPASS_A_NR3D : v);
 	wr(REG_BYPASS_B, rd(REG_BYPASS_B) | BYPASS_B_YNR);
-	printf("isp: шумоподавление: NR3D %s, NR2D и YNR выключены (усиление %u.%02u)\n",
-	       want ? "включён" : "выключен", gain / 64, gain % 64 * 100 / 64);
+	printf("isp: noise reduction: NR3D %s, NR2D and YNR off (gain %u.%02u)\n",
+	       want ? "on" : "off", gain / 64, gain % 64 * 100 / 64);
 }
 
 static void apply_mono(void)
@@ -864,13 +864,13 @@ static void isp_apply_picture(void)
 	v = (rd(REG_BYPASS_A) & ~BAYER_MASK) | bayer << 3;
 	wr(REG_BYPASS_A, use_drc ? v & ~BYPASS_A_DRC : v | BYPASS_A_DRC);
 
-	printf("isp: чёрный 0x%08x/0x%08x, баланс 0x%08x/0x%08x, %s, "
-	       "шаблон %u, DRC %s\n",
+	printf("isp: black 0x%08x/0x%08x, balance 0x%08x/0x%08x, %s, "
+	       "pattern %u, DRC %s\n",
 	       rd(REG_BLC_A), rd(REG_BLC_B),
 	       rd(REG_WB_GAIN_LO), rd(REG_WB_GAIN_HI),
-	       rd(REG_CHROMA_MODE) & CHROMA_MONO ? "ч/б" : "цвет",
+	       rd(REG_CHROMA_MODE) & CHROMA_MONO ? "b/w" : "color",
 	       (rd(REG_BYPASS_A) & BAYER_MASK) >> 3,
-	       rd(REG_BYPASS_A) & BYPASS_A_DRC ? "выключен" : "включён");
+	       rd(REG_BYPASS_A) & BYPASS_A_DRC ? "off" : "on");
 }
 
 int isp_core_start(void)
@@ -894,10 +894,10 @@ int isp_core_start(void)
 	 * isp_sensor_arm the register holds the written 0x00fedf83, and immediately
 	 * after it — 0x0096df83, i.e. bits 19, 21 and 22 are cleared. */
 	wr(REG_IPB_MODULES, IPB_MODULES_STOCK);
-	printf("isp: маска модулей перед пуском 0x%08x (хотели 0x%08x)\n",
+	printf("isp: module mask before start 0x%08x (wanted 0x%08x)\n",
 	       rd(REG_IPB_MODULES), IPB_MODULES_STOCK);
 	wr(REG_PKG_CTRL, rd(REG_PKG_CTRL) | 1);
-	printf("isp: конвейер запущен (ctrl 0x%08x, mode 0x%08x)\n",
+	printf("isp: pipeline started (ctrl 0x%08x, mode 0x%08x)\n",
 	       rd(REG_PKG_CTRL), rd(REG_PKG_MODE));
 	return 0;
 }
@@ -1008,20 +1008,20 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	int rc;
 
 	if (ispfd < 0) {
-		fputs("isp: буферы: /dev/isp не открыт\n", stderr);
+		fputs("isp: buffers: /dev/isp is not open\n", stderr);
 		return -1;
 	}
 
 	rc = buffer_malloc_withname(pool, ISP_POOL_BYTES, ISP_POOL_ALIGN, "isp");
 	if (rc != 0 || pool[0] == 0) {
-		fprintf(stderr, "isp: пул isp (%u Б) не выделен: rc=%d paddr=0x%08x\n",
+		fprintf(stderr, "isp: isp pool (%u B) not allocated: rc=%d paddr=0x%08x\n",
 			ISP_POOL_BYTES, rc, pool[0]);
 		return rc ? rc : -1;
 	}
 
-	printf("isp: пул isp paddr=0x%08x vaddr=0x%08x size=%u (%u КиБ)%s\n",
+	printf("isp: isp pool paddr=0x%08x vaddr=0x%08x size=%u (%u KiB)%s\n",
 	       pool[0], pool[1], pool[2], pool[2] / 1024u,
-	       pool[0] == 0xa2f20000u ? ", как у стока" : "");
+	       pool[0] == 0xa2f20000u ? ", as in stock" : "");
 
 	if (frames == 0)
 		frames = 1;
@@ -1062,7 +1062,7 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 		pa_r644 = b + 0x2df400u;
 	}
 
-	printf("isp: раскладка пула: кадр 0x%08x, статистика 0x%08x,"
+	printf("isp: pool layout: frame 0x%08x, statistics 0x%08x,"
 	       " 0x304 0x%08x, 0x314 0x%08x\n",
 	       pa_frame, pa_r4ec, pa_r304, pa_r314);
 
@@ -1104,14 +1104,14 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	memcpy(&addrs[0x4c], &frames,  4);	/* -> +0xf8 number of records */
 
 	if (ioctl(ispfd, ISP_IOC_SET_ADDRS, addrs) != 0) {
-		fprintf(stderr, "isp: ioctl 0x%08x (адреса): %s\n",
+		fprintf(stderr, "isp: ioctl 0x%08x (addresses): %s\n",
 			ISP_IOC_SET_ADDRS, strerror(errno));
 		return -1;
 	}
-	puts("isp: адреса буферов переданы обработчику прерывания");
+	puts("isp: buffer addresses passed to the interrupt handler");
 
 	if (getenv("ISP_NO_REGS")) {
-		puts("isp: вторая команда пропущена (ISP_NO_REGS)");
+		puts("isp: second command skipped (ISP_NO_REGS)");
 		return 0;
 	}
 
@@ -1136,12 +1136,12 @@ int isp_core_alloc_bufs(int ispfd, unsigned frames)
 	memcpy(&bufs[0x3c], &pa_pkg,   4);	/* -> 0xf8, ioremap 512 B -> +0xa4 */
 
 	if (ioctl(ispfd, ISP_IOC_SET_BUFS, bufs) != 0) {
-		fprintf(stderr, "isp: ioctl 0x%08x (регистры): %s\n",
+		fprintf(stderr, "isp: ioctl 0x%08x (registers): %s\n",
 			ISP_IOC_SET_BUFS, strerror(errno));
 		return -1;
 	}
 
-	printf("isp: буферы разложены по регистрам (%u кадров)\n", frames);
+	printf("isp: buffers assigned to registers (%u frames)\n", frames);
 	return 0;
 }
 
@@ -1166,18 +1166,18 @@ int isp_core_run_once(int ispfd)
 	errno = 0;
 	r = ioctl(ispfd, ISP_IOC_GET_STAT, stat);
 	if (r != 0) {
-		fprintf(stderr, "isp: ioctl 0x%08x (статистика): вернул %d (0x%08x), errno %d (%s)\n",
+		fprintf(stderr, "isp: ioctl 0x%08x (statistics): returned %d (0x%08x), errno %d (%s)\n",
 			ISP_IOC_GET_STAT, r, (unsigned)r, errno,
-			errno ? strerror(errno) : "не выставлен");
+			errno ? strerror(errno) : "not set");
 		return -1;
 	}
 
 	errno = 0;
 	r = ioctl(ispfd, ISP_IOC_STAT_READY, &ready);
 	if (r != 0) {
-		fprintf(stderr, "isp: ioctl 0x%08x (статистика обработана): вернул %d (0x%08x), errno %d (%s)\n",
+		fprintf(stderr, "isp: ioctl 0x%08x (statistics processed): returned %d (0x%08x), errno %d (%s)\n",
 			ISP_IOC_STAT_READY, r, (unsigned)r, errno,
-			errno ? strerror(errno) : "не выставлен");
+			errno ? strerror(errno) : "not set");
 		return -1;
 	}
 	return 0;

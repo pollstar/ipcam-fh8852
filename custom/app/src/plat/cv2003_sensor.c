@@ -89,7 +89,7 @@ static int bus_open(void)
         return 0;
     st.fd = open(CV2003_I2C_BUS, O_RDWR);
     if (st.fd < 0) {
-        fprintf(stderr, "cv2003: не открывается %s: %s\n", CV2003_I2C_BUS, strerror(errno));
+        fprintf(stderr, "cv2003: cannot open %s: %s\n", CV2003_I2C_BUS, strerror(errno));
         return -1;
     }
     /* The address is given in every I2C_RDWR message, but we still set I2C_SLAVE:
@@ -122,7 +122,7 @@ static int reg_write(uint16_t addr, uint8_t val)
     struct i2c_rdwr_ioctl_data d = { .msgs = &m, .nmsgs = 1 };
 
     if (ioctl(st.fd, I2C_RDWR, &d) < 0) {
-        fprintf(stderr, "cv2003: запись 0x%04x=0x%02x: %s\n", addr, val, strerror(errno));
+        fprintf(stderr, "cv2003: write 0x%04x=0x%02x: %s\n", addr, val, strerror(errno));
         return -1;
     }
     return 0;
@@ -141,7 +141,7 @@ static int reg_read(uint16_t addr, uint8_t *val)
     struct i2c_rdwr_ioctl_data d = { .msgs = m, .nmsgs = 2 };
 
     if (ioctl(st.fd, I2C_RDWR, &d) < 0) {
-        fprintf(stderr, "cv2003: чтение 0x%04x: %s\n", addr, strerror(errno));
+        fprintf(stderr, "cv2003: read 0x%04x: %s\n", addr, strerror(errno));
         return -1;
     }
     return 0;
@@ -153,7 +153,7 @@ static int regs_load(const struct cv2003_reg *regs, unsigned n)
 {
     for (unsigned i = 0; i < n; i++)
         if (reg_write(regs[i].addr, regs[i].val) != 0) {
-            fprintf(stderr, "cv2003: таблица оборвалась на записи %u из %u\n", i, n);
+            fprintf(stderr, "cv2003: table stopped at entry %u of %u\n", i, n);
             return -1;
         }
     return 0;
@@ -255,7 +255,7 @@ static FH_SINT32 cv2003_init(FH_VOID)
 
     const unsigned id = ((unsigned)hi << 8) | lo;
     if (id != 0x2004 || !((a == 0x02 || a == 0x20) && b == 0x03)) {
-        fprintf(stderr, "cv2003: чужой Chip ID: 0x%04x, 0x%04x=0x%02x, 0x%04x=0x%02x\n",
+        fprintf(stderr, "cv2003: unexpected Chip ID: 0x%04x, 0x%04x=0x%02x, 0x%04x=0x%02x\n",
                 id, REG_CHIP_ID_A, a, REG_CHIP_ID_B, b);
         return -1;
     }
@@ -302,7 +302,7 @@ static FH_SINT32 cv2003_set_sns_fmt(int format)
         }
 
     if (!m) {
-        fprintf(stderr, "cv2003: режим 0x%x не поддержан. Есть только:", (unsigned)format);
+        fprintf(stderr, "cv2003: mode 0x%x is not supported. Available:", (unsigned)format);
         for (unsigned i = 0; i < CV2003_NMODES; i++)
             fprintf(stderr, " %s(0x%x)", cv2003_modes[i].name, cv2003_modes[i].format);
         fprintf(stderr, "\n");
@@ -320,14 +320,14 @@ static FH_SINT32 cv2003_set_sns_fmt(int format)
      * uses exactly 10 ms. */
     usleep(10000);
     if (reg_write(REG_MIPI_EN, 0x01) != 0) {
-        fprintf(stderr, "cv2003: не удалось разрешить передачу (0x%04x)\n",
+        fprintf(stderr, "cv2003: failed to enable streaming (0x%04x)\n",
                 REG_MIPI_EN);
         return -1;
     }
 
     st.mode    = m;
     st.frame_h = m->vts;
-    printf("cv2003: режим %s — %ux%u@%u, VTS=%u\n",
+    printf("cv2003: mode %s: %ux%u@%u, VTS=%u\n",
            m->name, m->width, m->height, m->fps, m->vts);
     return 0;
 }
@@ -395,7 +395,7 @@ static FH_SINT32 cv2003_get_sensor_attribute(char *name, FH_UINT32 *value)
     if (strcmp(name, "lane_num") == 0)       { *value = 1;         return 0; }
     if (strcmp(name, "sensor_i2c_addr") == 0){ *value = CV2003_I2C_ADDR; return 0; }
 
-    fprintf(stderr, "cv2003: ISP спросил неизвестный атрибут \"%s\"\n", name);
+    fprintf(stderr, "cv2003: ISP asked for an unknown attribute \"%s\"\n", name);
     return -1;
 }
 
@@ -405,7 +405,7 @@ static FH_SINT32 cv2003_set_lane_num_max(FH_UINT32 lane_num_max)
 {
     st.lane_max = lane_num_max;
     if (lane_num_max > 1)
-        fprintf(stderr, "cv2003: ISP предлагает %u линий MIPI, на плате разведена одна\n",
+        fprintf(stderr, "cv2003: ISP offers %u MIPI lanes, the board has one wired\n",
                 (unsigned)lane_num_max);
     return 0;
 }
@@ -438,7 +438,7 @@ static FH_SINT32 cv2003_common_if(unsigned int cmd,
      * to CMD_INIT and report everything else, to learn what it asks for at all. */
     if (cmd == CMD_INIT)
         return 0;
-    fprintf(stderr, "cv2003: common_if(cmd=%u) не реализован\n", cmd);
+    fprintf(stderr, "cv2003: common_if(cmd=%u) is not implemented\n", cmd);
     return -1;
 }
 

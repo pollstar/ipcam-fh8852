@@ -188,16 +188,16 @@ int isp_ae_init(unsigned target)
 	ae.gain = GAIN_MIN;
 
 	if (cv2003_exposure_lines(ae.intt) != 0) {
-		fprintf(stderr, "ae: начальная выдержка не задана\n");
+		fprintf(stderr, "ae: initial exposure not set\n");
 		return -1;
 	}
 	if (cv2003_gain_u6(ae.gain) != 0) {
-		fprintf(stderr, "ae: начальное усиление не задано\n");
+		fprintf(stderr, "ae: initial gain not set\n");
 		return -1;
 	}
 
 	ae.on = 1;
-	printf("ae: запуск, цель %u, выдержка %u, усиление %u/64\n",
+	printf("ae: start, target %u, exposure %u, gain %u/64\n",
 	       ae.target, ae.intt, ae.gain);
 	return 0;
 }

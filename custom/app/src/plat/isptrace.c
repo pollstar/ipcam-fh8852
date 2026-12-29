@@ -108,7 +108,7 @@ int main(int argc, char **argv)
 
 	prev = calloc(nreg, sizeof *prev);
 	if (!prev) {
-		fprintf(stderr, "isptrace: нет памяти\n");
+		fprintf(stderr, "isptrace: out of memory\n");
 		return 1;
 	}
 
@@ -134,9 +134,9 @@ int main(int argc, char **argv)
 	t0 = now_ms();
 	deadline = t0 + (long long)secs * 1000;
 
-	fprintf(out, "# трасса записей ISP, %d с, область 0x%x, шаг 4, опрос %u мкс\n",
+	fprintf(out, "# ISP write trace, %d s, range 0x%x, step 4, polling every %u us\n",
 		secs, TRACE_LIMIT, poll_us);
-	fprintf(out, "# мс  регистр  было -> стало\n");
+	fprintf(out, "# ms  register  old -> new\n");
 
 	while (now_ms() < deadline) {
 		/* The pause is mandatory. Without it tight polling competes for the bus
@@ -163,7 +163,7 @@ int main(int argc, char **argv)
 		}
 	}
 
-	fprintf(out, "# опросов: %lu, изменений: %lu\n", polls, events);
+	fprintf(out, "# polls: %lu, changes: %lu\n", polls, events);
 	if (out != stdout)
 		fclose(out);
 	munmap((void *)regs, ISP_REG_SIZE);

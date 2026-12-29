@@ -95,7 +95,7 @@ int hal_ptz_init(const struct hal_ptz_cfg *c)
     int e;
 
     if (period != c->period)
-        msg("период шага %d вне %d..%d, взят %d", c->period, PERIOD_MIN, PERIOD_MAX, period);
+        msg("step period %d is outside %d..%d, using %d", c->period, PERIOD_MIN, PERIOD_MAX, period);
     period_ns[PTZ_PAN] = period * UNIT_NS;
     period_ns[PTZ_TILT] = period * UNIT_NS / 4 * 7;
     fresh = 0;
@@ -106,21 +106,21 @@ int hal_ptz_init(const struct hal_ptz_cfg *c)
         snprintf(path, sizeof(path), "/dev/motor-%d", a);
         if ((fd[a] = open(path, O_RDWR | O_CLOEXEC)) < 0) {
             e = errno;
-            msg("%s: %s (загружен ли motor.ko?)", path, strerror(e));
+            msg("%s: %s (is motor.ko loaded?)", path, strerror(e));
             goto fail;
         }
         if (!pins_set(a)) {
             fresh = 1;
             if (ioctl(fd[a], MOTOR_SET_GPIO, &pins[a])) {
                 e = errno;
-                msg("%s: выводы не назначены: %s (подробности в dmesg)", path, strerror(e));
+                msg("%s: pins not assigned: %s (details in dmesg)", path, strerror(e));
                 goto fail;
             }
         }
         /* The previous vrec may have died on the move, then the motor is still going. */
         if (ioctl(fd[a], MOTOR_SET_MAX_STEP, &max[a]) || hal_ptz_stop(a)) {
             e = errno;
-            msg("%s: настройка: %s", path, strerror(e));
+            msg("%s: setup: %s", path, strerror(e));
             goto fail;
         }
     }

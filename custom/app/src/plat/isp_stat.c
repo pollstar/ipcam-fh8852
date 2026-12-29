@@ -59,19 +59,19 @@ int isp_stat_read(struct isp_stat *st)
 	if (memfd < 0) {
 		memfd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
 		if (memfd < 0)
-			return fail("/dev/mem не открыт", 0);
+			return fail("/dev/mem is not open", 0);
 	}
 
 	ptr = isp_core_read(REG_STAT_PTR);
 	if (ptr == 0)
-		return fail("указатель нулевой", 0);
+		return fail("null pointer", 0);
 
 	addr = ptr + STAT_GRID_OFF;
 	page = addr & ~0xfffu;
 	len = (addr - page) + STAT_BYTES;
 	m = mmap(NULL, len, PROT_READ, MAP_SHARED, memfd, page);
 	if (m == MAP_FAILED)
-		return fail("mmap не прошёл", page);
+		return fail("mmap failed", page);
 	w = (const volatile uint32_t *)((const char *)m + (addr - page));
 
 	for (p = 0; p < STAT_PLANES && !bad; p++) {
@@ -90,5 +90,5 @@ int isp_stat_read(struct isp_stat *st)
 	munmap(m, len);
 
 	/* An incomplete grid does not describe the whole frame — such a measurement is skipped. */
-	return bad ? fail("сетка не готова", addr) : 0;
+	return bad ? fail("grid is not ready", addr) : 0;
 }

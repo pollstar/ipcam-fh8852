@@ -78,7 +78,7 @@ int jpeg_up(int jpgfd, unsigned w, unsigned h)
 		goto fail;
 	q[3] += JPEG_EXTRA;
 	if (buffer_malloc_withname(pool, q[3], 8, "jpeg-ch") != 0 || pool[0] == 0) {
-		fprintf(stderr, "jpeg: не выделилась память канала (%u Б)\n", q[3]);
+		fprintf(stderr, "jpeg: failed to allocate channel memory (%u B)\n", q[3]);
 		goto fail;
 	}
 	{
@@ -118,7 +118,7 @@ int jpeg_shot(int mpfd, unsigned vpss_chn, unsigned quality, struct jpeg_frame *
 		return -1;
 	rc = ioctl(mpfd, MP_BIND, bind);
 	if (rc != 0) {
-		fprintf(stderr, "jpeg: привязка к VPSS %u: rc=0x%08x\n", vpss_chn, (unsigned)rc);
+		fprintf(stderr, "jpeg: binding to VPSS %u: rc=0x%08x\n", vpss_chn, (unsigned)rc);
 		return -1;
 	}
 	for (i = 0; i < JPEG_WAITS; i++) {
@@ -130,7 +130,7 @@ int jpeg_shot(int mpfd, unsigned vpss_chn, unsigned quality, struct jpeg_frame *
 	}
 	ioctl(mpfd, MP_UNBIND_SRC, unbind);
 	if (rc != 0) {
-		fprintf(stderr, "jpeg: снимка нет: rc=0x%08x errno=%d\n", (unsigned)rc, rc == -1 ? errno : 0);
+		fprintf(stderr, "jpeg: no snapshot: rc=0x%08x errno=%d\n", (unsigned)rc, rc == -1 ? errno : 0);
 		return -1;
 	}
 	out->data = (const uint8_t *)(uintptr_t)a[6];
@@ -140,7 +140,7 @@ int jpeg_shot(int mpfd, unsigned vpss_chn, unsigned quality, struct jpeg_frame *
 		return 1;
 	}
 	if (!out->data || out->len < 4 || out->data[0] != 0xff || out->data[1] != 0xd8) {
-		fprintf(stderr, "jpeg: битый снимок: %u Б\n", out->len);
+		fprintf(stderr, "jpeg: corrupt snapshot: %u B\n", out->len);
 		jpeg_release();
 		return -1;
 	}

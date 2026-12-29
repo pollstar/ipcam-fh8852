@@ -38,7 +38,7 @@ int main(int argc, char **argv)
     int axis, steps, pos = 0, m = 0;
 
     if (argc < 3 || !(steps = atoi(argv[2])) || abs(steps) > SPAN / 2) {
-        fprintf(stderr, "ptzprobe pan|tilt <шаги> [период]\n");
+        fprintf(stderr, "ptzprobe pan|tilt <steps> [period]\n");
         return 2;
     }
     axis = strcmp(argv[1], "tilt") ? PTZ_PAN : PTZ_TILT;
@@ -59,8 +59,8 @@ int main(int argc, char **argv)
     hal_ptz_stop(axis);
     clock_gettime(CLOCK_MONOTONIC, &b);
     hal_ptz_pos(axis, &pos);
-    printf("пройдено %d из %d за %.2f с%s\n", pos - SPAN / 2, steps,
-           b.tv_sec - a.tv_sec + (b.tv_nsec - a.tv_nsec) / 1e9, m < 0 ? ", ошибка опроса" : "");
+    printf("moved %d of %d in %.2f s%s\n", pos - SPAN / 2, steps,
+           b.tv_sec - a.tv_sec + (b.tv_nsec - a.tv_nsec) / 1e9, m < 0 ? ", polling error" : "");
     hal_ptz_deinit();
     return m < 0;
 }

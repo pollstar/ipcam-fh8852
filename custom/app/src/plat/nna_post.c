@@ -123,7 +123,7 @@ int nna_post_init(const uint8_t *par, uint32_t len, uint32_t base, uint32_t size
 	m.ngrid = nout / 2;
 	return 0;
 unknown:
-	fprintf(stderr, "NNA: параметры разбора незнакомые (версия %u, выходов %d)\n", (unsigned)ver, nout);
+	fprintf(stderr, "NNA: unknown parsing parameters (version %u, outputs %d)\n", (unsigned)ver, nout);
 	return -1;
 }
 

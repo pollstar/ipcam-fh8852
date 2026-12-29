@@ -152,14 +152,14 @@ int isp_iq_load(const char *path, int night)
 	n = fread(buf, 1, sizeof buf, f);
 	fclose(f);
 	if (n != sizeof buf) {
-		fprintf(stderr, "iq: %s: %zu байт вместо %u\n", path, n, IQ_SIZE);
+		fprintf(stderr, "iq: %s: %zu bytes instead of %u\n", path, n, IQ_SIZE);
 		return -1;
 	}
 	for (i = 0; i < sizeof buf; i++)
 		buf[i] ^= iq_key[i % sizeof iq_key];
 	/* The same check as in API_ISP_LoadIspParam: the upper half-word of the version. */
 	if (buf[2] != 1 || buf[3] != 0) {
-		fprintf(stderr, "iq: %s: не профиль (версия %02x%02x)\n", path, buf[3], buf[2]);
+		fprintf(stderr, "iq: %s: not a profile (version %02x%02x)\n", path, buf[3], buf[2]);
 		return -1;
 	}
 	memcpy(iq_buf[night], buf, IQ_SIZE);
@@ -168,7 +168,7 @@ int isp_iq_load(const char *path, int night)
 		iq_ok = 1;
 		isp_core_drc((buf[IQ_EN_B] & IQ_EN_DRC) && (buf[IQ_DRC_FLAGS] & DRC_ENABLE));
 	}
-	printf("iq: %s профиль %s\n", night ? "ночной" : "дневной", path);
+	printf("iq: %s profile %s\n", night ? "night" : "day", path);
 	return 0;
 }
 
@@ -312,7 +312,7 @@ static void color_static(void)
 	rmw(REG_CHROMA, 0x100, iq[IQ_CIE_MODE] & 4 ? 0x100 : 0);
 	rmw(REG_CIE_THR, 0x1ff, u16at(0x4e8));
 	if ((int8_t)iq[IQ_CIE_FLAGS] >> 1)
-		fprintf(stderr, "iq: поворот тона %d из профиля не применён\n",
+		fprintf(stderr, "iq: hue rotation %d from the profile not applied\n",
 			(int8_t)iq[IQ_CIE_FLAGS] >> 1);
 }
 
@@ -376,7 +376,7 @@ static void ccm_by_wb(unsigned r_gain, unsigned b_gain)
 	if (i == done.ccm_idx && pos + 8 > done.ccm_pos && pos < done.ccm_pos + 8)
 		return;
 	if (done.ccm_idx == ~0u)
-		printf("iq: матрица цвета: между %u и %u, вес %u/256\n", i, i + 1, pos);
+		printf("iq: color matrix: between %u and %u, weight %u/256\n", i, i + 1, pos);
 	done.ccm_idx = i;
 	done.ccm_pos = pos;
 	ccm_mix(i, i + 1, pos);
@@ -406,11 +406,11 @@ static int send_gamma(int ispfd)
 	g.c_on = mode != 0;
 	g.update = 1;
 	if (ioctl(ispfd, ISP_IOC_GAMMA, &g) != 0) {
-		fprintf(stderr, "iq: ioctl 0x%08x (гамма): %s\n", ISP_IOC_GAMMA, strerror(errno));
+		fprintf(stderr, "iq: ioctl 0x%08x (gamma): %s\n", ISP_IOC_GAMMA, strerror(errno));
 		return -1;
 	}
-	printf("iq: гамма: режим %u, яркостная %s, цветовая %s\n", mode,
-	       g.y_on ? "включена" : "в обход", g.c_on ? "включена" : "в обход");
+	printf("iq: gamma: mode %u, luma %s, color %s\n", mode,
+	       g.y_on ? "on" : "bypassed", g.c_on ? "on" : "bypassed");
 	return 0;
 }
 
@@ -425,7 +425,7 @@ static int send_drc_curve(int ispfd)
 	memcpy(d.curve, iq + IQ_DRC_CURVE, DRC_CURVE_BYTES);
 	d.update = 1;
 	if (ioctl(ispfd, ISP_IOC_DRC_CURVE, &d) != 0) {
-		fprintf(stderr, "iq: ioctl 0x%08x (кривая DRC): %s\n", ISP_IOC_DRC_CURVE, strerror(errno));
+		fprintf(stderr, "iq: ioctl 0x%08x (DRC curve): %s\n", ISP_IOC_DRC_CURVE, strerror(errno));
 		return -1;
 	}
 	return 0;
@@ -449,8 +449,8 @@ int isp_iq_start(int ispfd, unsigned gain)
 	if (drc_on()) {
 		drc_by_gain(gain);
 		rc |= send_drc_curve(ispfd);
-		printf("iq: DRC включён, кривая %s\n",
-		       iq[IQ_DRC_FLAGS] & DRC_USER_CURVE ? "из профиля" : "встроенная");
+		printf("iq: DRC on, curve %s\n",
+		       iq[IQ_DRC_FLAGS] & DRC_USER_CURVE ? "from the profile" : "built-in");
 	}
 	return rc;
 }
@@ -506,8 +506,8 @@ static void nr_apply(unsigned gain, unsigned intt)
 		bypass_off = 1;
 	}
 	if (first)
-		printf("iq: шумоподавление и резкость: %s таблица (NR2D, NR3D, YNR, CNR, APC)\n",
-		       iq_night ? "ночная" : "дневная");
+		printf("iq: noise reduction and sharpness: %s table (NR2D, NR3D, YNR, CNR, APC)\n",
+		       iq_night ? "night" : "day");
 	done.nr_g = g;
 	done.nr_t = t;
 }
@@ -541,7 +541,7 @@ int isp_iq_set_night(int ispfd, int night, unsigned gain, unsigned intt)
 	done.ccm_idx = ~0u;
 	done.nr_g = done.nr_t = -1;
 	done.gain = 0;
-	printf("iq: действует %s профиль\n", night ? "ночной" : "дневной");
+	printf("iq: %s profile is active\n", night ? "night" : "day");
 	if (isp_iq_start(ispfd, gain) < 0)
 		return -1;
 	isp_iq_by_gain(gain, intt);

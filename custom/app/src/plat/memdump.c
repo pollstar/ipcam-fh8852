@@ -27,7 +27,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 4) {
-		fprintf(stderr, "вызов: memdump <физадрес> <длина> <файл>\n");
+		fprintf(stderr, "usage: memdump <physaddr> <length> <file>\n");
 		return 1;
 	}
 	addr = strtoul(argv[1], NULL, 0);
@@ -54,7 +54,7 @@ int main(int argc, char **argv)
 	}
 	fwrite(p, 1, len, f);
 	fclose(f);
-	printf("снято 0x%lx..0x%lx -> %s\n", addr, addr + len, argv[3]);
+	printf("dumped 0x%lx..0x%lx -> %s\n", addr, addr + len, argv[3]);
 	munmap(p, len);
 	close(fd);
 	return 0;

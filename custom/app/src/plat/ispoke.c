@@ -38,8 +38,8 @@ int main(int argc, char **argv)
 
 	if (argc < 2) {
 		fprintf(stderr,
-			"ispoke <смещение> [значение] [<смещение> <значение> ...]\n"
-			"  смещение — от начала регистров ISP, кратно 4, меньше 0x%x\n",
+			"ispoke <offset> [value] [<offset> <value> ...]\n"
+			"  offset is from the start of the ISP registers, a multiple of 4, below 0x%x\n",
 			ISP_REG_SIZE);
 		return 2;
 	}
@@ -62,7 +62,7 @@ int main(int argc, char **argv)
 	if (argc == 2) {
 		uint32_t off = (uint32_t)strtoul(argv[1], NULL, 0);
 		if ((off & 3u) || off + 4u > ISP_REG_SIZE) {
-			fprintf(stderr, "ispoke: смещение 0x%x вне области\n", off);
+			fprintf(stderr, "ispoke: offset 0x%x is out of range\n", off);
 			rc = 2;
 		} else {
 			printf("  [0x%04x] = 0x%08x\n", off,
@@ -77,7 +77,7 @@ int main(int argc, char **argv)
 		uint32_t was, back;
 
 		if ((off & 3u) || off + 4u > ISP_REG_SIZE) {
-			fprintf(stderr, "ispoke: смещение 0x%x вне области\n", off);
+			fprintf(stderr, "ispoke: offset 0x%x is out of range\n", off);
 			rc = 2;
 			continue;
 		}
@@ -86,9 +86,9 @@ int main(int argc, char **argv)
 		*(volatile uint32_t *)(regs + off) = val;
 		back = *(volatile uint32_t *)(regs + off);
 
-		printf("  [0x%04x] было 0x%08x <= 0x%08x  (читается 0x%08x)%s\n",
+		printf("  [0x%04x] was 0x%08x <= 0x%08x  (reads back 0x%08x)%s\n",
 		       off, was, val, back,
-		       back == val ? "" : "  <- НЕ СОВПАЛО");
+		       back == val ? "" : "  <- MISMATCH");
 	}
 
 out:

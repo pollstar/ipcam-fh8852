@@ -167,7 +167,7 @@ static void shim_init(void)
          * we have shadowed; musl has it and it works for libc functions. */
         real_ioctl = (int (*)(int, int, ...))dlsym(RTLD_NEXT, "ioctl");
         if (!real_ioctl) {
-            fprintf(stderr, "isp_shim: не нашёл настоящий ioctl: %s\n", dlerror());
+            fprintf(stderr, "isp_shim: real ioctl not found: %s\n", dlerror());
             abort();          /* nothing works without it anyway */
         }
     }
@@ -185,9 +185,9 @@ static int vpss_dev(void)
     if (isp_fd < 0) {
         isp_fd = open("/dev/isp", O_RDWR);
         if (isp_fd < 0)
-            fprintf(stderr, "isp_shim: не открыть /dev/isp: %s\n", strerror(errno));
+            fprintf(stderr, "isp_shim: cannot open /dev/isp: %s\n", strerror(errno));
         else
-            fprintf(stderr, "isp_shim: /dev/isp открыт сам (fd %d): libdsp этого не делает\n",
+            fprintf(stderr, "isp_shim: opened /dev/isp itself (fd %d): libdsp does not\n",
                     isp_fd);
     }
     return isp_fd;
@@ -254,8 +254,8 @@ static void vmm_fix_len(void *arg)
         return;                     /* the lower half-word does not look like a length */
 
     if (!vmm_len_reported) {
-        fprintf(stderr, "isp_shim: vmm длина 0x%08x -> 0x%04x (%u байт): "
-                "старшее полуслово — мусор\n",
+        fprintf(stderr, "isp_shim: vmm length 0x%08x -> 0x%04x (%u bytes): "
+                "the high half-word is garbage\n",
                 (unsigned)v, (unsigned)low, (unsigned)low);
         vmm_len_reported = 1;
     }
@@ -267,7 +267,7 @@ static void vmm_fix_len(void *arg)
 static void vmm_dump(const char *tag, const void *arg)
 {
     const uint32_t *w = (const uint32_t *)arg;
-    fprintf(stderr, "isp_shim: %s, 80 байт по словам:\n", tag);
+    fprintf(stderr, "isp_shim: %s, 80 bytes as words:\n", tag);
     for (unsigned i = 0; i < 80 / sizeof *w; i += 4)
         fprintf(stderr, "   [%2u] %08x %08x %08x %08x\n",
                 i, w[i], w[i + 1], w[i + 2], w[i + 3]);
@@ -294,8 +294,8 @@ static int vmm_fix_size(void *arg)
             continue;
 
         if (!vmm_fix_reported) {
-            fprintf(stderr, "isp_shim: vmm alloc: размер %u (0x%08x) -> %u (0x%04x), "
-                    "слово %u: верхнее полуслово — мусор\n",
+            fprintf(stderr, "isp_shim: vmm alloc: size %u (0x%08x) -> %u (0x%04x), "
+                    "word %u: the high half-word is garbage\n",
                     (unsigned)v, (unsigned)v, (unsigned)low, (unsigned)low, i);
             vmm_fix_reported = 1;
         }
@@ -349,8 +349,8 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
             if (isp_reg_map[i].len != len)
                 continue;
             if (!regmap_reported[i]) {
-                fprintf(stderr, "isp_shim: %s: адрес 0x%lx -> 0x%lx "
-                        "(драйвер не знает ioctl nr=10, адрес не пришёл)\n",
+                fprintf(stderr, "isp_shim: %s: address 0x%lx -> 0x%lx "
+                        "(the driver does not know ioctl nr=10, no address received)\n",
                         isp_reg_map[i].what, (unsigned long)off, isp_reg_map[i].phys);
                 regmap_reported[i] = 1;
             }
@@ -376,8 +376,8 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
                 (unsigned long)off);
 
     if (fd >= 0 && rc == MAP_FAILED && (off & 0xfff))
-        fprintf(stderr, "isp_shim: ВНИМАНИЕ mmap off=0x%lx не кратно 4096 "
-                "(0x%lx = %lu — похоже на размер кадра, а не адрес)\n",
+        fprintf(stderr, "isp_shim: WARNING mmap off=0x%lx is not a multiple of 4096 "
+                "(0x%lx = %lu, looks like a frame size, not an address)\n",
                 (unsigned long)off, (unsigned long)off, (unsigned long)off);
 
     /* Mappings of our own memory (fd < 0) are of no interest — only devices. */
@@ -412,8 +412,8 @@ int ioctl(int fd, int request_signed, ...)
                 continue;
             /* The driver has no such command — pass it through as is, let it fail honestly. */
             if (!gone_reported[i]) {
-                fprintf(stderr, "isp_shim: FH_VPSS_%s (nr %u -> %u) драйверу неизвестна, "
-                        "пропускаю как есть\n",
+                fprintf(stderr, "isp_shim: FH_VPSS_%s (nr %u -> %u) is unknown to the driver, "
+                        "passing through as is\n",
                         vpss_gone[i].what, (unsigned)IOC_NR(request), nr);
                 gone_reported[i] = 1;
             }
@@ -421,7 +421,7 @@ int ioctl(int fd, int request_signed, ...)
         }
 
         if (nr > 0xff) {           /* it will not go past the nr byte, but let's check */
-            fprintf(stderr, "isp_shim: VPSS nr=%u не влезает в байт, пропускаю\n", nr);
+            fprintf(stderr, "isp_shim: VPSS nr=%u does not fit in a byte, passing through\n", nr);
             return real_ioctl(fd, request_signed, arg);
         }
 
@@ -429,9 +429,9 @@ int ioctl(int fd, int request_signed, ...)
 
         if (verbose || !vpss_reported) {
             fprintf(stderr, "isp_shim: VPSS 'V' -> 'i', nr += %d "
-                    "(первая: 0x%08lx -> 0x%08lx, fd %d = %s)%s\n",
+                    "(first: 0x%08lx -> 0x%08lx, fd %d = %s)%s\n",
                     VPSS_NR_SHIFT, request, to, fd, fd_dev(fd),
-                    verbose ? "" : " [дальше молча]");
+                    verbose ? "" : " [silent from now on]");
             vpss_reported = 1;
         } else if (verbose) {
             fprintf(stderr, "isp_shim: VPSS 0x%08lx -> 0x%08lx\n", request, to);
@@ -452,7 +452,7 @@ int ioctl(int fd, int request_signed, ...)
     /* First look at what is in the structure: the length with garbage is visible in dmesg
      * (do_mmap_pgoff ... 4043079680), we will find its word and fix it precisely. */
     if (request == VMM_IOC_REMAP && getenv("ISP_SHIM_DUMP_VMM") != NULL)
-        vmm_dump("vmm remap до отправки", arg);
+        vmm_dump("vmm remap before sending", arg);
 
     /* Length fix: both for alloc and for remap — they share the structure. */
     if (request == VMM_IOC_REMAP || request == VMM_IOC_ALLOC)
@@ -468,12 +468,12 @@ int ioctl(int fd, int request_signed, ...)
             const unsigned long to = (nr == 38) ? 0x80306926ul : request;
             const int rc = real_ioctl(fd, (int)to, arg);
             fprintf(stderr, "isp_tbl: nr=%u (0x%08lx) = %d%s\n",
-                    nr, to, rc, rc ? "  <-- ОШИБКА" : "");
+                    nr, to, rc, rc ? "  <-- ERROR" : "");
             /* What the driver put into the buffer: the required size is computed from these numbers. */
             if (arg && IOC_SIZE(to) >= 4) {
                 const uint32_t *w = (const uint32_t *)arg;
                 const unsigned n = IOC_SIZE(to) / 4;
-                fprintf(stderr, "         данные (%u слов):", n);
+                fprintf(stderr, "         data (%u words):", n);
                 for (unsigned k = 0; k < n && k < 12; k++)
                     fprintf(stderr, " %08x", w[k]);
                 fprintf(stderr, "\n");
@@ -485,7 +485,7 @@ int ioctl(int fd, int request_signed, ...)
     /* Diagnostics of other commands: we need to catch the number of the memory allocation in vmm (mmb_alloc
      * comes from libvmm, ispcore has no call of it). Only on request, to avoid noise. */
     if (getenv("ISP_SHIM_ALL") != NULL)
-        fprintf(stderr, "isp_shim: ioctl fd=%d (%s) 0x%08lx: тип '%c' nr=%u размер=%u\n",
+        fprintf(stderr, "isp_shim: ioctl fd=%d (%s) 0x%08lx: type '%c' nr=%u size=%u\n",
                 fd, fd_dev(fd), request, (char)IOC_TYPE(request),
                 (unsigned)IOC_NR(request), (unsigned)IOC_SIZE(request));
 
@@ -499,10 +499,10 @@ int ioctl(int fd, int request_signed, ...)
             continue;
 
         if (verbose || !reported[i]) {
-            fprintf(stderr, "isp_shim: %s: 0x%08lx (%u б) -> 0x%08lx (%u б)%s\n",
+            fprintf(stderr, "isp_shim: %s: 0x%08lx (%u B) -> 0x%08lx (%u B)%s\n",
                     fixups[i].what, fixups[i].from, (unsigned)IOC_SIZE(fixups[i].from),
                     fixups[i].to, (unsigned)IOC_SIZE(fixups[i].to),
-                    verbose ? "" : " [дальше молча]");
+                    verbose ? "" : " [silent from now on]");
             reported[i] = 1;
         }
 
@@ -513,7 +513,7 @@ int ioctl(int fd, int request_signed, ...)
         if (fixups[i].need_bytes > from_size) {
             unsigned char big[256];
             if (fixups[i].need_bytes > sizeof big) {
-                fprintf(stderr, "isp_shim: %s требует %u б, буфера мало\n",
+                fprintf(stderr, "isp_shim: %s needs %u B, the buffer is too small\n",
                         fixups[i].what, fixups[i].need_bytes);
                 return real_ioctl(fd, (int)fixups[i].to, arg);
             }

@@ -186,7 +186,7 @@ int main(int argc, char **argv)
 		default: return 2;
 		}
 	if (beat < 2 * FEED_S || dead <= 0) {
-		fprintf(stderr, "wdog: -t не меньше %d, -a больше нуля\n", 2 * FEED_S);
+		fprintf(stderr, "wdog: -t must be at least %d, -a greater than zero\n", 2 * FEED_S);
 		return 2;
 	}
 	signal(SIGTERM, SIG_IGN);

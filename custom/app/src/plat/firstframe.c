@@ -74,7 +74,7 @@ static void step(const char *what, int rc)
     if (rc == 0) {
         printf("  ok    %s\n", what);
     } else {
-        printf("  СБОЙ  %s: rc=%d (0x%08x)\n", what, rc, (unsigned)rc);
+        printf("  FAIL  %s: rc=%d (0x%08x)\n", what, rc, (unsigned)rc);
         fails++;
     }
 }
@@ -92,8 +92,8 @@ static void step(const char *what, int rc)
 static const char *errwho(int rc)
 {
     switch (((unsigned)rc >> 24) & 0xff) {
-    case 0x81: return "драйвер";
-    case 0xa0: case 0xa1: return "библиотека";
+    case 0x81: return "driver";
+    case 0xa0: case 0xa1: return "library";
     default:   return "?";
     }
 }
@@ -108,7 +108,7 @@ static const char *errwho(int rc)
  */
 static void init_mpp(void)
 {
-    printf("\n== 1. Инициализация MPP\n");
+    printf("\n== 1. MPP initialization\n");
     step("FH_SYS_Init_Pre",  FH_SYS_Init_Pre());
     step("FH_SYS_Init",      FH_SYS_Init());
 
@@ -121,8 +121,8 @@ static void init_mpp(void)
          * [VENC]hhe_sys_init: [INVALID_PARAM]sys-mem=null. The driver itself is fine:
          * steps 2 and 3 pass completely if the ioctl is called with the correct number.
          * So we give the encoder its system memory ourselves, bypassing Init_Post. */
-        printf("  ожидаемо  FH_SYS_Init_Post: rc=0x%08x (%s) — библиотека шлёт GET_SYS_SIZE\n"
-               "            4 байтами, драйверу нужно 8; инициализируем кодер сами (шаг 2)\n",
+        printf("  expected  FH_SYS_Init_Post: rc=0x%08x (%s): the library sends GET_SYS_SIZE\n"
+               "            with 4 bytes, the driver needs 8; we initialize the encoder ourselves (step 2)\n",
                (unsigned)rc, errwho(rc));
     }
 }
@@ -139,30 +139,30 @@ static void init_mpp(void)
  */
 static uint32_t venc_sys_init(int fd)
 {
-    printf("\n== 2. Системная память кодера\n");
+    printf("\n== 2. Encoder system memory\n");
 
     uint32_t sys[2] = { 0, 0 };                 /* {size, cached} */
     int rc = ioctl(fd, T_GET_SYS_SIZE, sys);
     if (rc != 0) {
-        printf("  СБОЙ  GET_SYS_SIZE: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        printf("  FAIL  GET_SYS_SIZE: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
         return 0;
     }
-    printf("  ok    GET_SYS_SIZE: %u байт (%.2f МиБ), cached=%u\n",
+    printf("  ok    GET_SYS_SIZE: %u bytes (%.2f MiB), cached=%u\n",
            sys[0], sys[0] / 1048576.0, sys[1]);
 
     uint32_t mem[3] = { 0, 0, 0 };              /* {paddr, vaddr, size} */
     if (buffer_malloc_withname(mem, sys[0], 8, "venc-sys") != 0) {
-        printf("  СБОЙ  buffer_malloc_withname(%u)\n", sys[0]);
+        printf("  FAIL  buffer_malloc_withname(%u)\n", sys[0]);
         fails++;
         return 0;
     }
-    printf("  ok    выделено: phys=0x%08x virt=0x%08x\n", mem[0], mem[1]);
+    printf("  ok    allocated: phys=0x%08x virt=0x%08x\n", mem[0], mem[1]);
 
     uint32_t arg[3] = { mem[0], 0, sys[0] };    /* {phys, 0, size} */
     rc = ioctl(fd, T_SET_SYS_ADDR, arg);
     if (rc != 0) {
-        printf("  СБОЙ  SET_SYS_ADDR: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        printf("  FAIL  SET_SYS_ADDR: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
         return 0;
     }
@@ -177,9 +177,9 @@ static uint32_t venc_sys_init(int fd)
  * all variants can be measured at once without breaking anything.
  */
 static const struct { const char *name; uint32_t w, h; } frames[] = {
-    { "2560x1440 (основной поток стока)", 2560, 1440 },
-    { "1920x1080 (запасной вариант)",     1920, 1080 },
-    { "640x480   (второй поток стока)",    640,  480 },
+    { "2560x1440 (stock main stream)", 2560, 1440 },
+    { "1920x1080 (fallback)",     1920, 1080 },
+    { "640x480   (stock second stream)",    640,  480 },
 };
 
 /* Returns the channel memory size, 0 if the driver refused. */
@@ -200,21 +200,20 @@ static void measure_memory(int fd, uint32_t sysmem)
 {
     const uint32_t mmz = 26624u * 1024u;        /* doc/stock-firmware.md → "Memory map" */
 
-    printf("\n== 3. Память каналов кодера (mmz = %.0f МиБ, системная = %.2f МиБ)\n",
+    printf("\n== 3. Encoder channel memory (mmz = %.0f MiB, system = %.2f MiB)\n",
            mmz / 1048576.0, sysmem / 1048576.0);
-    printf("   %s\n", "кадр / H.264 / H.265  (printf считает байты, а не буквы —");
-    printf("   %s\n", "кириллица в UTF-8 двухбайтовая, поэтому столбцы не выравниваем)");
+    printf("   frame: H.264, H.265\n");
 
     uint32_t main264 = 0, sub264 = 0;
     for (unsigned i = 0; i < sizeof frames / sizeof frames[0]; i++) {
         uint32_t a = query_chn_mem(fd, frames[i].w, frames[i].h, CODEC_H264);
         uint32_t b = query_chn_mem(fd, frames[i].w, frames[i].h, CODEC_H265);
         if (a == 0 || b == 0) {
-            printf("   %s: драйвер отказал\n", frames[i].name);
+            printf("   %s: rejected by the driver\n", frames[i].name);
             fails++;
             continue;
         }
-        printf("   %s: H.264 %.2f МиБ, H.265 %.2f МиБ\n", frames[i].name,
+        printf("   %s: H.264 %.2f MiB, H.265 %.2f MiB\n", frames[i].name,
                a / 1048576.0, b / 1048576.0);
         if (i == 0) main264 = a;
         if (i == 2) sub264 = a;
@@ -222,12 +221,12 @@ static void measure_memory(int fd, uint32_t sysmem)
 
     if (main264 && sub264) {
         uint32_t used = sysmem + main264 + sub264;
-        printf("\n   Два потока как у стока (1440p + 480p, H.264): %.2f из %.0f МиБ, "
-               "остаток %.2f МиБ\n", used / 1048576.0, mmz / 1048576.0,
+        printf("\n   Two streams as in stock (1440p + 480p, H.264): %.2f of %.0f MiB, "
+               "%.2f MiB left\n", used / 1048576.0, mmz / 1048576.0,
                (mmz - used) / 1048576.0);
         printf("   %s\n", used < mmz
-               ? "1440p влезает: понижать разрешение и пересчитывать mem=/mmz= не нужно."
-               : "НЕ влезает: понижать разрешение либо пересчитывать mem=/mmz=.");
+               ? "1440p fits: no need to lower the resolution or recalculate mem=/mmz=."
+               : "does NOT fit: lower the resolution or recalculate mem=/mmz=.");
     }
 }
 
@@ -239,32 +238,32 @@ static void create_chn(int fd)
 {
     const uint32_t W = 2560, H = 1440, CHAN = 0;
 
-    printf("\n== 4. Создание канала H.264 %ux%u\n", W, H);
+    printf("\n== 4. Creating the H.264 channel %ux%u\n", W, H);
 
     uint32_t need = query_chn_mem(fd, W, H, CODEC_H264);
     if (need == 0) {
-        printf("  СБОЙ  QUERY_CHN_MEM\n");
+        printf("  FAIL  QUERY_CHN_MEM\n");
         fails++;
         return;
     }
 
     uint32_t mem[3] = { 0, 0, 0 };
     if (buffer_malloc_withname(mem, need, 8, "venc-ch0") != 0) {
-        printf("  СБОЙ  buffer_malloc_withname(%u)\n", need);
+        printf("  FAIL  buffer_malloc_withname(%u)\n", need);
         fails++;
         return;
     }
-    printf("  ok    память канала: %.2f МиБ, phys=0x%08x virt=0x%08x\n",
+    printf("  ok    channel memory: %.2f MiB, phys=0x%08x virt=0x%08x\n",
            need / 1048576.0, mem[0], mem[1]);
 
     uint32_t c[7] = { CHAN, mem[0], mem[1], need, W, H, CODEC_H264 };
     int rc = ioctl(fd, T_CREATE_CHN, c);
     if (rc != 0) {
-        printf("  СБОЙ  CREATE_CHN: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        printf("  FAIL  CREATE_CHN: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
         return;
     }
-    printf("  ok    CREATE_CHN — канал создан\n");
+    printf("  ok    CREATE_CHN: channel created\n");
 
     /* SET_CHN_CONFIG, 72 bytes = 18 words. Without it the channel neither encodes nor binds.
      * Field ranges were found by trying values, the names come from driver messages in dmesg:
@@ -283,7 +282,7 @@ static void create_chn(int fd)
     cfg[9] = 25u | (1u << 16);       /* fps | frame time << 16 */
     rc = ioctl(fd, T_SET_CHN_CONFIG, cfg);
     if (rc != 0) {
-        printf("  СБОЙ  SET_CHN_CONFIG: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        printf("  FAIL  SET_CHN_CONFIG: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
         return;
     }
@@ -305,22 +304,22 @@ static void create_chn(int fd)
     rcattr[12] = 25;                 /* max_delay, 1..60 */
     rc = ioctl(fd, T_SET_RC_ATTR, rcattr);
     if (rc != 0) {
-        printf("  СБОЙ  SET_RC_ATTR: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        printf("  FAIL  SET_RC_ATTR: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
         return;
     }
-    printf("  ok    SET_RC_ATTR (CBR 1024 кбит/с, 25 fps)\n");
+    printf("  ok    SET_RC_ATTR (CBR 1024 kbit/s, 25 fps)\n");
 
     uint32_t ch = CHAN;
     rc = ioctl(fd, T_START_RECV, &ch);
     if (rc != 0) {
-        printf("  СБОЙ  START_RECV_PIC: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
+        printf("  FAIL  START_RECV_PIC: rc=0x%08x (%s)\n", (unsigned)rc, errwho(rc));
         fails++;
         return;
     }
-    printf("  ok    START_RECV_PIC — кодер настроен и ждёт картинку\n");
-    printf("        Кадров пока не будет: на входе нет VPSS. Сенсор жив (Chip ID по I2C\n"
-           "        читается), но ISP не запущен — это пункт 4.3, hal_vi_start.\n");
+    printf("  ok    START_RECV_PIC: encoder is set up and waiting for a picture\n");
+    printf("        No frames yet: there is no VPSS at the input. The sensor is alive (Chip ID over I2C\n"
+           "        is readable), but the ISP is not started: that is item 4.3, hal_vi_start.\n");
 }
 
 /* ---------------------------------------------------------------------------
@@ -332,11 +331,11 @@ static void create_chn(int fd)
  */
 static void check_sensor(void)
 {
-    printf("\n== 5. Сенсор cv2003 на /dev/i2c-0 (адрес 0x35)\n");
+    printf("\n== 5. Sensor cv2003 on /dev/i2c-0 (address 0x35)\n");
 
     int fd = open("/dev/i2c-0", O_RDWR);
     if (fd < 0) {
-        printf("  СБОЙ  не открывается /dev/i2c-0\n");
+        printf("  FAIL  cannot open /dev/i2c-0\n");
         fails++;
         return;
     }
@@ -359,10 +358,10 @@ static void check_sensor(void)
     close(fd);
 
     if (ok && (got[0] == 0x02 || got[0] == 0x20) && got[1] == 0x03)
-        printf("  ok    Chip ID сошёлся: 0x307a=0x%02x, 0x3138=0x%02x — сенсор жив\n",
+        printf("  ok    Chip ID matches: 0x307a=0x%02x, 0x3138=0x%02x, the sensor is alive\n",
                got[0], got[1]);
     else {
-        printf("  СБОЙ  Chip ID не сошёлся: 0x307a=0x%02x, 0x3138=0x%02x\n", got[0], got[1]);
+        printf("  FAIL  Chip ID does not match: 0x307a=0x%02x, 0x3138=0x%02x\n", got[0], got[1]);
         fails++;
     }
 }
@@ -371,20 +370,20 @@ int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);    /* unbuffered: otherwise a crash eats the output */
 
-    printf("== пробник видеотракта ST426-8M (Fullhan FH8852V201)\n");
-    printf("   Ничего не настраивает насовсем: память освобождается на выходе.\n");
+    printf("== video path probe for ST426-8M (Fullhan FH8852V201)\n");
+    printf("   Changes nothing permanently: memory is released on exit.\n");
 
     init_mpp();
     if (fails) {
-        printf("\nMPP не поднялся — дальше идти нет смысла.\n"
-               "Проверить: загружены ли модули (lsmod: vmm, media_process, isp, enc)\n"
-               "и не держит ли железо другой процесс (ps | grep ipcam).\n");
+        printf("\nMPP did not start, no point in going on.\n"
+               "Check that the modules are loaded (lsmod: vmm, media_process, isp, enc)\n"
+               "and that no other process holds the hardware (ps | grep ipcam).\n");
         return 1;
     }
 
     int fd = open("/dev/enc", O_RDWR);
     if (fd < 0) {
-        printf("\nне открывается /dev/enc — загружен ли enc.ko?\n");
+        printf("\ncannot open /dev/enc: is enc.ko loaded?\n");
         return 1;
     }
 
@@ -397,6 +396,6 @@ int main(void)
 
     check_sensor();
 
-    printf("\n== итог: %s\n", fails ? "есть сбои, см. выше" : "все шаги прошли");
+    printf("\n== result: %s\n", fails ? "there were failures, see above" : "all steps passed");
     return fails ? 1 : 0;
 }

@@ -54,12 +54,12 @@ static int run(const struct nna_net *net, char **files, int cnt)
 	uint32_t in[3], len = net->w * net->h * net->ch;
 
 	if (buffer_malloc_withname(in, len, 0x400, "nna-in")) {
-		fprintf(stderr, "нет видеопамяти под кадр\n");
+		fprintf(stderr, "no video memory for the frame\n");
 		return -1;
 	}
 	for (int i = 0; i < cnt; i++) {
 		if (load(files[i], in[1], len)) {
-			fprintf(stderr, "%s: нужен файл на %u байт\n", files[i], (unsigned)len);
+			fprintf(stderr, "%s: a file of %u bytes is required\n", files[i], (unsigned)len);
 			return -1;
 		}
 		for (int r = 0; r < RUNS; r++) {
@@ -68,7 +68,7 @@ static int run(const struct nna_net *net, char **files, int cnt)
 
 			if (nna_submit(in[0], i * RUNS + r + 1) || nna_get(&out))
 				return -1;
-			printf("%s: прогон %d, %.1f мс\n", files[i], r, ms() - t);
+			printf("%s: run %d, %.1f ms\n", files[i], r, ms() - t);
 			if (r == RUNS - 1) {
 				char name[256];
 				FILE *f;
@@ -78,7 +78,7 @@ static int run(const struct nna_net *net, char **files, int cnt)
 				memcpy(copy, out, k);
 				snprintf(name, sizeof name, "%s.out", files[i]);
 				if (!(f = fopen(name, "wb")) || fwrite(copy, 1, k, f) != k)
-					fprintf(stderr, "%s: не записан\n", name);
+					fprintf(stderr, "%s: not written\n", name);
 				if (f)
 					fclose(f);
 			}
@@ -96,17 +96,17 @@ int main(int argc, char **argv)
 
 	setvbuf(stdout, NULL, _IONBF, 0);
 	if (argc < 3 || (strcmp(argv[1], "run") == 0 && argc < 4)) {
-		fprintf(stderr, "nnaprobe info|init МОДЕЛЬ | run МОДЕЛЬ КАДР...\n");
+		fprintf(stderr, "nnaprobe info|init MODEL | run MODEL FRAME...\n");
 		return 2;
 	}
 	/* Open first, close last: it holds the object table the others refer to. */
 	mp = open("/dev/media_process", O_RDWR | O_CLOEXEC);
 	if (mp < 0 || nna_open())
 		goto out;
-	printf("буферов результата: %d\n", nna_post_bufs());
+	printf("result buffers: %d\n", nna_post_bufs());
 	if (nna_load(argv[2], &net))
 		goto out;
-	printf("сеть тип %u, вход %ux%ux%u, результат %u б; видеопамять: сеть %u + результат %u + кадр %u = %u б\n",
+	printf("network type %u, input %ux%ux%u, result %u B; video memory: network %u + result %u + frame %u = %u B\n",
 	       (unsigned)net.type, (unsigned)net.w, (unsigned)net.h, (unsigned)net.ch, (unsigned)net.post_size,
 	       (unsigned)net.main_size, (unsigned)net.post_total, (unsigned)(net.w * net.h * net.ch),
 	       (unsigned)(net.main_size + net.post_total + net.w * net.h * net.ch));
@@ -116,12 +116,12 @@ int main(int argc, char **argv)
 	}
 	if (nna_up())
 		goto out;
-	printf("граф создан, веса залиты\n");
+	printf("graph created, weights loaded\n");
 	rc = strcmp(argv[1], "run") ? 0 : run(&net, argv + 3, argc - 3) != 0;
 out:
 	nna_down();
 	if (mp >= 0)
 		close(mp);
-	printf("готово: %s\n", rc ? "ОШИБКА" : "без ошибок");
+	printf("done: %s\n", rc ? "ERROR" : "no errors");
 	return rc;
 }

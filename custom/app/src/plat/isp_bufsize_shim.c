@@ -63,7 +63,7 @@ int isp_core_get_buf_size(uint32_t width, uint32_t height)
         real_get_buf_size = (int (*)(uint32_t, uint32_t))
                             dlsym(RTLD_NEXT, "isp_core_get_buf_size");
         if (!real_get_buf_size) {
-            fprintf(stderr, "isp_bufsize: не найден настоящий isp_core_get_buf_size\n");
+            fprintf(stderr, "isp_bufsize: the real isp_core_get_buf_size not found\n");
             return -1;
         }
     }
@@ -83,21 +83,21 @@ int isp_core_get_buf_size(uint32_t width, uint32_t height)
         want = (unsigned long)((double)ETALON_ISP_BYTES * px /
                                ((double)ETALON_W * ETALON_H));
         want = (want + 4095ul) & ~4095ul;           /* round up to a page */
-        fprintf(stderr, "isp_bufsize: %ux%u не равно эталонным %ux%u — "
-                "масштабирую по площади до %lu байт (формулы вендора у нас нет)\n",
+        fprintf(stderr, "isp_bufsize: %ux%u differs from the reference %ux%u, "
+                "scaling by area to %lu bytes (we do not have the vendor formula)\n",
                 width, height, ETALON_W, ETALON_H, want);
     }
 
     if (want > MMZ_POOL_BYTES) {
-        fprintf(stderr, "isp_bufsize: нужно %lu байт, а в пуле всего %u — "
-                "оставляю как есть, пусть ошибка будет явной\n",
+        fprintf(stderr, "isp_bufsize: need %lu bytes, but the pool has only %u, "
+                "leaving as is so that the error is explicit\n",
                 want, MMZ_POOL_BYTES);
         return raw;
     }
 
     if (!reported) {
-        fprintf(stderr, "isp_bufsize: %ux%u -> 0x%08x (мусор) заменяю на %lu байт "
-                "(%lu КиБ, эталон стока)\n",
+        fprintf(stderr, "isp_bufsize: %ux%u -> 0x%08x (garbage) replaced with %lu bytes "
+                "(%lu KiB, stock reference)\n",
                 width, height, v, want, want / 1024ul);
         reported = 1;
     }
@@ -134,7 +134,7 @@ int common_init(void *ctx)
     const int rc = real_common_init(ctx);
     if (trace_on())
         fprintf(stderr, "isp_trace: common_init(%p) = %d (0x%08x)%s\n",
-                ctx, rc, (unsigned)rc, rc ? "  <-- ОТКАЗ" : "");
+                ctx, rc, (unsigned)rc, rc ? "  <-- REJECTED" : "");
     return rc;
 }
 
@@ -146,7 +146,7 @@ int isp_startup(void *a, void *b)
     const int rc = real_isp_startup(a, b);
     if (trace_on())
         fprintf(stderr, "isp_trace: isp_startup(%p, %p) = %d (0x%08x)%s\n",
-                a, b, rc, (unsigned)rc, rc ? "  <-- ОТКАЗ" : "");
+                a, b, rc, (unsigned)rc, rc ? "  <-- REJECTED" : "");
     return rc;
 }
 
@@ -186,9 +186,9 @@ int Buffer_TotalSizeCacluate(void *desc)
      */
     if (trace_on() && !total_reported) {
         fprintf(stderr, "isp_trace: Buffer_TotalSizeCacluate = %d (0x%08x), "
-                "эталон стока %lu байт%s\n",
+                "stock reference %lu bytes%s\n",
                 rc, (unsigned)v, ETALON_ISP_BYTES,
-                (rc > 0 && v <= ETALON_ISP_BYTES) ? "" : "  <-- не влезает");
+                (rc > 0 && v <= ETALON_ISP_BYTES) ? "" : "  <-- does not fit");
         total_reported = 1;
     }
     return rc;
@@ -305,13 +305,13 @@ int isp_core_set_mode(int mode)
         *m = 3;
         if (trace_on())
             fprintf(stderr, "isp_trace: isp_core_set_mode(%d) = %d, "
-                    "[0x1398] 0x%08x -> 3 (как в стоке)\n", mode, rc, was);
+                    "[0x1398] 0x%08x -> 3 (as in stock)\n", mode, rc, was);
         return rc;
     }
 
     if (trace_on())
         fprintf(stderr, "isp_trace: isp_core_set_mode(%d) = %d, "
-                "[0x1398] стало 0x%08x\n",
+                "[0x1398] is now 0x%08x\n",
                 mode, rc, *(const uint32_t *)(isp_core + 0x1398));
     return rc;
 }

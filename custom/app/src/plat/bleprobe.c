@@ -33,7 +33,7 @@ static void rx(double sec,int max){
         if(l<=0){printf("  read %d: %s\n",l,strerror(errno));usleep(100000);continue;}
         printf("  rx %d:",l); for(int i=0;i<l&&i<48;i++)printf(" %02x",b[i]); puts(""); n++;
     }
-    if(!n) puts("  ответа нет");
+    if(!n) puts("  no reply");
 }
 static void cmd(const char*nm,uint16_t op,const uint8_t*d,int l,double sec,int max){
     uint8_t b[2050]={0}; uint16_t len=4+l; memcpy(b,&len,2);

@@ -68,22 +68,22 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
         const int rc0 = real_alloc_buf_addr(ctx, width, height);
         if (getenv("ISP_SHIM_TRACE_INIT"))
             fprintf(stderr, "isp_trace: isp_core_alloc_buf_addr(%p, %u, %u) = %d (0x%08x)%s\n",
-                    ctx, width, height, rc0, (unsigned)rc0, rc0 ? "  <-- ОТКАЗ" : "");
+                    ctx, width, height, rc0, (unsigned)rc0, rc0 ? "  <-- REJECTED" : "");
         return rc0;
     }
 
     uint32_t out[3] = { 0, 0, 0 };
     const int rc = buffer_malloc_withname(out, ISP_BLOCK_BYTES, ISP_BLOCK_ALIGN, "isp");
     if (rc != 0 || out[0] == 0) {
-        fprintf(stderr, "isp_alloc: buffer_malloc_withname(%u) = %d, paddr=0x%08x — "
-                "выделить эталонный блок не вышло\n", ISP_BLOCK_BYTES, rc, out[0]);
+        fprintf(stderr, "isp_alloc: buffer_malloc_withname(%u) = %d, paddr=0x%08x: "
+                "failed to allocate the reference block\n", ISP_BLOCK_BYTES, rc, out[0]);
         return rc ? rc : -1;
     }
 
-    fprintf(stderr, "isp_alloc: блок isp выделен: paddr=0x%08x vaddr=0x%08x size=%u "
-            "(%u КиБ, эталон стока)\n", out[0], out[1], out[2], out[2] / 1024u);
-    fprintf(stderr, "isp_alloc: сток держит этот блок по 0xa2f20000 — совпадение адреса "
-            "%s\n", out[0] == 0xa2f20000u ? "ТОЧНОЕ" : "иное (пул разложен не так)");
+    fprintf(stderr, "isp_alloc: isp block allocated: paddr=0x%08x vaddr=0x%08x size=%u "
+            "(%u KiB, stock reference)\n", out[0], out[1], out[2], out[2] / 1024u);
+    fprintf(stderr, "isp_alloc: stock keeps this block at 0xa2f20000, address match: "
+            "%s\n", out[0] == 0xa2f20000u ? "EXACT" : "no (the pool is laid out differently)");
 
     /* Descriptor layout. We no longer make up the shares: the buffer count and module sizes
      * we ask the library itself — Buffer_GetBufferNum (16 words) and the exported
@@ -123,7 +123,7 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
         want = (want + 0xfffu) & ~0xfffu;              /* up to a page */
 
         if (want > left) {
-            fprintf(stderr, "isp_alloc: модулю %u нужно %u, осталось %u — не вмещается\n",
+            fprintf(stderr, "isp_alloc: module %u needs %u, %u left: does not fit\n",
                     m, want, left);
             return -1;
         }
@@ -133,7 +133,7 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
         slot->vaddr = vaddr;
         slot->size  = want;
 
-        fprintf(stderr, "isp_alloc:   [0x%04x] модуль %u: paddr=0x%08x size=%-8u "
+        fprintf(stderr, "isp_alloc:   [0x%04x] module %u: paddr=0x%08x size=%-8u "
                 "(core_size %u x %u)\n",
                 slot_off[i], m, paddr, want, core_size[m], nums[m] ? nums[m] : 1u);
 
@@ -142,7 +142,7 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
         left  -= want;
     }
 
-    fprintf(stderr, "isp_alloc: осталось неразобранным %u байт из %u\n", left, out[2]);
+    fprintf(stderr, "isp_alloc: %u bytes of %u left unassigned\n", left, out[2]);
 
     /* Now the addresses can be spread over the registers — the library does that itself. */
     /* Fields isp_core+0x1338..0x1384 are filled only by isp_core_get_buffer_address,
@@ -185,13 +185,13 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
      * for us, so the mode must be set. Let's see what is there.
      */
     {
-        fprintf(stderr, "isp_alloc: адрес isp_core = %p\n", (void *)base);
+        fprintf(stderr, "isp_alloc: isp_core address = %p\n", (void *)base);
         const uint32_t mode = *(const uint32_t *)(base + 0x1398);
         const uint32_t m3ac = *(const uint32_t *)(base + 0x13ac);
-        fprintf(stderr, "isp_alloc: режим пакета [0x1398] = 0x%08x%s, [0x13ac] = 0x%08x\n",
+        fprintf(stderr, "isp_alloc: packet mode [0x1398] = 0x%08x%s, [0x13ac] = 0x%08x\n",
                 mode,
                 (mode == 0 || mode == 1 || mode == 2 || mode == 4)
-                    ? " (допустимый)" : " <-- НЕ режим, мусор",
+                    ? " (valid)" : " <-- NOT a mode, garbage",
                 m3ac);
     }
 
@@ -218,18 +218,18 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
                 /* The registers are already mapped by the library itself at an early step:
                  * if the field is filled, we leave it alone. */
                 if (*slot) {
-                    fprintf(stderr, "isp_alloc:   [0x%04x] %-9s уже отображено: 0x%08x\n",
+                    fprintf(stderr, "isp_alloc:   [0x%04x] %-9s already mapped: 0x%08x\n",
                             maps[i].field, maps[i].what, *slot);
                     continue;
                 }
-                fprintf(stderr, "isp_alloc:   [0x%04x] %-9s пусто, ожидали отображение\n",
+                fprintf(stderr, "isp_alloc:   [0x%04x] %-9s empty, expected a mapping\n",
                         maps[i].field, maps[i].what);
                 continue;
             }
 
             const uint32_t take = (maps[i].len + 0xfffu) & ~0xfffu;
             if (take > left) {
-                fprintf(stderr, "isp_alloc:   [0x%04x] %-9s: нужно %u, осталось %u\n",
+                fprintf(stderr, "isp_alloc:   [0x%04x] %-9s: needs %u, %u left\n",
                         maps[i].field, maps[i].what, take, left);
                 return -1;
             }
@@ -243,16 +243,16 @@ int isp_core_alloc_buf_addr(void *ctx, unsigned width, unsigned height)
             left  -= take;
         }
 
-        fprintf(stderr, "isp_alloc: после раскладки таблиц осталось %u байт\n", left);
+        fprintf(stderr, "isp_alloc: %u bytes left after laying out the tables\n", left);
     }
 
     const int rc2 = isp_core_set_addr_to_reg();
     fprintf(stderr, "isp_alloc: isp_core_set_addr_to_reg() = %d%s\n",
-            rc2, rc2 ? "  <-- ОТКАЗ" : "");
+            rc2, rc2 ? "  <-- REJECTED" : "");
     if (rc2 != 0)
         return rc2;
 
-    fprintf(stderr, "isp_alloc: обход выполнен, отдаю успех вместо «not get enough buffer»\n");
+    fprintf(stderr, "isp_alloc: workaround done, returning success instead of <not get enough buffer>\n");
 
     /* HOW THIS ENDS NOW: isp_core_init goes further and crashes with a segfault already in
      * the following steps (common_init / isp_startup / stat_init / Fifo_Init). The camera

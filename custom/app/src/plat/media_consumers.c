@@ -100,7 +100,7 @@ int media_consumers_open(void)
 	int opened = 0;
 	int i;
 
-	puts("\n-- потребители кадра --");
+	puts("\n-- frame consumers --");
 	media_process_open();
 	for (i = 0; i < MEDIA_CONS_COUNT; i++) {
 		if (fds[i] >= 0)
@@ -108,11 +108,11 @@ int media_consumers_open(void)
 
 		fds[i] = open(dev_names[i], O_RDWR);
 		if (fds[i] < 0) {
-			printf("  %-20s не открылся: %s\n",
+			printf("  %-20s failed to open: %s\n",
 			       dev_names[i], strerror(errno));
 			continue;
 		}
-		printf("  %-20s открыт, fd=%d\n", dev_names[i], fds[i]);
+		printf("  %-20s open, fd=%d\n", dev_names[i], fds[i]);
 		opened++;
 	}
 	return opened;

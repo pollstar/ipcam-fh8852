@@ -84,8 +84,8 @@ int main(int argc, char **argv)
 
 #define RD32(off) (*(volatile unsigned int *)(regs + (off)))
 
-	printf("  #   0x1460 (такты|активных)   0x1464 кадр   0x1468 вход"
-	       "   -> строк кадра   строк входа\n");
+	printf("  #   0x1460 (clocks|active)    0x1464 frame  0x1468 input"
+	       "   -> frame lines   input lines\n");
 
 	for (unsigned i = 0; i < n; i++) {
 		unsigned ticks = RD32(R_LINE_TICKS);
@@ -117,11 +117,11 @@ int main(int argc, char **argv)
 			usleep(delay_ms * 1000);
 	}
 
-	printf("\nвысота кадра ненулевая: %u из %u\n", fh_nz, n);
-	printf("высота входа ненулевая: %u из %u\n", ih_nz, n);
-	printf("счётчик пикселей входа (0x1468) ненулевой: %u из %u\n",
+	printf("\nframe height non-zero: %u of %u\n", fh_nz, n);
+	printf("input height non-zero: %u of %u\n", ih_nz, n);
+	printf("input pixel counter (0x1468) non-zero: %u of %u\n",
 	       pix_nz, n);
-	printf("заданное разрешение (0x138): %u\n", (RD32(R_RES) & 0xfff) + 1);
+	printf("configured resolution (0x138): %u\n", (RD32(R_RES) & 0xfff) + 1);
 
 	munmap((void *)regs, ISP_REG_SIZE);
 	close(fd);

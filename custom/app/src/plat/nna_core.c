@@ -58,7 +58,7 @@ static int cmd(unsigned long nr, void *arg, const char *what)
 	r = ioctl(n.fd, nr, arg);
 	if (r == 0)
 		return 0;
-	fprintf(stderr, "NNA %s: вернул 0x%08x, errno %d\n", what, (unsigned)r, errno);
+	fprintf(stderr, "NNA %s: returned 0x%08x, errno %d\n", what, (unsigned)r, errno);
 	return -1;
 }
 
@@ -164,7 +164,7 @@ int nna_load(const char *model, struct nna_net *net)
 	*net = n.net;
 	return 0;
 bad:
-	fprintf(stderr, "NNA: %s: не модель Fullhan или файл обрезан\n", model);
+	fprintf(stderr, "NNA: %s: not a Fullhan model, or the file is truncated\n", model);
 	return -1;
 }
 
@@ -176,7 +176,7 @@ static int put(int sec, uint32_t virt, uint32_t room)
 	uint8_t *d = (uint8_t *)(uintptr_t)virt;
 
 	if (virt < n.main[1] || left > room || virt - n.main[1] > n.net.main_size - left) {
-		fprintf(stderr, "NNA: секция %d: адрес 0x%x вне блока\n", sec, (unsigned)virt);
+		fprintf(stderr, "NNA: section %d: address 0x%x is outside the block\n", sec, (unsigned)virt);
 		return -1;
 	}
 	if (fseek(n.f, n.sec[sec].ofs, SEEK_SET))
@@ -199,7 +199,7 @@ static int vmem(uint32_t b[3], uint32_t size, const char *name)
 	if (b[1] && b[2] >= size)
 		return 0;
 	if (buffer_malloc_withname(b, size, 0x400, name)) {
-		fprintf(stderr, "NNA: не хватило видеопамяти: %s, %u б\n", name, (unsigned)size);
+		fprintf(stderr, "NNA: not enough video memory: %s, %u B\n", name, (unsigned)size);
 		b[1] = b[2] = 0;
 		return -1;
 	}
@@ -257,7 +257,7 @@ int nna_get(const uint8_t **out)
 		return -1;
 	/* [15] — physical address of the result, inside the second block */
 	if (a[15] < n.post[0] || a[15] - n.post[0] > n.net.post_total - n.net.post_size) {
-		fprintf(stderr, "NNA: результат по адресу 0x%x — вне своего блока\n", (unsigned)a[15]);
+		fprintf(stderr, "NNA: result at address 0x%x is outside its block\n", (unsigned)a[15]);
 		return -1;
 	}
 	*out = (const uint8_t *)(uintptr_t)(n.post[1] + (a[15] - n.post[0]));

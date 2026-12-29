@@ -156,9 +156,9 @@ static int vpss_ioctl(unsigned long cmd, void *arg, const char *what)
 		/* The driver returns MPP codes (0x8009xxxx) straight from ioctl.
 		   Such a value does not fit into errno, so we print
 		   both the returned number itself and errno separately. */
-		fprintf(stderr, "VPSS %s (cmd 0x%08lx): вернул %d (0x%08x), errno %d (%s)\n",
+		fprintf(stderr, "VPSS %s (cmd 0x%08lx): returned %d (0x%08x), errno %d (%s)\n",
 			what, cmd, r, (unsigned)r, errno,
-			errno ? strerror(errno) : "не выставлен");
+			errno ? strerror(errno) : "not set");
 		return -1;
 	}
 	return 0;
@@ -192,15 +192,15 @@ int vpss_sys_init_mem(void)
 
 	if (vpss_ioctl(VPSS_QUERY_SYS_MEM, &need, "query_sys_mem") != 0)
 		return -1;
-	printf("VPSS: системе нужно %lu Б (%lu КиБ)\n", need, need / 1024);
+	printf("VPSS: the system needs %lu B (%lu KiB)\n", need, need / 1024);
 	if (need == 0) {
-		fprintf(stderr, "VPSS: драйвер просит 0 Б — отказ\n");
+		fprintf(stderr, "VPSS: the driver asks for 0 B, rejected\n");
 		return -1;
 	}
 
 	memset(&buf, 0, sizeof buf);
 	if (buffer_malloc_withname(&buf, need, VMM_ALIGN, "vpu-sys") != 0) {
-		fprintf(stderr, "VPSS: не выделилась системная память\n");
+		fprintf(stderr, "VPSS: failed to allocate system memory\n");
 		return -1;
 	}
 	printf("VPSS: vpu-sys paddr=0x%08lx uaddr=0x%08lx size=%lu\n",
@@ -269,7 +269,7 @@ int vpss_chn_init_mem(unsigned chn, uint32_t cap0, uint32_t cap1, int use_cache)
 	int rc;
 
 	if (chn > VPSS_MAX_CHN) {
-		fprintf(stderr, "VPSS: канал %u вне диапазона 0..%u\n",
+		fprintf(stderr, "VPSS: channel %u is outside 0..%u\n",
 			chn, VPSS_MAX_CHN);
 		return -1;
 	}
@@ -277,9 +277,9 @@ int vpss_chn_init_mem(unsigned chn, uint32_t cap0, uint32_t cap1, int use_cache)
 
 	if (vpss_ioctl(VPSS_QUERY_CHN_MEM, q, "query_chn_mem") != 0)
 		return -1;
-	printf("VPSS: каналу %u нужно %u Б (%u КиБ)\n", chn, q[3], q[3] / 1024);
+	printf("VPSS: channel %u needs %u B (%u KiB)\n", chn, q[3], q[3] / 1024);
 	if (q[3] == 0) {
-		fprintf(stderr, "VPSS: драйвер просит 0 Б на канал %u — отказ\n", chn);
+		fprintf(stderr, "VPSS: the driver asks for 0 B for channel %u, rejected\n", chn);
 		return -1;
 	}
 
@@ -288,12 +288,12 @@ int vpss_chn_init_mem(unsigned chn, uint32_t cap0, uint32_t cap1, int use_cache)
 		? buffer_malloc_withname_cached(&buf, q[3], VMM_ALIGN, name)
 		: buffer_malloc_withname(&buf, q[3], VMM_ALIGN, name);
 	if (rc != 0) {
-		fprintf(stderr, "VPSS: не выделилась память канала %u\n", chn);
+		fprintf(stderr, "VPSS: failed to allocate memory of channel %u\n", chn);
 		return -1;
 	}
 	printf("VPSS: %s paddr=0x%08lx uaddr=0x%08lx size=%lu%s\n",
 	       name, buf.paddr, buf.uaddr, buf.size,
-	       use_cache ? " (кэшируемый)" : "");
+	       use_cache ? " (cached)" : "");
 
 	arg[0] = chn;
 	arg[1] = (uint32_t)buf.paddr;
@@ -315,8 +315,8 @@ int vpss_init_mem_all(void)
 		return -1;
 	if (vpss_query_use_cache(&use_cache) != 0)
 		return -1;
-	printf("VPSS: буферы каналов %s\n",
-	       use_cache ? "кэшируемые" : "некэшируемые");
+	printf("VPSS: channel buffers are %s\n",
+	       use_cache ? "cached" : "uncached");
 
 	/* How many channels there really are is set by the driver configuration: it checks the
 	 * number against [global+0x4c]-1 (vpu_chn_get_capacity, isp.ko 0x7c24), not against a
@@ -327,16 +327,16 @@ int vpss_init_mem_all(void)
 		uint32_t cap[2] = { 0, 0 };
 
 		if (vpss_get_chn_capality_quiet(chn, cap) != 0) {
-			printf("VPSS: каналов всего %u (драйвер отверг %u)\n",
+			printf("VPSS: %u channels in total (the driver rejected %u)\n",
 			       chn, chn);
 			break;
 		}
 		if (cap[0] == 0 || cap[1] == 0) {
-			printf("VPSS: канал %u не используется (%ux%u)\n",
+			printf("VPSS: channel %u is not used (%ux%u)\n",
 			       chn, cap[0], cap[1]);
 			continue;
 		}
-		printf("VPSS: канал %u ёмкость %ux%u\n", chn, cap[0], cap[1]);
+		printf("VPSS: channel %u capacity %ux%u\n", chn, cap[0], cap[1]);
 		if (vpss_chn_init_mem(chn, cap[0], cap[1], use_cache != 0) != 0)
 			return -1;
 	}
@@ -351,7 +351,7 @@ int vpss_set_vi_attr(uint32_t width, uint32_t height)
 	uint32_t arg[244 / 4];
 
 	if (width <= 15 || height <= 15 || (width & 1) || (height & 1)) {
-		fprintf(stderr, "VPSS: вход %ux%u отвергнут: нужно >15 и чётные\n",
+		fprintf(stderr, "VPSS: input %ux%u rejected: must be >15 and even\n",
 			width, height);
 		return -1;
 	}
@@ -366,7 +366,7 @@ int vpss_set_chn_attr(unsigned chn, uint32_t width, uint32_t height)
 	uint32_t arg[3] = { chn, width, height };
 
 	if (chn > VPSS_MAX_CHN) {
-		fprintf(stderr, "VPSS: канал %u вне диапазона 0..%u\n",
+		fprintf(stderr, "VPSS: channel %u is outside 0..%u\n",
 			chn, VPSS_MAX_CHN);
 		return -1;
 	}

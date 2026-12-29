@@ -93,7 +93,7 @@ static void step(const char *what, int rc)
     if (rc == 0) {
         printf("  ok    %s\n", what);
     } else {
-        printf("  СБОЙ  %s: rc=%d (0x%08x)\n", what, rc, (unsigned)rc);
+        printf("  FAIL  %s: rc=%d (0x%08x)\n", what, rc, (unsigned)rc);
         fails++;
     }
 }
@@ -125,23 +125,23 @@ static int gpio_write(int gpio, int value)
  */
 static void sensor_reset(void)
 {
-    printf("\n== 2. Сброс сенсора (GPIO %d)\n", SENSOR_RESET_GPIO);
+    printf("\n== 2. Sensor reset (GPIO %d)\n", SENSOR_RESET_GPIO);
 
     if (gpio_write(SENSOR_RESET_GPIO, 0) != 0) {
-        printf("  пропуск  GPIO %d недоступен — сброса не будет.\n"
-               "           Экспортировать: echo %d > /sys/class/gpio/export\n",
+        printf("  skip  GPIO %d is unavailable, no reset.\n"
+               "        Export it: echo %d > /sys/class/gpio/export\n",
                SENSOR_RESET_GPIO, SENSOR_RESET_GPIO);
         return;
     }
     usleep(10000);                       /* the same 10 ms as on stock */
     if (gpio_write(SENSOR_RESET_GPIO, 1) != 0) {
-        printf("  СБОЙ  сенсор остался в сбросе: GPIO %d не вернулся в 1\n",
+        printf("  FAIL  the sensor is still in reset: GPIO %d did not return to 1\n",
                SENSOR_RESET_GPIO);
         fails++;
         return;
     }
     usleep(10000);
-    printf("  ok    сброс выполнен (0 -> 10 мс -> 1)\n");
+    printf("  ok    reset done (0 -> 10 ms -> 1)\n");
 }
 
 /* ----------------------------------------------------------------- ISP state */
@@ -154,7 +154,7 @@ static void show_isp_proc(const char *when)
 
     FILE *f = fopen("/proc/driver/isp", "r");
     if (!f) {
-        printf("  не читается: загружен ли isp.ko?\n");
+        printf("  cannot be read: is isp.ko loaded?\n");
         return;
     }
     char line[256];
@@ -197,25 +197,25 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--no-vpss") == 0)
             skip_vpss = 1;          /* skip steps 3-4: check the ISP separately (colorbar) */
         else
-            fprintf(stderr, "неизвестный аргумент: %s\n", argv[i]);
+            fprintf(stderr, "unknown argument: %s\n", argv[i]);
     }
 
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    printf("== пробник захвата ST426-8M: сенсор cv2003 -> ISP -> VPSS\n");
-    printf("   Вход: %ux%u (это всё, что умеет cv2003).%s\n", VI_WIDTH, VI_HEIGHT,
-           do_upscale ? " Плюс апскейл-канал 2560x1440." : "");
-    printf("   Ничего не пишет на карту; железо освобождается на выходе.\n");
+    printf("== capture probe for ST426-8M: sensor cv2003 -> ISP -> VPSS\n");
+    printf("   Input: %ux%u (all that cv2003 can do).%s\n", VI_WIDTH, VI_HEIGHT,
+           do_upscale ? " Plus an upscale channel 2560x1440." : "");
+    printf("   Writes nothing to the card; the hardware is released on exit.\n");
 
-    show_isp_proc("до запуска");
+    show_isp_proc("before the start");
 
     /* 1. MPP. We do not call Init_Post here: it stumbles on GET_SYS_SIZE (see firstframe),
      * and capture does not need it anyway — system memory is needed by the encoder, not the input. */
-    printf("\n== 1. Инициализация MPP\n");
+    printf("\n== 1. MPP initialization\n");
     step("FH_SYS_Init_Pre", FH_SYS_Init_Pre());
     step("FH_SYS_Init",     FH_SYS_Init());
     if (fails) {
-        printf("\nMPP не поднялся — дальше нет смысла. Проверить lsmod: vmm, isp, enc.\n");
+        printf("\nMPP did not start, no point in going on. Check lsmod: vmm, isp, enc.\n");
         return 1;
     }
 
@@ -226,7 +226,7 @@ int main(int argc, char **argv)
     /* Which MPP devices libdsp managed to open: if VPSS commands go to fd 0,
      * then it did not open its own device, and fixing the command number is useless. */
     {
-        printf("\n-- открытые устройства после FH_SYS_Init --\n");
+        printf("\n-- devices open after FH_SYS_Init --\n");
         for (int fd = 0; fd < 24; fd++) {
             char link[32], tgt[64];
             snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
@@ -239,10 +239,10 @@ int main(int argc, char **argv)
         }
     }
 
-    printf("\n== 3. Вход VPSS\n");
+    printf("\n== 3. VPSS input\n");
     struct vpss_vi_attr vi = { .width = VI_WIDTH, .height = VI_HEIGHT };
     if (skip_vpss) {
-        printf("   пропущено (--no-vpss): проверяем ISP отдельно\n");
+        printf("   skipped (--no-vpss): testing the ISP alone\n");
     } else {
     step("FH_VPSS_SetViAttr", FH_VPSS_SetViAttr(&vi));
     step("FH_VPSS_Enable(0)", FH_VPSS_Enable(0));
@@ -250,7 +250,7 @@ int main(int argc, char **argv)
     /* 4. VPSS channels. Channel 0 is one to one with the sensor; channel 2 is an upscale, as on stock.
      * SetVOMode on stock: 1 for ordinary channels, 5 for the upscale channel. What these
      * modes mean the vendor does not say — we take the stock values as they are. */
-    printf("\n== 4. Каналы VPSS\n");
+    printf("\n== 4. VPSS channels\n");
     struct vpss_chn_attr ch0 = { .width = VI_WIDTH, .height = VI_HEIGHT };
     step("SetChnAttr(0)", FH_VPSS_SetChnAttr(0, &ch0));
     step("OpenChn(0)",    FH_VPSS_OpenChn(0));
@@ -267,15 +267,15 @@ int main(int argc, char **argv)
 
     /* 5. ISP and sensor. The order is strictly stock: memory -> driver -> preliminary
      * initialization -> format -> ISP run -> start of the sensor stream. */
-    printf("\n== 5. ISP и сенсор\n");
+    printf("\n== 5. ISP and sensor\n");
     step("API_ISP_MemInit", API_ISP_MemInit(VI_WIDTH, VI_HEIGHT));
 
     struct isp_sensor_if *sensor = Sensor_Create();
     if (!sensor) {
-        printf("  СБОЙ  Sensor_Create вернул NULL\n");
+        printf("  FAIL  Sensor_Create returned NULL\n");
         return 1;
     }
-    printf("  ok    драйвер сенсора: %s\n", sensor->name ? sensor->name : "(без имени)");
+    printf("  ok    sensor driver: %s\n", sensor->name ? sensor->name : "(no name)");
 
     step("API_ISP_SensorRegCb", API_ISP_SensorRegCb(0, sensor));
     step("API_ISP_SensorInit",  API_ISP_SensorInit());
@@ -284,44 +284,44 @@ int main(int argc, char **argv)
     step("API_ISP_SensorKick",  API_ISP_SensorKick());
 
     if (fails) {
-        printf("\nВход не поднялся. Смотреть dmesg: драйверы MPP пишут причину открытым\n"
-               "текстом, включая имя поля и допустимый диапазон.\n");
-        show_isp_proc("после сбоя");
+        printf("\nThe input did not start. See dmesg: the MPP drivers state the reason in plain\n"
+               "text, including the field name and the allowed range.\n");
+        show_isp_proc("after the failure");
         API_ISP_Exit();
         return 1;
     }
 
     /* 6. Whether frames started. This is the answer: so far /proc/driver/isp had
      * "Sensor FPS: 0/1" and a zero PIC_START counter. */
-    printf("\n== 6. Идут ли кадры\n");
+    printf("\n== 6. Are frames arriving\n");
 
     const char *key = "ISPP PIC_START Count";
     long before = isp_counter(key);
-    printf("  счётчик кадров до ожидания: %ld\n", before);
+    printf("  frame counter before waiting: %ld\n", before);
 
     sleep(2);
 
     long after = isp_counter(key);
-    printf("  счётчик кадров через 2 с:   %ld\n", after);
+    printf("  frame counter after 2 s:      %ld\n", after);
 
     if (before < 0 || after < 0) {
-        printf("  не нашёл в /proc/driver/isp строку \"%s\" — проверьте глазами ниже\n", key);
+        printf("  no \"%s\" line in /proc/driver/isp, check by eye below\n", key);
     } else if (after > before) {
-        printf("  ПОШЛИ: +%ld кадров за 2 с (~%.1f к/с). Захват работает.\n",
+        printf("  ARRIVING: +%ld frames in 2 s (~%.1f fps). Capture works.\n",
                after - before, (after - before) / 2.0);
     } else {
-        printf("  кадров НЕТ: счётчик не растёт.\n");
-        printf("  Куда смотреть: dmesg (ошибки MIPI/ISP), «Sensor FPS» ниже,\n"
-               "  и прошёл ли сброс GPIO (шаг 2).\n");
+        printf("  NO frames: the counter does not grow.\n");
+        printf("  Where to look: dmesg (MIPI/ISP errors), Sensor FPS below,\n"
+               "  and whether the GPIO reset passed (step 2).\n");
         fails++;
     }
 
-    show_isp_proc("после запуска");
+    show_isp_proc("after the start");
 
     /* Clean up after ourselves: the ISP holds the allocated memory and the sensor stream. */
-    printf("\n== 7. Остановка\n");
+    printf("\n== 7. Stopping\n");
     step("API_ISP_Exit", API_ISP_Exit());
 
-    printf("\n== итог: %s\n", fails ? "есть сбои, см. выше" : "кадры идут");
+    printf("\n== result: %s\n", fails ? "there were failures, see above" : "frames are arriving");
     return fails ? 1 : 0;
 }

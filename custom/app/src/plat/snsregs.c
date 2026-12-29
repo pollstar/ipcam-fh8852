@@ -59,18 +59,18 @@ static int reg_write(uint16_t addr, uint8_t val)
 /* Registers named from the analysis of cv2003_sensor.c and the stock driver. */
 struct named { uint16_t addr; const char *name; };
 static const struct named want[] = {
-	{ 0x3000, "режим/сброс"            },
-	{ 0x3001, "режим"                  },
-	{ 0x3020, "высота кадра, младшие"  },
-	{ 0x3021, "высота кадра, старшие"  },
-	{ 0x3022, "ширина строки, младшие" },
-	{ 0x3023, "ширина строки, старшие" },
+	{ 0x3000, "mode/reset"             },
+	{ 0x3001, "mode"                   },
+	{ 0x3020, "frame height, low"      },
+	{ 0x3021, "frame height, high"     },
+	{ 0x3022, "line width, low"        },
+	{ 0x3023, "line width, high"       },
 	{ 0x3024, "?"                      },
 	{ 0x3025, "?"                      },
 	{ 0x3026, "?"                      },
 	{ 0x3027, "?"                      },
 	{ 0x3140, "?"                      },
-	{ 0x3141, "пуск потока"            },
+	{ 0x3141, "stream start"           },
 	{ 0x3142, "?"                      },
 	{ 0x3143, "?"                      },
 };
@@ -101,13 +101,13 @@ int main(int argc, char **argv)
 			if (reg_write(a, v) == 0) {
 				uint8_t back = 0;
 				if (reg_read(a, &back) == 0)
-					printf("  0x%04x <= 0x%02x  (читается 0x%02x)%s\n",
+					printf("  0x%04x <= 0x%02x  (reads back 0x%02x)%s\n",
 					       a, v, back,
-					       back == v ? "" : "  <- НЕ СОВПАЛО");
+					       back == v ? "" : "  <- MISMATCH");
 				else
-					printf("  0x%04x <= 0x%02x  (обратно не читается)\n", a, v);
+					printf("  0x%04x <= 0x%02x  (cannot be read back)\n", a, v);
 			} else {
-				printf("  0x%04x <= 0x%02x  ОШИБКА ЗАПИСИ\n", a, v);
+				printf("  0x%04x <= 0x%02x  WRITE ERROR\n", a, v);
 				rc = 1;
 			}
 		}
@@ -124,7 +124,7 @@ int main(int argc, char **argv)
 			if (reg_read(base + i, &v) == 0)
 				printf("  0x%04x = 0x%02x\n", base + i, v);
 			else
-				printf("  0x%04x = ОШИБКА\n", base + i);
+				printf("  0x%04x = ERROR\n", base + i);
 		}
 		close(fd);
 		return 0;
@@ -136,7 +136,7 @@ int main(int argc, char **argv)
 			printf("  0x%04x = 0x%02x   %s\n",
 			       want[i].addr, v, want[i].name);
 		else
-			printf("  0x%04x = ОШИБКА  %s\n",
+			printf("  0x%04x = ERROR  %s\n",
 			       want[i].addr, want[i].name);
 	}
 
@@ -145,7 +145,7 @@ int main(int argc, char **argv)
 		uint8_t hi = 0, lo = 0;
 		if (reg_read(0x3021, &hi) == 0 && reg_read(0x3020, &lo) == 0) {
 			unsigned half = ((unsigned)(hi & 0x7f) << 8) | lo;
-			printf("\n  высота: %u полустрок = %u строк\n",
+			printf("\n  height: %u half-lines = %u lines\n",
 			       half, half / 2);
 		}
 	}

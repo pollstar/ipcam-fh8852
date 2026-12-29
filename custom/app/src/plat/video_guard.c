@@ -158,9 +158,9 @@ static int lock_take(volatile sig_atomic_t *stop)
 	}
 	for (ms = 0; flock(lock_fd, LOCK_EX | LOCK_NB) != 0; ms += 100) {
 		if (ms == 0)
-			fputs("видео ещё разбирается за прошлым vrec, жду\n", stderr);
+			fputs("video is still being torn down after the previous vrec, waiting\n", stderr);
 		if (ms >= LOCK_WAIT_MS || (stop && *stop)) {
-			fputs("видеоустройства заняты\n", stderr);
+			fputs("video devices are busy\n", stderr);
 			close(lock_fd);
 			lock_fd = -1;
 			return -1;
@@ -181,7 +181,7 @@ int video_guard_start(volatile sig_atomic_t *stop)
 	if (lock_take(stop) < 0)
 		return -1;
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) < 0) {
-		perror("сторож: socketpair");
+		perror("guard: socketpair");
 		return 0;
 	}
 	child = fork();
@@ -189,7 +189,7 @@ int video_guard_start(volatile sig_atomic_t *stop)
 		guard_child(sv[1]);
 	close(sv[1]);
 	if (child < 0) {
-		perror("сторож: fork");
+		perror("guard: fork");
 		close(sv[0]);
 		return 0;
 	}
@@ -203,7 +203,7 @@ static int ask(struct msghdr *h)
 	char ack;
 
 	if (sendmsg(sock, h, MSG_NOSIGNAL) < 0 || recv(sock, &ack, 1, 0) != 1) {
-		fprintf(stderr, "сторож не отвечает: %s\n", strerror(errno));
+		fprintf(stderr, "guard does not answer: %s\n", strerror(errno));
 		kill(child, SIGKILL);		/* otherwise it takes the socket break for the death of vrec and stops the sensor */
 		video_guard_end();
 		return -1;

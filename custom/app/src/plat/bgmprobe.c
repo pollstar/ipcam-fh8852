@@ -56,13 +56,13 @@ int main(int argc, char **argv)
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (argc < 3)
-		return fprintf(stderr, "bgmprobe luma ФАЙЛ | run СЕКУНД ШАГ [ФАЙЛ]\n"), 2;
+		return fprintf(stderr, "bgmprobe luma FILE | run SECONDS STEP [FILE]\n"), 2;
 	signal(SIGINT, on_sig);
 	signal(SIGTERM, on_sig);
 	mem = open("/dev/mem", O_RDONLY | O_SYNC);
 	if (mem < 0 || vpss_open() || vpss_get_bgm(&l))
 		return 1;
-	fprintf(stderr, "яркость: %ux%u, строка %u, 0x%x, pts %llu\n", (unsigned)l.w, (unsigned)l.h,
+	fprintf(stderr, "luma: %ux%u, stride %u, 0x%x, pts %llu\n", (unsigned)l.w, (unsigned)l.h,
 		(unsigned)l.stride, (unsigned)l.paddr, (unsigned long long)l.pts);
 	if (!strcmp(argv[1], "luma")) {
 		if ((o = fopen(argv[2], "wb")))
@@ -102,7 +102,7 @@ int main(int argc, char **argv)
 		}
 	}
 	if (n)
-		fprintf(stderr, "сравнений %d (%.1f/с), сбоев %d; на одно вместе со сменой опорного %.2f мс (макс. %.2f)\n",
+		fprintf(stderr, "comparisons %d (%.1f/s), failures %d; each, including the reference update, %.2f ms (max %.2f)\n",
 			n, n * 1e3 / (ms() - t0), bad, hw / n, hwmax);
 	rc = !n || bad;
 	if (o)

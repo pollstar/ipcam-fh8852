@@ -20,14 +20,14 @@ static void try_map(off_t off, size_t len, const char *what)
 
 int main(void)
 {
-    printf("== /dev/mem: что отображается\n");
-    try_map(0x438,      8960, "как шлёт библиотека");
-    try_map(0,          4096, "нулевой, выровненный");
-    try_map(0xa2580000, 4096, "начало mmz (точно есть)");
-    try_map(0x20000000, 4096, "область регистров SoC");
+    printf("== /dev/mem: what can be mapped\n");
+    try_map(0x438,      8960, "as the library sends it");
+    try_map(0,          4096, "zero, aligned");
+    try_map(0xa2580000, 4096, "start of mmz (certainly exists)");
+    try_map(0x20000000, 4096, "SoC register area");
     puts("");
-    puts("== адреса регистров ISP, зашитые в libispcore константами");
-    try_map(0xe8400000, 8960,  "ispp_reg (первый вызов)");
-    try_map(0xe8500000, 40960, "второй блок регистров");
+    puts("== ISP register addresses hard-coded in libispcore");
+    try_map(0xe8400000, 8960,  "ispp_reg (first call)");
+    try_map(0xe8500000, 40960, "second register block");
     return 0;
 }

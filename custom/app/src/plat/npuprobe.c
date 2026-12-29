@@ -55,8 +55,8 @@ static void dump(const char *path)
 	fd = open("/dev/mem", O_RDONLY | O_SYNC);
 	m = fd < 0 ? MAP_FAILED : mmap(NULL, len, PROT_READ, MAP_SHARED, fd, f.paddr);
 	if (m != MAP_FAILED && (o = fopen(path, "wb"))) {
-		printf("кадр %ux%u, плоскостей %u, режим %u: %s\n", (unsigned)f.width, (unsigned)f.height,
-		       (unsigned)f.planes, (unsigned)f.format, fwrite(m, 1, len, o) == len ? path : "НЕ ЗАПИСАН");
+		printf("frame %ux%u, planes %u, mode %u: %s\n", (unsigned)f.width, (unsigned)f.height,
+		       (unsigned)f.planes, (unsigned)f.format, fwrite(m, 1, len, o) == len ? path : "NOT WRITTEN");
 		fclose(o);
 	}
 	if (m != MAP_FAILED)
@@ -88,7 +88,7 @@ static int look(struct pipe *p, double sec, float thr)
 		if (r.infer_ms > imax)
 			imax = r.infer_ms;
 		if (r.n) {
-			printf("%6.2f с:", now_sec() - t0);
+			printf("%6.2f s:", now_sec() - t0);
 			for (int i = 0; i < r.n; i++)
 				printf("  %.2f [%.2f %.2f %.2f %.2f]", r.box[i].score, r.box[i].x0, r.box[i].y0,
 				       r.box[i].x1, r.box[i].y1);
@@ -96,7 +96,7 @@ static int look(struct pipe *p, double sec, float thr)
 		}
 	}
 	sec = now_sec() - t0;
-	printf("прогонов %d (%.1f/с), без кадра %d, сбоев %d; сеть %.1f мс (макс. %.1f), разбор %.1f мс; кодер %.1f к/с\n",
+	printf("runs %d (%.1f/s), without a frame %d, failures %d; network %.1f ms (max %.1f), parsing %.1f ms; encoder %.1f fps\n",
 	       runs, runs / sec, none, bad, runs ? inf / runs : 0, imax, runs ? post / runs : 0, (frames - f0) / sec);
 	return runs && !bad ? 0 : -1;
 }
@@ -109,7 +109,7 @@ int main(int argc, char **argv)
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (argc < 3)
-		return fprintf(stderr, "npuprobe МОДЕЛЬ СЕКУНД [КАДР.raw]\n"), 2;
+		return fprintf(stderr, "npuprobe MODEL SECONDS [FRAME.raw]\n"), 2;
 	signal(SIGINT, on_sig);
 	signal(SIGTERM, on_sig);
 	cfg.gop_sec = 2;
@@ -131,7 +131,7 @@ int main(int argc, char **argv)
 		unsigned f0 = frames;
 
 		sleep(2);
-		printf("до сети: кодер %.1f к/с\n", (frames - f0) / 2.0);
+		printf("before the network: encoder %.1f fps\n", (frames - f0) / 2.0);
 	}
 	if (hal_npu_init(argv[1]) || hal_npu_open(p))
 		goto stop;
@@ -139,7 +139,7 @@ int main(int argc, char **argv)
 	if (argc > 3)
 		dump(argv[3]);
 	hal_npu_deinit();
-	puts("-- повторный запуск сети");
+	puts("-- starting the network again");
 	rc |= hal_npu_init(argv[1]) || hal_npu_open(p) || look(p, 3, 0.3f);
 	hal_npu_deinit();
 stop:
@@ -153,6 +153,6 @@ stop:
 	hal_vi_stop(p);
 out:
 	hal_video_deinit();
-	printf("готово: %s\n", rc ? "ОШИБКА" : "без ошибок");
+	printf("done: %s\n", rc ? "ERROR" : "no errors");
 	return rc != 0;
 }

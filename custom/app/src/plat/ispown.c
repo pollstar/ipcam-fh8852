@@ -164,10 +164,10 @@ static struct isp_counters read_counters(void)
 
 static void print_counters(const char *tag, const struct isp_counters *c)
 {
-	printf("%s: ISPP %ld/%ld  IPF %ld/%ld  overflow %ld  сбросов %ld%s\n",
+	printf("%s: ISPP %ld/%ld  IPF %ld/%ld  overflow %ld  resets %ld%s\n",
 	       tag, c->ispp_start, c->ispp_end, c->ipf_start, c->ipf_end,
 	       c->overflow, c->resets,
-	       c->have_total ? "" : "  (!) только текущие, Total не найден");
+	       c->have_total ? "" : "  (!) current values only, Total not found");
 }
 
 /* A few telling registers: ID, gamma table, geometry, start. */
@@ -177,16 +177,16 @@ static void dump_regs(void)
 		uint32_t off;
 		const char *what;
 	} probe[] = {
-		{ 0x0000, "ID ревизии" },
-		{ 0x0080, "гамма [0]" },
+		{ 0x0000, "revision ID" },
+		{ 0x0080, "gamma [0]" },
 		{ 0x0100, "pkg ctrl" },
 		{ 0x0034, "pkg mode" },
-		{ 0x0130, "размер входа" },
-		{ 0x0138, "размер ISP" },
-		{ 0x0694, "кривая гаммы [0]" },
-		{ 0x04e0, "блочная сетка" },
-		{ 0x02e8, "длина строки" },
-		{ 0x0490, "блоков по w/3" },
+		{ 0x0130, "input size" },
+		{ 0x0138, "ISP size" },
+		{ 0x0694, "gamma curve [0]" },
+		{ 0x04e0, "block grid" },
+		{ 0x02e8, "line length" },
+		{ 0x0490, "blocks of w/3" },
 	};
 
 	for (size_t i = 0; i < sizeof(probe) / sizeof(probe[0]); i++)
@@ -215,13 +215,13 @@ static void dump_frame(const char *path, const struct vpss_frame *fr)
 
 	memfd = open("/dev/mem", O_RDONLY | O_SYNC);
 	if (memfd < 0) {
-		fprintf(stderr, "снимок: /dev/mem: %s\n", strerror(errno));
+		fprintf(stderr, "snapshot:  /dev/mem: %s\n", strerror(errno));
 		return;
 	}
 	y = mmap(NULL, y_size, PROT_READ, MAP_SHARED, memfd, fr->paddr);
 	c = mmap(NULL, c_size, PROT_READ, MAP_SHARED, memfd, fr->paddr_c);
 	if (y == MAP_FAILED || c == MAP_FAILED) {
-		fprintf(stderr, "снимок: mmap: %s\n", strerror(errno));
+		fprintf(stderr, "snapshot:  mmap: %s\n", strerror(errno));
 		if (y != MAP_FAILED)
 			munmap(y, y_size);
 		if (c != MAP_FAILED)
@@ -232,12 +232,12 @@ static void dump_frame(const char *path, const struct vpss_frame *fr)
 
 	f = fopen(path, "wb");
 	if (!f) {
-		fprintf(stderr, "снимок: %s: %s\n", path, strerror(errno));
+		fprintf(stderr, "snapshot:  %s: %s\n", path, strerror(errno));
 	} else {
 		fwrite(y, 1, y_size, f);
 		fwrite(c, 1, c_size, f);
 		fclose(f);
-		printf("снимок: %s, %ux%u, Y %zu Б + UV %zu Б\n",
+		printf("snapshot:  %s, %ux%u, Y %zu B + UV %zu B\n",
 		       path, fr->width, fr->height, y_size, c_size);
 	}
 
@@ -365,8 +365,8 @@ int main(int argc, char **argv)
 		/* Format WxH, for example --chn0 2560x1440 */
 		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
 			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {
-				fprintf(stderr, "ispown: --chn0 ждёт ШxВ, "
-					"например 2560x1440\n");
+				fprintf(stderr, "ispown: --chn0 expects WxH, "
+					"for example 2560x1440\n");
 				return 1;
 			}
 		}
@@ -406,13 +406,13 @@ int main(int argc, char **argv)
 			rearm = atoi(argv[++i]);
 		else {
 			fprintf(stderr,
-				"использование: %s [--regs-only] [--no-sensor]"
+				"usage: %s [--regs-only] [--no-sensor]"
 				" [--no-vpss] [--vpss-mem-only] [--no-arm]"
 				" [--no-start] [--no-mipi] [--rate-code N]"
 				" [--no-bufs] [--frames N]"
 				" [--hold N] [--no-grab] [--dump-every N]"
-				" [--ae [яркость]] [--awb] [--mono] [--drc]"
-				" [--venc] [--h264 файл] [--kbps N[,M]]\n",
+				" [--ae [luma]] [--awb] [--mono] [--drc]"
+				" [--venc] [--h264 file] [--kbps N[,M]]\n",
 				argv[0]);
 			return 2;
 		}
@@ -440,18 +440,18 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	printf("\n-- регистры до настройки --\n");
+	printf("\n-- registers before setup --\n");
 	dump_regs();
 
 	if (regs_only) {
-		printf("\n--regs-only: ничего не записано\n");
+		printf("\n--regs-only: nothing written\n");
 		isp_core_close();
 		close(ispfd);
 		return 0;
 	}
 
 	struct isp_counters before = read_counters();
-	print_counters("\nсчётчики до", &before);
+	print_counters("\ncounters before", &before);
 
 	/* We ask the sensor driver for the resolution rather than hardcoding it: the stock
 	 * API_ISP_Init does the same (get_vi_attr before isp_core_init). ISP_W/ISP_H
@@ -459,7 +459,7 @@ int main(int argc, char **argv)
 	uint32_t w = ISP_W, h = ISP_H;
 
 	if (!no_sensor) {
-		printf("\n-- подъём сенсора --\n");
+		printf("\n-- sensor bring-up --\n");
 		if (isp_sensor_up(&w, &h) < 0) {
 			isp_core_close();
 			close(ispfd);
@@ -470,26 +470,23 @@ int main(int argc, char **argv)
 		if (flipmirror >= 0) {
 			isp_core_flipmirror((unsigned)flipmirror);
 			if (cv2003_flipmirror((unsigned)flipmirror) == 0)
-				printf("сенсор: зеркало/переворот = %d\n",
+				printf("sensor: mirror/flip = %d\n",
 				       flipmirror);
 			else
-				fprintf(stderr, "сенсор: зеркало задать не "
-					"удалось\n");
+				fprintf(stderr, "sensor: failed to set mirror\n");
 		}
 		if (exposure) {
 			if (cv2003_exposure_lines(exposure) == 0)
-				printf("сенсор: выдержка %u строк\n", exposure);
+				printf("sensor: exposure %u lines\n", exposure);
 			else
-				fprintf(stderr, "сенсор: выдержку задать не "
-					"удалось\n");
+				fprintf(stderr, "sensor: failed to set exposure\n");
 		}
 		if (gain) {
 			if (cv2003_gain_u6(gain) == 0)
-				printf("сенсор: усиление %u (x%u.%02u)\n",
+				printf("sensor: gain %u (x%u.%02u)\n",
 				       gain, gain / 64, (gain % 64) * 100 / 64);
 			else
-				fprintf(stderr, "сенсор: усиление задать не "
-					"удалось\n");
+				fprintf(stderr, "sensor: failed to set gain\n");
 		}
 	}
 
@@ -498,7 +495,7 @@ int main(int argc, char **argv)
 	 * sensor mode is known, and before configuring the ISP. The number of lanes we take from
 	 * the sensor itself: cv2003 gives it under the name "lane_num". */
 	if (!no_sensor && !no_mipi) {
-		printf("\n-- приёмник MIPI --\n");
+		printf("\n-- MIPI receiver --\n");
 		unsigned lanes = 1;
 		int (*attr)(char *, uint32_t *) = isp_sensor_attr_hook();
 		if (attr) {
@@ -515,7 +512,7 @@ int main(int argc, char **argv)
 		}
 	}
 
-	printf("\n-- настройка ISP --\n");
+	printf("\n-- ISP setup --\n");
 	if (isp_core_init(w, h) < 0) {
 		isp_sensor_down();
 		isp_core_close();
@@ -529,7 +526,7 @@ int main(int argc, char **argv)
 	if (!no_sensor)
 		isp_set_vi_pol(isp_sensor_attr_hook());
 
-	printf("\n-- регистры после настройки --\n");
+	printf("\n-- registers after setup --\n");
 	dump_regs();
 
 	if (no_sensor) {
@@ -552,19 +549,19 @@ int main(int argc, char **argv)
 		if (no_start) {
 			/* We don't start the pipeline: it is enough to create the group, otherwise
 			 * the exit will crash the kernel. */
-			printf("\n--no-sensor: поднимаю группу VPU, чтобы выход не ронял ядро\n");
+			printf("\n--no-sensor: creating the VPU group so that the exit does not crash the kernel\n");
 			if (vpss_open() == 0) {
 				if (vpss_sys_init_mem() != 0)
-					fputs("не удалось создать группу: выход уронит"
-					      " ядро, камере понадобится перезагрузка\n",
+					fputs("failed to create the group: the exit will crash"
+					      " the kernel, the camera will need a reboot\n",
 					      stderr);
 				vpss_close();
 			} else {
-				fputs("не открылся /dev/isp для VPSS: выход уронит ядро\n",
+				fputs("failed to open /dev/isp for VPSS: the exit will crash the kernel\n",
 				      stderr);
 			}
 
-			printf("\n--no-sensor --no-start: конвейер не пускаем\n");
+			printf("\n--no-sensor --no-start: not starting the pipeline\n");
 			isp_core_close();
 			close(ispfd);
 			return 0;
@@ -573,14 +570,14 @@ int main(int argc, char **argv)
 		 * pipeline start don't require a sensor — isp_sensor_arm is just an
 		 * ioctl to /dev/isp, and the geometry is taken from ISP_W/ISP_H. This way we
 		 * get a pipeline into which certainly not a single frame goes. */
-		printf("\n--no-sensor: сенсор не трогаем, но конвейер пускаем\n");
+		printf("\n--no-sensor: leaving the sensor alone but starting the pipeline\n");
 	}
 
 	/* Frame and statistics buffer. In stock this is API_ISP_MemInit — before
 	 * arming VI. Without it the very first ISP interrupt crashes the kernel in
 	 * ispf_get_stat: the handler writes statistics through a null pointer. */
 	if (!no_bufs) {
-		printf("\n-- буфер кадров и статистики --\n");
+		printf("\n-- frame and statistics buffer --\n");
 		if (isp_core_alloc_bufs(ispfd, frames) < 0) {
 			close(ispfd);
 			isp_sensor_down();
@@ -591,7 +588,7 @@ int main(int argc, char **argv)
 
 	/* Arm VI and statistics — ioctl 0x6919 to /dev/isp. In stock it stands
 	 * exactly here: after configuring the registers and before Isp_PkgEnable. */
-	printf("\n-- вооружение VI --\n");
+	printf("\n-- arming VI --\n");
 	if (!no_arm && isp_sensor_arm(ispfd) < 0) {
 		close(ispfd);
 		isp_sensor_down();
@@ -604,7 +601,7 @@ int main(int argc, char **argv)
 	 * violated: without system memory the channel context base is zero and
 	 * set_chn_attr crashes the kernel on a garbage pointer. */
 	if (!no_vpss) {
-		printf("\n-- VPSS: память --\n");
+		printf("\n-- VPSS: memory --\n");
 		if (vpss_open() < 0)
 			goto fail_vpss_open;
 		if (vpss_init_mem_all() < 0)
@@ -614,7 +611,7 @@ int main(int argc, char **argv)
 		 * have not been touched yet. It is set_chn_attr that crashes the kernel if the context
 		 * base is zero — so this is the boundary of what is safe. */
 		if (vpss_mem_only) {
-			printf("\n--vpss-mem-only: память поднята, дальше не идём\n");
+			printf("\n--vpss-mem-only: memory is set up, stopping here\n");
 			vpss_close();
 			close(ispfd);
 			isp_sensor_down();
@@ -622,7 +619,7 @@ int main(int argc, char **argv)
 			return 0;
 		}
 
-		printf("\n-- VPSS: вход %ux%u --\n", w, h);
+		printf("\n-- VPSS: input %ux%u --\n", w, h);
 		if (vpss_set_vi_attr(w, h) < 0)
 			goto fail_vpss;
 
@@ -631,8 +628,8 @@ int main(int argc, char **argv)
 		c0w = chn0_w ? chn0_w : w;
 		c0h = chn0_h ? chn0_h : h;
 
-		printf("\n-- VPSS: канал %u, %ux%u%s --\n", VPSS_CHN, c0w, c0h,
-		       (c0w != w || c0h != h) ? " (апскейл)" : "");
+		printf("\n-- VPSS: channel %u, %ux%u%s --\n", VPSS_CHN, c0w, c0h,
+		       (c0w != w || c0h != h) ? " (upscale)" : "");
 
 		/* The order below is taken from the stock trace (steps 15-25) and differs
 		 * from our previous one in three points at once.
@@ -702,7 +699,7 @@ int main(int argc, char **argv)
 			};
 
 			for (unsigned i = 0; i < 2; i++) {
-				printf("\n-- VPSS: канал %u (%ux%u) --\n",
+				printf("\n-- VPSS: channel %u (%ux%u) --\n",
 				       extra[i].chn, extra[i].w, extra[i].h);
 				if (vpss_set_chn_attr(extra[i].chn, extra[i].w,
 						      extra[i].h) < 0)
@@ -726,7 +723,7 @@ int main(int argc, char **argv)
 	if (!no_consumers)
 		media_consumers_open();
 	else
-		puts("\n--no-consumers: потребителей кадра не открываю");
+		puts("\n--no-consumers: not opening the frame consumers");
 
 	/* The encoder goes AFTER media_consumers_open(), and the order here is verified
 	 * by measurement, not derived from general considerations.
@@ -777,7 +774,7 @@ int main(int argc, char **argv)
 		if (!no_frm_ctrl)
 			vpss_set_frm_ctrl(VPSS_CHN, 25, 1);
 		else
-			puts("VPSS: ограничитель частоты кадров не включаю");
+			puts("VPSS: frame rate limiter not enabled");
 		/* The read (nr=164) is only now: with [channel+0x284] == 0 branch
 		 * 0x15dfc answers with refusal 0x80094008, and the field is set only
 		 * after the channel geometry is set. Previously the call stood
@@ -786,7 +783,7 @@ int main(int argc, char **argv)
 			uint32_t fc[2] = { VPSS_CHN, 0 };
 
 			if (vpss_get_frm_ctrl(fc) == 0)
-				printf("VPSS: частота кадров канала %u = %u/%u\n",
+				printf("VPSS: frame rate of channel %u = %u/%u\n",
 				       VPSS_CHN, fc[1] & 0xffff, fc[1] >> 16);
 		}
 		vpss_get_vi_attr(vi);
@@ -799,17 +796,17 @@ int main(int argc, char **argv)
 		 * pair in exactly this order: 107, 165, 107. */
 		vpss_open_ycmean();
 		if (vpss_get_vi_attr(vi) == 0)
-			printf("VPSS: видео разморожено (вход %ux%u)\n",
+			printf("VPSS: video unfrozen (input %ux%u)\n",
 			       vi[0], vi[1]);
 	}
 
 	if (use_venc && no_consumers) {
-		fputs("\n--venc несовместим с --no-consumers: кодер не откроется"
-		      " без /dev/media_process\n", stderr);
+		fputs("\n--venc is incompatible with --no-consumers: the encoder will not open"
+		      " without /dev/media_process\n", stderr);
 		use_venc = 0;
 	}
 	if (use_venc) {
-		printf("\n-- кодер H.264 --\n");
+		printf("\n-- H.264 encoder --\n");
 		/* The encoder encodes what the VPSS channel delivers, not the ISP input:
 		 * with upscaling these are different sizes. */
 		struct venc_cfg vc = { .chn = 0, .w = c0w ? c0w : ISP_W,
@@ -819,13 +816,13 @@ int main(int argc, char **argv)
 		if (venc_up(&vc) < 0
 		    || venc_start(media_consumers_fd(MEDIA_CONS_MEDIA),
 				  VPSS_CHN) < 0) {
-			fputs("кодер не поднялся, дальше не иду\n", stderr);
+			fputs("the encoder did not start, stopping here\n", stderr);
 			media_consumers_close();
 			goto fail_vpss;
 		}
 	}
 
-	printf("\n-- пуск конвейера --\n");
+	printf("\n-- pipeline start --\n");
 	if (isp_core_start() < 0) {
 		venc_down();
 		close(ispfd);
@@ -839,11 +836,11 @@ int main(int argc, char **argv)
 	 * --no-kick: the pipeline is up but we don't start the stream. Needed to
 	 * separate overflow from frame arrival. */
 	if (no_kick || no_sensor) {
-		printf("\n%s: поток не пускаю, конвейер работает вхолостую\n",
+		printf("\n%s: not starting the stream, the pipeline runs idle\n",
 		       no_sensor ? "--no-sensor" : "--no-kick");
 		goto after_kick;
 	}
-	printf("\n-- поток с сенсора --\n");
+	printf("\n-- sensor stream --\n");
 	if (isp_sensor_kick() < 0) {
 		venc_down();
 		close(ispfd);
@@ -859,24 +856,24 @@ after_kick:
 	sleep(2);
 
 	struct isp_counters after = read_counters();
-	print_counters("\nсчётчики после", &after);
+	print_counters("\ncounters after", &after);
 
 	if (before.ok && after.ok) {
 		long d_ipf = after.ipf_start - before.ipf_start;
 		long d_ispp = after.ispp_start - before.ispp_start;
-		printf("\nприрост за 2 с: IPF %+ld, ISPP %+ld\n", d_ipf, d_ispp);
+		printf("\nincrease over 2 s: IPF %+ld, ISPP %+ld\n", d_ipf, d_ispp);
 		if (d_ipf > 0 || d_ispp > 0)
-			printf("ISP СЧИТАЕТ КАДРЫ — вход живой\n");
+			printf("ISP IS COUNTING FRAMES: the input is alive\n");
 		else
-			printf("кадров нет: ISP настроен, но картинка в него не идёт"
-			       " (ожидаемо без сенсора — его поднимает viprobe)\n");
+			printf("no frames: the ISP is set up, but no picture reaches it"
+			       " (expected without the sensor: viprobe brings it up)\n");
 	}
 
-	printf("\n-- регистры напоследок --\n");
+	printf("\n-- final registers --\n");
 	dump_regs();
 
 	if (hold) {
-		printf("\n--hold %d: поток не останавливаю, смотрите снаружи\n", hold);
+		printf("\n--hold %d: keeping the stream running, watch from outside\n", hold);
 		fflush(stdout);
 
 		/* While a frame is not taken, its buffer is occupied, and the hardware has nowhere
@@ -931,8 +928,8 @@ after_kick:
 				 * too — it does not disturb the encoder: the driver asks both
 				 * whether the buffer is busy. */
 				if (kbps2 && time(NULL) >= end - hold / 2) {
-					printf("h264: битрейт на ходу -> %u: %s\n", kbps2,
-					       venc_set_bitrate(kbps2) ? "отказ" : "принят");
+					printf("h264: bitrate on the fly -> %u: %s\n", kbps2,
+					       venc_set_bitrate(kbps2) ? "rejected" : "accepted");
 					kbps2 = 0;
 				}
 				if (use_venc) {
@@ -942,13 +939,13 @@ after_kick:
 						unsigned k;
 
 						if (vf < 3)
-							printf("h264: кадр %u: тип %u, NAL %u,"
-							       " %u Б, pts %llu\n",
+							printf("h264: frame %u: type %u, NAL %u,"
+							       " %u B, pts %llu\n",
 							       vf, vs.type, vs.nnal, vs.len,
 							       (unsigned long long)vs.pts_us);
 						for (k = 0; k < vs.nnal; k++) {
 							if (vf < 3)
-								printf("  NAL %u: %p, %u Б\n",
+								printf("  NAL %u: %p, %u B\n",
 								       vs.nal[k].type,
 								       (const void *)vs.nal[k].data,
 								       vs.nal[k].len);
@@ -980,9 +977,9 @@ after_kick:
 						 * see whether the output follows the
 						 * statistics. Computed over the same
 						 * Y plane that VPSS delivers. */
-						printf("ae: яркость %3u -> цель %3u,"
-						       " выдержка %4u, усиление %4u,"
-						       " кадр %3u\n",
+						printf("ae: luma %3u -> target %3u,"
+						       " exposure %4u, gain %4u,"
+						       " frame %3u\n",
 						       ai.luma, ai.target,
 						       ai.intt, ai.gain,
 						       last_frame_luma);
@@ -997,14 +994,14 @@ after_kick:
 					if (isp_awb_step(&wi) > 0) {
 						awb_acts++;
 						printf("awb: R %4u, B %4u (512 = x1),"
-						       " серых ячеек %u\n",
+						       " gray cells %u\n",
 						       wi.r_gain, wi.b_gain, wi.cells);
 					}
 				}
 
 				if (idx < 0) {
 					if (++failed <= 3)
-						puts("кадр не пришёл за 60 мс");
+						puts("no frame within 60 ms");
 					/* There used to be an exit on failed > 200 here.
 					 * It fired after ~12 s and cut the experiment off
 					 * BEFORE the end of the hold, and then the probe
@@ -1048,9 +1045,9 @@ after_kick:
 				}
 
 				if (got == 0) {
-					printf("первый кадр: %ux%u, буфер %u, "
+					printf("first frame: %ux%u, buffer %u, "
 					       "Y 0x%08x, UV 0x%08x, "
-					       "плоскостей %u, формат %u\n",
+					       "planes %u, format %u\n",
 					       fr.width, fr.height, fr.index,
 					       fr.paddr, fr.paddr_c,
 					       fr.planes, fr.format);
@@ -1075,38 +1072,38 @@ after_kick:
 						 dump_path ? dump_path : "/tmp/frame",
 						 got);
 					dump_frame(path, &fr);
-					printf("снимок %u -> %s\n", got, path);
+					printf("snapshot %u -> %s\n", got, path);
 					fflush(stdout);
 				}
 				got++;
 				vpss_release_frame(VPSS_CHN, fr.index);
 			}
 			if (use_venc)
-				printf("h264: кадров %u (ключевых %u), %u Б,"
-				       " %.2f с по PTS, %.1f кбит/с\n",
+				printf("h264: frames %u (key frames %u), %u B,"
+				       " %.2f s by PTS, %.1f kbit/s\n",
 				       vf, vkey, vbytes, (vpts - vpts0) / 1e6,
 				       vpts > vpts0 ? vbytes * 8000.0 / (vpts - vpts0) : 0);
 			if (h264 && fclose(h264))
 				perror(h264_path);
-			printf("забрано кадров: %u, не дождались: %u, "
-			       "оборотов рабочего цикла: %u, "
-			       "переотправок ARM_VI: %u\n",
+			printf("frames taken: %u, timed out: %u, "
+			       "work loop iterations: %u, "
+			       "ARM_VI resends: %u\n",
 			       got, failed, runs, rearms);
 			if (use_awb) {
 				struct isp_awb_info wi = { 0 };
 
 				isp_awb_step(&wi);
-				printf("awb: итог — R %u, B %u, серых ячеек %u, "
-				       "вмешательств %u\n",
+				printf("awb: result: R %u, B %u, gray cells %u, "
+				       "adjustments %u\n",
 				       wi.r_gain, wi.b_gain, wi.cells, awb_acts);
 			}
 			if (ae_on) {
 				struct isp_ae_info ai;
 
 				if (isp_ae_step(&ai) >= 0)
-					printf("ae: итог — яркость %u при цели %u, "
-					       "выдержка %u, усиление %u/64, "
-					       "вмешательств %u\n",
+					printf("ae: result: luma %u with target %u, "
+					       "exposure %u, gain %u/64, "
+					       "adjustments %u\n",
 					       ai.luma, ai.target, ai.intt,
 					       ai.gain, ae_acts);
 				isp_ae_close();
@@ -1116,7 +1113,7 @@ after_kick:
 		}
 
 		struct isp_counters late = read_counters();
-		print_counters("счётчики в конце удержания", &late);
+		print_counters("counters at the end of the hold", &late);
 	}
 
 	venc_stop();

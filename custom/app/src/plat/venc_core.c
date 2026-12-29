@@ -99,9 +99,9 @@ static const char *mpp_who(int rc)
 {
 	switch (((unsigned)rc >> 24) & 0xff) {
 	case 0x80: return "MPP/ISP";
-	case 0x81: return "драйвер";
+	case 0x81: return "driver";
 	case 0xa0:
-	case 0xa1: return "библиотека";
+	case 0xa1: return "library";
 	default:   return "?";
 	}
 }
@@ -111,7 +111,7 @@ static int enc_cmd(unsigned long cmd, void *arg, const char *what)
 	int rc = ioctl(enc_fd, cmd, arg);
 
 	if (rc != 0) {
-		fprintf(stderr, "кодер: %s (0x%08lx): rc=0x%08x (%s)\n",
+		fprintf(stderr, "encoder: %s (0x%08lx): rc=0x%08x (%s)\n",
 			what, cmd, (unsigned)rc, mpp_who(rc));
 		return -1;
 	}
@@ -169,14 +169,14 @@ int venc_up(const struct venc_cfg *c)
 	uint32_t need;
 
 	if (enc_fd >= 0) {
-		fputs("кодер: уже поднят\n", stderr);
+		fputs("encoder: already running\n", stderr);
 		return -1;
 	}
 
 	enc_fd = open("/dev/enc", O_RDWR);
 	if (enc_fd < 0) {
-		fprintf(stderr, "кодер: /dev/enc не открылся: %s"
-			" (загружен ли enc.ko?)\n", strerror(errno));
+		fprintf(stderr, "encoder: failed to open /dev/enc: %s"
+			" (is enc.ko loaded?)\n", strerror(errno));
 		return -1;
 	}
 
@@ -188,20 +188,20 @@ int venc_up(const struct venc_cfg *c)
 	 * [INVALID_PARAM]sys-mem=null". The driver itself is fine. */
 	if (enc_cmd(ENC_GET_SYS_SIZE, sys, "GET_SYS_SIZE") != 0)
 		goto fail;
-	printf("кодер: системе нужно %u Б (%.2f МиБ), cached=%u\n",
+	printf("encoder: the system needs %u B (%.2f MiB), cached=%u\n",
 	       sys[0], sys[0] / 1048576.0, sys[1]);
 	if (sys[0] == 0) {
-		fputs("кодер: драйвер просит 0 Б — отказ\n", stderr);
+		fputs("encoder: the driver asks for 0 B, rejected\n", stderr);
 		goto fail;
 	}
 
 	if (buffer_malloc_withname(pool, sys[0], 8, "venc-sys") != 0
 	    || pool[0] == 0) {
-		fprintf(stderr, "кодер: не выделилась системная память (%u Б)\n",
+		fprintf(stderr, "encoder: failed to allocate system memory (%u B)\n",
 			sys[0]);
 		goto fail;
 	}
-	printf("кодер: venc-sys paddr=0x%08x vaddr=0x%08x\n", pool[0], pool[1]);
+	printf("encoder: venc-sys paddr=0x%08x vaddr=0x%08x\n", pool[0], pool[1]);
 
 	{
 		/* The second word is the pool address in our process. There used to be
@@ -218,19 +218,19 @@ int venc_up(const struct venc_cfg *c)
 	/* 2. Channel memory and its creation. */
 	need = query_chn_mem(chn, w, h);
 	if (need == 0) {
-		fprintf(stderr, "кодер: QUERY_CHN_MEM отказал для %ux%u\n", w, h);
+		fprintf(stderr, "encoder: QUERY_CHN_MEM failed for %ux%u\n", w, h);
 		goto fail;
 	}
-	printf("кодер: каналу %u нужно %u Б (%.2f МиБ)\n", chn, need,
+	printf("encoder: channel %u needs %u B (%.2f MiB)\n", chn, need,
 	       need / 1048576.0);
 
 	memset(pool, 0, sizeof pool);
 	if (buffer_malloc_withname(pool, need, 8, "venc-ch0") != 0
 	    || pool[0] == 0) {
-		fprintf(stderr, "кодер: не выделилась память канала (%u Б)\n", need);
+		fprintf(stderr, "encoder: failed to allocate channel memory (%u B)\n", need);
 		goto fail;
 	}
-	printf("кодер: venc-ch%u paddr=0x%08x vaddr=0x%08x\n", chn, pool[0], pool[1]);
+	printf("encoder: venc-ch%u paddr=0x%08x vaddr=0x%08x\n", chn, pool[0], pool[1]);
 
 	{
 		uint32_t c[7] = { chn, pool[0], pool[1], need, w, h, CODEC_H264 };
@@ -238,7 +238,7 @@ int venc_up(const struct venc_cfg *c)
 		if (enc_cmd(ENC_CREATE_CHN, c, "CREATE_CHN") != 0)
 			goto fail;
 	}
-	printf("кодер: канал %u создан (%ux%u, H.264)\n", chn, w, h);
+	printf("encoder: channel %u created (%ux%u, H.264)\n", chn, w, h);
 
 	/* 3. Channel setup, 72 bytes = 18 words. Without it the channel does not
 	 * encode and cannot be bound. Field ranges were found by trying values,
@@ -329,7 +329,7 @@ int venc_start(int mpfd, unsigned vpss_chn)
 		return -1;
 	rc = ioctl(mpfd, MP_BIND, b);
 	if (rc != 0) {
-		fprintf(stderr, "кодер: привязка VPSS %u -> VENC %d: rc=0x%08x\n",
+		fprintf(stderr, "encoder: binding VPSS %u -> VENC %d: rc=0x%08x\n",
 			vpss_chn, chn_ready, (unsigned)rc);
 		return -1;
 	}
@@ -367,7 +367,7 @@ int venc_get(struct venc_stream *out)
 		if ((unsigned)rc == MPP_NO_STREAM || (unsigned)rc == 0x8101400au
 		    || (rc == -1 && (errno == EINTR || errno == ERESTART)))
 			return 0;
-		fprintf(stderr, "кодер: GET_STREAM: rc=0x%08x errno=%d\n",
+		fprintf(stderr, "encoder: GET_STREAM: rc=0x%08x errno=%d\n",
 			(unsigned)rc, rc == -1 ? errno : 0);
 		return -1;
 	}
@@ -379,7 +379,7 @@ int venc_get(struct venc_stream *out)
 	out->len = a[8];
 	out->pts_us = (uint64_t)a[11] << 32 | a[10];
 	if (out->nnal > VENC_MAX_NAL) {
-		fprintf(stderr, "кодер: %u NAL в кадре, больше %u\n",
+		fprintf(stderr, "encoder: %u NAL units in a frame, more than %u\n",
 			out->nnal, VENC_MAX_NAL);
 		venc_release(out);
 		return -1;
@@ -427,7 +427,7 @@ void venc_stop(void)
 		enc_cmd(ENC_STOP_RECV, &arg, "STOP_RECV_PIC");
 	chn_started = 0;
 	if (chn_bound && ioctl(mp_fd, MP_UNBIND_DST, u) != 0)
-		fputs("кодер: привязка не снялась\n", stderr);
+		fputs("encoder: failed to unbind\n", stderr);
 	chn_bound = 0;
 }
 

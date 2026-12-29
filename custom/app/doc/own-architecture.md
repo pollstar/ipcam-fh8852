@@ -51,7 +51,7 @@ core/                                 common to all cameras (ipcam-core submodul
   tools/                              deployment over SSH, jsonfilter build
   doc/runtime.md                      boot order, boundary, extraction queue
 
-~/openipc_st426_8m/custom/            this board only
+~/ipcam-fh8852/custom/            this board only
   config-init.sh                      entry point into flash (there is no common one — see §4)
   app/board.mk                        FEAT_* of this camera
   app/Makefile                        toolchain, flags, probe targets

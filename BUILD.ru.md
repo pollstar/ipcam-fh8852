@@ -101,21 +101,21 @@ MAC, настройки Wi-Fi и привязка к облаку.
 
 ```
 <каталог внутри $HOME>/
-  openipc_st426_8m/          этот репозиторий, вместе с core/
+  ipcam-fh8852/              этот репозиторий, вместе с core/
   openipc_v851se/
     firmware/                сборка OpenIPC: тулчейн утилит, busybox, dropbear, Docker-образ
     sdk/dl/                  архивы исходников
 ```
 
 ```sh
-git clone --recurse-submodules https://github.com/pollstar/openipc_st426_8m.git
+git clone --recurse-submodules https://github.com/pollstar/ipcam-fh8852.git
 mkdir -p openipc_v851se
 git clone -b v851se https://github.com/pollstar/openipc_v851se.git openipc_v851se/firmware
 
 # Docker-образ openipc-build:24.04 и тулчейн утилит; первый раз это долго
 openipc_v851se/firmware/build.sh
 
-cd openipc_st426_8m
+cd ipcam-fh8852
 custom/tools/get_sources.sh         # архивы live555, mbedTLS, libsrtp и других
 custom/tools/get_toolchain.sh       # тулчейн приложения
 custom/tools/get_sdk_libs.sh        # библиотеки Fullhan

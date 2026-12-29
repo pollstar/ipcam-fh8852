@@ -51,7 +51,7 @@ core/                                 общее для всех камер (sub
   tools/                              заливка по SSH, сборка jsonfilter
   doc/runtime.md                      порядок запуска, граница, очередь выноса
 
-~/openipc_st426_8m/custom/            только эта плата
+~/ipcam-fh8852/custom/            только эта плата
   config-init.sh                      точка входа во флеш (общей не бывает — см. §4)
   app/board.mk                        FEAT_* этой камеры
   app/Makefile                        тулчейн, флаги, цели пробников

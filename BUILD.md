@@ -101,21 +101,21 @@ Two directories must sit side by side:
 
 ```
 <a directory inside $HOME>/
-  openipc_st426_8m/          this repository, together with core/
+  ipcam-fh8852/              this repository, together with core/
   openipc_v851se/
     firmware/                OpenIPC build: utility toolchain, busybox, dropbear, Docker image
     sdk/dl/                  source archives
 ```
 
 ```sh
-git clone --recurse-submodules https://github.com/pollstar/openipc_st426_8m.git
+git clone --recurse-submodules https://github.com/pollstar/ipcam-fh8852.git
 mkdir -p openipc_v851se
 git clone -b v851se https://github.com/pollstar/openipc_v851se.git openipc_v851se/firmware
 
 # Docker image openipc-build:24.04 and the utility toolchain; the first time this takes long
 openipc_v851se/firmware/build.sh
 
-cd openipc_st426_8m
+cd ipcam-fh8852
 custom/tools/get_sources.sh         # archives of live555, mbedTLS, libsrtp and others
 custom/tools/get_toolchain.sh       # application toolchain
 custom/tools/get_sdk_libs.sh        # Fullhan libraries

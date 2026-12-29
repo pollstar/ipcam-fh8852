@@ -115,6 +115,9 @@ dump/                dump of your camera; you create it yourself, not in git
 
 ## Third-party code and vendor files
 
+This is an independent project, not part of OpenIPC and not a build of its firmware. Only the toolchain, the Fullhan libraries
+and the SDK headers come from there.
+
 The repository contains no kernel modules, firmware, detection model or other vendor files: the scripts take them from the dump
 of your camera. The Fullhan libraries and toolchain are downloaded from [OpenIPC](https://github.com/OpenIPC). The SDK
 headers in [custom/app/sdk](custom/app/sdk/README.md) are taken from

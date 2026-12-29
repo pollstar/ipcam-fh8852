@@ -318,7 +318,7 @@ The initialisation order is taken not from guesses but from the decompilation of
 ### Where this stands now
 
 The `ispown` probe gets as far as a picture in the buffer: `IPF/ISPP PIC_START/PIC_END` count frames,
-auto exposure converges. The last cause closed (commit `9e6c83e`): the module mask was being overwritten by
+auto exposure converges. The last cause closed (commit `d022b6d`): the module mask was being overwritten by
 `ioctl ARM_VI`. The sign of success here is not "the calls returned 0" but the counters moving in
 `/proc/driver/isp`, so the probe reads them before and after and prints the difference.
 

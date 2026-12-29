@@ -598,7 +598,7 @@ The camera is mounted upside down: `rotate=1` turns the frame and the PTZ direct
       `xbus_rpc`, `bgm` last. Already loaded modules are skipped, and the GPIOs are then left alone.
       Checked with a reboot: all nine in `lsmod` at 2.53 s, ARC responds (`Xbus: fwver=b0aa1dfd`),
       the sensor Chip ID reads over I2C, the Wi-Fi chip is visible on USB.
-- [x] **A frame without stock, in color** (2026-12-26, `344ec4d`, `2ec14ad`). `ispown` brings up our own
+- [x] **A frame without stock, in color** (2026-12-26, `b4cacac`, `e1b5788`). `ispown` brings up our own
       pipeline sensor → MIPI → ISP → VPSS on drivers from the card: 8659 ISPP frames since boot,
       0 overflows. The frame was gray and washed out because of our ISP setup, now fixed:
       - black-and-white mode was enabled by bit 0 of register `0x0e0c`;
@@ -831,7 +831,7 @@ The camera is mounted upside down: `rotate=1` turns the frame and the PTZ direct
       comes up in full, with `system_wapper` and `telnetd:2360`. One option is to rebuild `appfs`
       without them; decide whether an untouched stock is needed then.
 - [x] **Our own access with proper authentication**: dropbear on 22, login by key and password;
-      responds right after boot (entropy seed on the card, `c314e05`).
+      responds right after boot (entropy seed on the card, `a7e1dfd`).
 - [x] **Users instead of replacing the root hash**: `start.sh` adds them from `etc/*.add` and
       mounts `passwd`/`shadow`/`group` over `/etc`; login as `admin` checked.
 - [ ] **Put the dropbear host key into the config partition**, not onto the card (`DROPBEAR_KEYDIR`): it will survive
@@ -1074,9 +1074,9 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
       Checked with a reboot. `run.sh` takes `TZ` from `etc/net.conf` itself: a restart over SSH no longer writes names in UTC.
 - [ ] Without a network, and after a power loss until the clock is set, files stay in `1970...`, and when space runs short
       the archive deletes them first, even if they are the newest.
-- [x] Gaps of about 165 ms when writing the exposure (2026-12-28, `198a187`): the sensor is no longer stopped on an
+- [x] Gaps of about 165 ms when writing the exposure (2026-12-28, `bae4731`): the sensor is no longer stopped on an
       auto exposure step. At night under IR, with rotation: gaps 28–31 → 0. Not verified in daytime.
-- [ ] Frame loss while the motors move (4.6): re-measure after `198a187` — possibly these were the same gaps.
+- [ ] Frame loss while the motors move (4.6): re-measure after `bae4731` — possibly these were the same gaps.
 - [ ] Death of `vrec` and the guard at once, real memory exhaustion — not verified (4.5).
 - [ ] Outdated comments: about `RMMOD` in [`custom/sd/app/app.conf`](custom/sd/app/app.conf), in `board.mk`
       (2560×1440, "check 1440p"). README, BUILD.md and `custom/README.md` have been rewritten for booting from the card.
@@ -1089,7 +1089,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
 
 - **2026-12-20** — Stage 0 completed; stage 1 started. Found that the SoC is a Fullhan FH8852V201
   (not a Hi3516CV610), got root via `rdinit=/bin/sh`, analyzed appfs/config/run.sh.
-  README rewritten for Fullhan (commit `ac23bab`).
+  README rewritten for Fullhan (commit `480e6f8`).
 - **2026-12-20** — In the live shell: libc uClibc 0.9.33.2 (armhf), the init → rcS → run.sh chain,
   appfs is mounted from `mtdblock2` directly, only `ipcam` arms the watchdog. Found: without
   `mtdparts=` in bootargs the kernel uses its own layout — pass it when working with partitions.
@@ -1250,7 +1250,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
 - **2026-12-24** — Stage 4.3: **there is a picture, there is no chroma.** *(The conclusions about color were withdrawn on
   2026-12-26, see the last entry.)* The frame reaches the channel buffer,
   the luma is alive (187..230, 42 gradations), auto exposure converges (46 → 106 with a target of 108).
-  A cause that was closed (`9e6c83e`): the module mask was being overwritten by `ioctl ARM_VI`, so it is now
+  A cause that was closed (`d022b6d`): the module mask was being overwritten by `ioctl ARM_VI`, so it is now
   set again immediately before the pipeline is started. Along the way: R and B of the white balance were
   swapped — the table generator took the values from `.rodata` without applying
   the Bayer layout.
@@ -1264,7 +1264,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
   `SetRGBPreAttr`, `SetDefaultScalerSize`, and `GetYCmean` is a statistics read.
 
   Two conclusions had to be **withdrawn**, both because of the measurement method:
-  1. "Nothing to fix, the scene is gray" (`bdca1b7`) — the light in the room was on.
+  1. "Nothing to fix, the scene is gray" (`ba066ac`) — the light in the room was on.
   2. "Stock does produce chroma" — our live memory was being compared with someone else's static one: with stock
      the buffers at `0x1350`/`0x1354` do not change at all while the counters grow, and that includes the luma
      too. Stock does not write frames at these addresses.
@@ -1281,10 +1281,10 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
   `/dev/media_process` — we do not do this binding, but `media_object_bind` only keeps
   records, and neither `isp.ko` nor `enc.ko` imports `media_object_get_bind`.
 - **2026-12-26** — **The camera runs on its own environment from the card, the capture pipeline works without stock.**
-  The "card → own, no card → stock" fork is written into the env (`4116800`), SSH responds right after
-  boot (`c314e05`), nine kernel modules load from the card (`e46f916`). The frame became color:
-  it was our ISP setup that made it gray, not the sensor and not the `SCAN` mode (`344ec4d`); then
-  auto white balance and a color matrix were added (`2ec14ad`).
+  The "card → own, no card → stock" fork is written into the env (`187d759`), SSH responds right after
+  boot (`a7e1dfd`), nine kernel modules load from the card (`3cd002a`). The frame became color:
+  it was our ISP setup that made it gray, not the sensor and not the `SCAN` mode (`b4cacac`); then
+  auto white balance and a color matrix were added (`e1b5788`).
 
   Why the bug lasted so long: the reference was register snapshots of stock started by hand, and it
   produced a gray frame itself. **A match with such a reference proves nothing**; what settled it was writing registers

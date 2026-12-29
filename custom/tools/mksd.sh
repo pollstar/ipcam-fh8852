@@ -1,31 +1,31 @@
 #!/bin/sh
-# Разметка SD-карты под эту камеру — ROADMAP этап 3.2: два раздела FAT32.
+# Partitioning the SD card for this camera — ROADMAP stage 3.2: two FAT32 partitions.
 #
 #   sudo custom/tools/mksd.sh /dev/sdX
 #
-#   p1  CAMSYS  1 ГиБ   система: custom/ (скрипты, bin, www), логи
-#   p2  CAMREC  остаток записи: видео и фото
+#   p1  CAMSYS  1 GiB   system: custom/ (scripts, bin, www), logs
+#   p2  CAMREC  the rest for recording: video and photos
 #
-# Зачем два раздела, а не один (как было до этого):
-#  - запись видео идёт постоянно и рвёт ФС при отключении питания; чинить (fsck) 116 ГБ
-#    долго, а 1 ГиБ системного раздела — быстро. Разделив, мы не рискуем своим хозяйством
-#    из-за испорченной записи;
-#  - приложение начинает писать только после появления /tmp/rec.ready, где лежит путь, —
-#    значит систему можно поднять и смонтировать раздел записей потом, в фоне.
-# Так же сделано у openipc_v851se (app/tools/mksd.sh), оттуда же взяты и грабли ниже.
+# Why two partitions and not one (as before):
+#  - video recording goes on constantly and tears the filesystem on power-off; repairing (fsck) 116 GB
+#    takes long, while the 1 GiB system partition is quick. By separating them we do not put our own files at risk
+#    because of a corrupted recording;
+#  - the application starts recording only after /tmp/rec.ready appears, which holds the path, —
+#    so the system can be brought up and the recordings partition mounted later, in the background.
+# openipc_v851se does the same (app/tools/mksd.sh), and the pitfalls below are taken from there.
 #
-# ВАЖНО: ext4/exfat в стоковом ядре этой камеры нет — только vfat (проверено по образу
-# ядра: в списке ФС есть vfat, ext4 отсутствует). Поэтому оба раздела FAT32.
+# IMPORTANT: the stock kernel of this camera has no ext4/exfat — only vfat (checked against the kernel
+# image: the filesystem list has vfat, ext4 is absent). So both partitions are FAT32.
 #
-# Начало p2 задаётся ЯВНО. Без start= sfdisk (2.34) кладёт p2 в первую свободную дыру
-# (1 МиБ) и тянет до конца карты — p2 перекрывает p1, и запись видео затирает систему.
-# У V851SE так и случилось 2026-11-16. Поэтому после разметки стоит проверка на перекрытие.
+# The start of p2 is set EXPLICITLY. Without start= sfdisk (2.34) puts p2 into the first free hole
+# (1 MiB) and stretches it to the end of the card — p2 overlaps p1, and video recording overwrites the system.
+# That is what happened on V851SE on 2026-11-16. So there is an overlap check after partitioning.
 #
-# Что делает:
-#  1. бэкап: если на p1 есть FAT, копирует его целиком в custom/app/out/sd_backup/<дата>;
-#  2. стирает карту, размечает, форматирует;
-#  3. раскладывает на p1 своё дерево тем же кодом, что и заливка (deploy.sh --local).
-# Работает только со съёмным диском (RM=1) до 512 ГБ и спрашивает подтверждение.
+# What it does:
+#  1. backup: if p1 has a FAT, copies all of it into custom/app/out/sd_backup/<date>;
+#  2. wipes the card, partitions, formats;
+#  3. lays out our tree on p1 with the same code as the upload (deploy.sh --local).
+# Works only with a removable disk (RM=1) up to 512 GB and asks for confirmation.
 set -eu
 
 DEV=${1:-}
@@ -54,9 +54,9 @@ MNT=$(mktemp -d)
 trap 'umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
 for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do umount "$p" 2>/dev/null || true; done
 
-# ---------- 1. бэкап ----------
-# На карте этой камеры лежал full.bin — дамп флеша, единственный путь отката прошивки.
-# Копия есть в dump/, но бэкапим всё равно: карта могла нести и что-то ещё.
+# ---------- 1. backup ----------
+# The card of this camera held full.bin — a flash dump, the only firmware rollback path.
+# There is a copy in dump/, but we back up anyway: the card could have carried something else too.
 BK=
 if [ -n "${RESTORE:-}" ]; then
     BK=$(cd "$RESTORE" && pwd)
@@ -73,12 +73,12 @@ else
     echo "FAT-раздела 1 нет, бэкап пропущен"
 fi
 
-# ---------- 2. разметка ----------
+# ---------- 2. partitioning ----------
 for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do wipefs -aq "$p" || true; done
 wipefs -aq "$DEV"
-# start= у обоих разделов — обязательно, см. шапку (иначе p2 перекроет p1).
-# 32 МиБ в начале не трогаем: у стокового U-Boot этой платы там ничего нет, но так же
-# сделано у V851SE, и терять 32 МиБ из 116 ГБ незачем ради единообразия.
+# start= for both partitions is mandatory, see header (otherwise p2 will overlap p1).
+# We do not touch the 32 MiB at the beginning: the stock U-Boot of this board has nothing there, but it is done
+# the same way on V851SE, and there is no reason to lose uniformity over 32 MiB out of 116 GB.
 printf 'label: dos\nstart=32MiB, size=1GiB, type=c\nstart=1088MiB, type=c\n' | sfdisk -q "$DEV"
 udevadm settle
 sleep 1
@@ -87,15 +87,15 @@ s1=$(cat "/sys/class/block/$(basename "$P1")/start") n1=$(cat "/sys/class/block/
 s2=$(cat "/sys/class/block/$(basename "$P2")/start")
 [ "$s2" -ge $((s1 + n1)) ] || { echo "p2 (с сектора $s2) перекрывает p1 ($s1 + $n1), стоп" >&2; exit 1; }
 mkfs.vfat -F 32 -n CAMSYS "$P1" > /dev/null
-mkfs.vfat -F 32 -s 64 -n CAMREC "$P2" > /dev/null      # кластер 32 КиБ: крупные файлы видео
+mkfs.vfat -F 32 -s 64 -n CAMREC "$P2" > /dev/null      # 32 KiB cluster: large video files
 echo "размечено:"; lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
 
-# ---------- 3. система на p1 ----------
-# Раскладку собирает deploy.sh --local — один и тот же код, что и при обычной заливке,
-# чтобы дерево на карте не разъезжалось с тем, что льётся потом.
+# ---------- 3. system on p1 ----------
+# The layout is assembled by deploy.sh --local — the same code as for a normal upload,
+# so that the tree on the card does not diverge from what is uploaded later.
 mount -o uid="${SUDO_UID:-0}",gid="${SUDO_GID:-0}" "$P1" "$MNT"
 if [ -n "$BK" ]; then
-    # full.bin с прошлой карты не возвращаем: он занимает 8 МБ, а копия есть в dump/.
+    # We do not put back full.bin from the previous card: it takes 8 MB, and there is a copy in dump/.
     [ -d "$BK/custom" ] && cp -r "$BK/custom" "$MNT/"
 fi
 su_user=${SUDO_USER:-}

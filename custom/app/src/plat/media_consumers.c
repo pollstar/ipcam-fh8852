@@ -1,9 +1,9 @@
-/* Открытие потребителей кадра: media_process, кодер, JPEG, BGM.
+/* Opening the frame consumers: media_process, encoder, JPEG, BGM.
  *
- * ЗАЧЕМ. Трасса работающего стока (822 кадра, ноль переполнений) против
- * нашей (6 кадров, сброс каждые 40 мс) показала ровно одно существенное
- * различие: сток перед пуском открывает четыре устройства, которых мы
- * не открывали вовсе.
+ * WHY. The trace of a working stock (822 frames, zero overflows) against
+ * ours (6 frames, a reset every 40 ms) showed exactly one substantial
+ * difference: before the start stock opens four devices that we
+ * did not open at all.
  *
  *   [MEDIA] fh_media_open   media_process open success
  *   [VPU]   vpu_hook_drv_open
@@ -11,29 +11,29 @@
  *   [JPEG]  jpeg_open       jpeg open success
  *   [BGM]   bgm_open        bgm open success
  *
- * Это смыкается с разбором vpu_check_idle (isp.ko 0x160c4): она
- * сводится к media_object_is_buf_used (media_process.ko 0x76fc),
- * которая обходит СПИСОК ПОТРЕБИТЕЛЕЙ буфера и у каждого спрашивает
- * «занят ли». Если потребителей нет вовсе, забирать кадр некому —
- * буфер не освобождается, и конвейер срывается в переполнение.
+ * This ties in with the analysis of vpu_check_idle (isp.ko 0x160c4): it
+ * comes down to media_object_is_buf_used (media_process.ko 0x76fc),
+ * which walks the buffer's CONSUMER LIST and asks each one
+ * "is it busy". If there are no consumers at all, there is nobody to take the frame —
+ * the buffer is not released, and the pipeline falls into overflow.
  *
- * Тот же набор устройств независимо подтверждён разбором стокового
- * FH_SYS_Init год назад (см. isp_ioctl_shim.c): «После FH_SYS_Init
- * открыты только media_process, enc, jpeg и bgm».
+ * The same set of devices was independently confirmed by the analysis of the stock
+ * FH_SYS_Init a year ago (see isp_ioctl_shim.c): "After FH_SYS_Init
+ * only media_process, enc, jpeg and bgm are open".
  *
- * ПРО ПОРЯДОК. В памяти проекта записано жёсткое правило: открывать
- * /dev/media_process ТОЛЬКО после настройки кодера, иначе GET_SYS_SIZE
- * роняет ядро. Трасса стока открывает его первым — и противоречия тут
- * нет. Обе функции-обработчика (fh_media_open 0x3888 в
- * media_process.ko и hhe_open 0x156c4 в enc.ko) устроены одинаково:
- * ведут счётчик ссылок и реально открывают драйвер лишь при переходе
- * счётчика в 1. То есть в трассе виден сам open(), а правило — про
- * момент ioctl-НАСТРОЙКИ кодера (GET_SYS_SIZE, SET_SYS_ADDR), которая
- * в трассу не попадает. Здесь мы только открываем, кодер не настраиваем,
- * поэтому правило не нарушается.
+ * ABOUT THE ORDER. Project memory records a strict rule: open
+ * /dev/media_process ONLY after configuring the encoder, otherwise GET_SYS_SIZE
+ * crashes the kernel. The stock trace opens it first — and there is no
+ * contradiction here. Both handler functions (fh_media_open 0x3888 in
+ * media_process.ko and hhe_open 0x156c4 in enc.ko) are built the same way:
+ * they keep a reference count and really open the driver only when the
+ * count goes to 1. So the trace shows the open() itself, while the rule is about
+ * the moment of the encoder's ioctl CONFIGURATION (GET_SYS_SIZE, SET_SYS_ADDR), which
+ * does not get into the trace. Here we only open, we don't configure the encoder,
+ * so the rule is not violated.
  *
- * ВАЖНО: если когда-нибудь к этому модулю добавится настройка кодера,
- * порядок придётся пересмотреть — см. память st426-venc-device-order.
+ * IMPORTANT: if encoder configuration is ever added to this module,
+ * the order will have to be revised — see memory st426-venc-device-order.
  */
 #include <stdio.h>
 #include <fcntl.h>
@@ -43,8 +43,8 @@
 
 #include "media_consumers.h"
 
-/* Порядок ровно как в трассе стока. media_process первым: он держит
- * список потребителей, к которому прицепляются остальные. */
+/* The order is exactly as in the stock trace. media_process first: it holds
+ * the consumer list that the others attach to. */
 static const char *const dev_names[MEDIA_CONS_COUNT] = {
 	"/dev/media_process",
 	"/dev/enc",
@@ -52,25 +52,25 @@ static const char *const dev_names[MEDIA_CONS_COUNT] = {
 	"/dev/bgm",
 };
 
-/* /dev/media_process обязан закрыться ПОСЛЕДНИМ, после /dev/isp.
+/* /dev/media_process must be closed LAST, after /dev/isp.
  *
- * Его последнее закрытие освобождает таблицу объектов целиком (media_object_exit), а драйвер VPU держит на неё
- * указатели до своего закрытия и на каждом кадре, прямо в прерывании, зовёт по ним функцию
- * (vpu_check_idle -> media_object_is_buf_used). Если память успели занять — паника. Проверено на камере
- * 2026-12-27: ядро падало между закрытием media_process и закрытием /dev/isp.
+ * Its last close frees the whole object table (media_object_exit), while the VPU driver holds pointers into
+ * it until its own close and on every frame, right in the interrupt, calls a function through them
+ * (vpu_check_idle -> media_object_is_buf_used). If the memory has been reused — panic. Verified on the camera
+ * 2026-12-27: the kernel crashed between closing media_process and closing /dev/isp.
  *
- * При аварийном завершении (kill -9, нехватка памяти) файлы закрывает ядро, по возрастанию номеров, а открывается
- * media_process первым. Поэтому номер у него заведомо больше остальных. */
+ * On abnormal termination (kill -9, out of memory) the kernel closes the files, in ascending number order, while
+ * media_process is opened first. So its number is deliberately higher than the others. */
 #define MEDIA_FD_MIN 250
 
 static int fds[MEDIA_CONS_COUNT] = { -1, -1, -1, -1 };
 
-/* Открывает один /dev/media_process. Звать ДО первого открытия /dev/isp.
+/* Opens just /dev/media_process. Call BEFORE the first open of /dev/isp.
  *
- * Первое открытие media_process зовёт media_object_init, а та обнуляет таблицу
- * объектов целиком. Объект VPU (номер 2) создаёт первое открытие /dev/isp, и
- * если media_process открыть после него, каналы VPSS из таблицы пропадают:
- * кадры идут, а привязка к кодеру отвечает 0x81014102. */
+ * The first open of media_process calls media_object_init, which zeroes the whole
+ * object table. The VPU object (number 2) is created by the first open of /dev/isp, and
+ * if media_process is opened after it, the VPSS channels disappear from the table:
+ * frames flow, but binding to the encoder answers 0x81014102. */
 int media_process_open(void)
 {
 	if (fds[MEDIA_CONS_MEDIA] < 0) {
@@ -89,12 +89,12 @@ int media_process_open(void)
 	return fds[MEDIA_CONS_MEDIA] < 0 ? -1 : 0;
 }
 
-/* Открывает всех потребителей кадра.
+/* Opens all frame consumers.
  *
- * Возвращает число успешно открытых. Неудача на отдельном устройстве
- * НЕ считается ошибкой: не все четыре обязательны для прохождения
- * кадра, а какое именно окажется нужным — как раз и выясняем. Поэтому
- * открываем что получится и сообщаем по каждому. */
+ * Returns the number successfully opened. Failure on a single device
+ * is NOT considered an error: not all four are required for a frame
+ * to pass, and which one will turn out to be needed is exactly what we are finding out. So
+ * we open what we can and report on each. */
 int media_consumers_open(void)
 {
 	int opened = 0;
@@ -104,7 +104,7 @@ int media_consumers_open(void)
 	media_process_open();
 	for (i = 0; i < MEDIA_CONS_COUNT; i++) {
 		if (fds[i] >= 0)
-			continue;	/* уже открыт */
+			continue;	/* already open */
 
 		fds[i] = open(dev_names[i], O_RDWR);
 		if (fds[i] < 0) {
@@ -118,7 +118,7 @@ int media_consumers_open(void)
 	return opened;
 }
 
-/* Закрывает всех потребителей, media_process последним. Звать после закрытия /dev/isp. Безопасно звать повторно. */
+/* Closes all consumers, media_process last. Call after closing /dev/isp. Safe to call again. */
 void media_consumers_close(void)
 {
 	int i;
@@ -131,7 +131,7 @@ void media_consumers_close(void)
 	}
 }
 
-/* Дескриптор отдельного устройства: -1, если не открыто. */
+/* Descriptor of a single device: -1 if not open. */
 int media_consumers_fd(enum media_consumer which)
 {
 	if (which < 0 || which >= MEDIA_CONS_COUNT)

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-gen_isp_nr.py — таблицы шумоподавления и резкости из заводского профиля.
+gen_isp_nr.py — noise reduction and sharpness tables from the factory profile.
 
-Регуляторы стока (apc/ynr/cnr/nr2d/nr3d_ctrl_run) каждый кадр считают
-регистры ISP из блока параметров (профиль *_attr.hex) по текущему усилению
-и выдержке. Формулы размазаны на тысячу строк с таблицами в .rodata,
-поэтому не переписываем их, а исполняем сам код стока в эмуляторе ARM
-(unicorn) и снимаем готовые значения регистров по сетке усилений.
+The stock regulators (apc/ynr/cnr/nr2d/nr3d_ctrl_run) compute ISP registers
+every frame from the parameter block (profile *_attr.hex) using the current gain
+and exposure time. The formulas are spread over a thousand lines with tables in .rodata,
+so we do not rewrite them but execute the stock code itself in an ARM emulator
+(unicorn) and capture the ready register values over a grid of gains.
 
-Нужно: pip3 install --user unicorn; стоковый ipcam (ELF) и профиль из дампа.
+Needed: pip3 install --user unicorn; the stock ipcam (ELF) and a profile from the dump.
 """
 import sys, struct, re, argparse
 from unicorn import *
@@ -17,15 +17,15 @@ from unicorn.arm_const import *
 KEY = bytes.fromhex('a8fd6a3112a9e519d5b6941a108ae9f1')
 IQ_SIZE = 0x1378
 
-ISP_CORE = 0x7a2020          # блок параметров стока (isp_core)
-REGS     = 0x90000000        # сюда «отображаем» регистры ISP
+ISP_CORE = 0x7a2020          # stock parameter block (isp_core)
+REGS     = 0x90000000        # ISP registers are "mapped" here
 REGS_SZ  = 0x4000
 STACK    = 0x70000000
 RET      = 0x60000000
 HEAP     = 0x50000000
 STAT     = 0x40000000
 
-FN = {  # имя: (init, run)
+FN = {  # name: (init, run)
     'blc':    (0x361b30, 0x361b4c),
     'nr2d':   (0x363e98, 0x363eb4),
     'nr3d':   (0x364174, 0x364a00),
@@ -64,7 +64,7 @@ class Emu:
         self.cur = ''
         u = self.u = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         f = open(elf, 'rb').read()
-        # два LOAD-сегмента (readelf -l): код+rodata и данные+bss
+        # two LOAD segments (readelf -l): code+rodata and data+bss
         u.mem_map(0x10000, 0x589000)
         u.mem_write(0x10000, f[0:0x588a24])
         u.mem_map(0x5a8000, 0x808000 - 0x5a8000 + 0x2000)
@@ -78,16 +78,16 @@ class Emu:
             u.mem_write(REGS + off, struct.pack('<I', val))
         u.mem_write(ISP_CORE, profile)
         u.mem_write(ISP_CORE + IQ_SIZE, struct.pack('<I', REGS))
-        # указатели на блок, которые сток заводит при инициализации
-        # (isp_common и isp_ctrl_first_run); адреса переменных — в GOT
+        # pointers to the block that stock sets up during initialization
+        # (isp_common and isp_ctrl_first_run); variable addresses are in the GOT
         for slot, val in ((0x7b8, ISP_CORE), (0x7d0, ISP_CORE), (0x4e4, ISP_CORE), (0x570, ISP_CORE + 0x162c)):
             var = struct.unpack('<I', bytes(u.mem_read(0x5ab000 + slot, 4)))[0]
             u.mem_write(var, struct.pack('<I', val))
-        # буфер статистики кадра (нужен NR3D: сумма и число движущихся блоков)
+        # frame statistics buffer (needed by NR3D: sum and number of moving blocks)
         u.mem_map(STAT, 0x10000)
         u.mem_write(ISP_CORE + 0x155c, struct.pack('<I', STAT))
         u.mem_write(ISP_CORE + 0x1570, b'\0')
-        # VFP на случай плавающей арифметики
+        # VFP in case of floating-point arithmetic
         u.reg_write(UC_ARM_REG_C1_C0_2, u.reg_read(UC_ARM_REG_C1_C0_2) | (0xf << 20))
         u.reg_write(UC_ARM_REG_FPEXC, 0x40000000)
         lo, hi = min(self.plt), max(self.plt) + 16
@@ -153,10 +153,10 @@ def read_live(path):
             live[int(p[0], 16)] = int(p[1], 16)
     return live
 
-INTT_FULL = 2695   # 0x10dc/0x10e4 у живого стока: предел выдержки в строках
+INTT_FULL = 2695   # 0x10dc/0x10e4 on live stock: exposure time limit in lines
 
 def run_point(a, prof, live, mods, gain, intt, stat=(0, 0), flip=None):
-    """Один свежий запуск стока: {модуль: {рег: значение}}."""
+    """One fresh run of stock: {module: {reg: value}}."""
     seed = dict(live)
     if flip:
         for r in flip:
@@ -174,17 +174,17 @@ def run_point(a, prof, live, mods, gain, intt, stat=(0, 0), flip=None):
         out[n + '/all'] = c
     return out
 
-# Что снимаем. ccm и yc (матрица, насыщенность) считает isp_iq.c сам —
-# им нужен наш автобаланс, которого в эмуляторе нет.
+# What we capture. ccm and yc (matrix, saturation) are computed by isp_iq.c itself —
+# they need our white balance, which the emulator does not have.
 MODS = ['blc', 'nr2d', 'nr3d', 'gb', 'cnr', 'ynr', 'dpc', 'apc', 'purple', 'fc', 'cfa']
-GAINS = [64, 91, 128, 181, 256, 362, 512, 724, 1024, 1448, 2048]   # U.6, шаг полступени
-INTTS = [168, 337, 675, 1012, 1340]                                # ступени нашего AE
+GAINS = [64, 91, 128, 181, 256, 362, 512, 724, 1024, 1448, 2048]   # U.6, half-step increment
+INTTS = [168, 337, 675, 1012, 1340]                                # steps of our AE
 
 def final(o):
     return o[MODS[-1] + '/all']
 
 def gen_set(a, name, path, live):
-    """Таблицы одного профиля: строки Си и сводка."""
+    """Tables of one profile: C lines and a summary."""
     prof = load_profile(path)
     res, touched = {}, set()
     for t in INTTS:
@@ -193,7 +193,7 @@ def gen_set(a, name, path, live):
             res[t, g] = final(o)
             for n in MODS: touched |= set(o[n])
     regs = sorted(touched)
-    # управляемые биты: те, что не зависят от прежнего содержимого регистра
+    # controlled bits: those that do not depend on the previous register contents
     fl = final(run_point(a, prof, live, MODS, GAINS[0], INTTS[0], flip=regs))
     mask = {r: ~(res[INTTS[0], GAINS[0]][r // 4] ^ fl[r // 4]) & 0xffffffff for r in regs}
     val = lambda t, g, r: res[t, g][r // 4] & mask[r]
@@ -243,32 +243,32 @@ if __name__ == '__main__':
     ap.add_argument('--out', default='custom/app/src/plat/isp_nr_stock.h')
     a = ap.parse_args()
     live = read_live(a.live)
-    # Регуляторы смотрят на обходы модулей: setNr3dMtParam связывает резкость с детектором движения
-    # NR3D, только если NR3D не в обходе. Срез мог быть снят до включения шумоподавления, поэтому
-    # ставим то состояние, в котором таблицы будут работать: NR3D, NR2D, YNR, CNR и APC включены.
+    # The regulators look at the module bypasses: setNr3dMtParam ties sharpness to the NR3D
+    # motion detector only if NR3D is not bypassed. The snapshot may have been taken before noise reduction was enabled, so
+    # we set the state in which the tables will work: NR3D, NR2D, YNR, CNR and APC are enabled.
     live[0x28] = live.get(0x28, 0) & ~(1 << 16 | 1 << 17)
     live[0x2c] = live.get(0x2c, 0) & ~(1 << 3 | 1 << 4 | 1 << 5)
 
     w = []
-    w.append('/* Создан custom/tools/gen_isp_nr.py — руками не править.')
+    w.append('/* Created by custom/tools/gen_isp_nr.py — do not edit by hand.')
     w.append(' *')
-    w.append(' * Регистры шумоподавления и резкости, как их считают регуляторы стока')
-    w.append(' * (%s) из заводских профилей сенсора:' % ', '.join(MODS))
-    w.append(' * дневного и ночного. Получены исполнением кода стока в эмуляторе, см. генератор. */')
+    w.append(' * Noise reduction and sharpness registers as the stock controllers compute them')
+    w.append(' * (%s) from the factory sensor profiles:' % ', '.join(MODS))
+    w.append(' * day and night. Obtained by executing the stock code in an emulator, see the generator. */')
     w.append('#ifndef ISP_NR_STOCK_H')
     w.append('#define ISP_NR_STOCK_H')
     w.append('#include <stdint.h>')
     w.append('')
     w.append('#define NR_GAINS %d' % len(GAINS))
     w.append('#define NR_INTTS %d' % len(INTTS))
-    w.append('/* усиление U.6 и выдержка в строках, для которых сняты наборы */')
+    w.append('/* gain U.6 and exposure time in lines for which the sets were taken */')
     w.append('static const uint16_t nr_gain_grid[NR_GAINS] = { %s };' % ', '.join(map(str, GAINS)))
     w.append('static const uint16_t nr_intt_grid[NR_INTTS] = { %s };' % ', '.join(map(str, INTTS)))
     w.append('')
     w.append('struct nr_reg { uint16_t reg; uint32_t mask; };')
     w.append('struct nr_fix { uint16_t reg; uint32_t mask, val; };')
-    w.append('/* fix — не зависят от режима; greg/gval — от усиления: gval[g * ngreg + i];')
-    w.append(' * breg/bval — от усиления и выдержки: bval[(t * NR_GAINS + g) * nbreg + i] */')
+    w.append('/* fix — independent of the mode; greg/gval — depend on gain: gval[g * ngreg + i];')
+    w.append(' * breg/bval — depend on gain and exposure time: bval[(t * NR_GAINS + g) * nbreg + i] */')
     w.append('struct nr_set {')
     w.append('\tconst struct nr_fix *fix; unsigned nfix;')
     w.append('\tconst struct nr_reg *greg; const uint32_t *gval; unsigned ngreg;')

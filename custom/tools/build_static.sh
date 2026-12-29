@@ -1,55 +1,55 @@
 #!/bin/sh
-# Статические busybox и dropbear для этой камеры — ROADMAP этап 3.1.
+# Static busybox and dropbear for this camera — ROADMAP stage 3.1.
 #
-#   custom/tools/build_static.sh            сборка в контейнере openipc-build:24.04
-#   custom/tools/build_static.sh --inner    то же без контейнера (вызывается внутри него)
+#   custom/tools/build_static.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_static.sh --inner    the same without a container (called inside it)
 #
-# Зачем: стоковый busybox урезан (в нём нет половины applet'ов, которые нужны start.sh),
-# а вместо вендорского `telnetd -p 2360` с паролем открытым текстом нужен SSH (этап 4.4).
+# Why: the stock busybox is cut down (it lacks half the applets that start.sh needs),
+# and instead of the vendor `telnetd -p 2360` with a password in clear text SSH is needed (stage 4.4).
 #
-# ТУЛЧЕЙН — НЕ ТОТ, ЧТО У ПРИЛОЖЕНИЯ. Здесь берётся hard-float musl от V851SE:
+# THE TOOLCHAIN IS NOT THE APPLICATION'S ONE. Here the hard-float musl from V851SE is taken:
 #   ../openipc_v851se/firmware/output/host/bin/arm-openipc-linux-musleabihf-
-# Приложение (custom/tools/build.sh) собирается soft-float тулчейном FH8852, потому что
-# линкуется со стоковыми .so и библиотеками SDK. Эти утилиты статические и ни с одной
-# вендорской библиотекой не линкуются, поэтому ABI приложения их не касается, а hard-float
-# на ARMv7 с NEON просто быстрее. Процессор FH8852V201 — ARMv7 с VFPv4/NEON (doc/stock-firmware.md →
-# «Тулчейны и ABI»), hard-float код на нём исполняется штатно: ABI важен только на
-# границе вызовов между объектами, а её здесь нет — внутри бинарника всё своё.
+# The application (custom/tools/build.sh) is built with the soft-float FH8852 toolchain because
+# it links with stock .so files and SDK libraries. These utilities are static and link with no
+# vendor library, so the application ABI does not concern them, and hard-float
+# on ARMv7 with NEON is simply faster. The FH8852V201 processor is ARMv7 with VFPv4/NEON (doc/stock-firmware.md →
+# "Toolchains and ABI"), hard-float code runs on it normally: the ABI matters only at the
+# call boundary between objects, and there is none here — everything inside the binary is its own.
 #
-# Исходники берутся из dl-кэша уже собранного OpenIPC V851SE (качать ничего не надо):
+# Sources are taken from the dl cache of an already built OpenIPC V851SE (nothing to download):
 #   ../openipc_v851se/firmware/output/buildroot-*/dl/busybox/busybox-1.36.1.tar.bz2
 #   ../openipc_v851se/firmware/output/buildroot-*/dl/dropbear-openipc/dropbear-2022.82.tar.bz2
-# Конфиг busybox — OpenIPC (general/package/busybox/busybox.config) плюс applet'ы ниже.
+# The busybox config is OpenIPC's (general/package/busybox/busybox.config) plus the applets below.
 #
-# mdnsd собирается отдельно: custom/tools/build_mdnsd.sh.
-# Результат: custom/app/out/sd/custom/bin/{busybox,dropbear} (dropbear multi: dropbear, dropbearkey, scp).
+# mdnsd is built separately: custom/tools/build_mdnsd.sh.
+# Result: custom/app/out/sd/custom/bin/{busybox,dropbear} (dropbear multi: dropbear, dropbearkey, scp).
 #
-# О statx: musl 1.2.x на 32-битных платформах зовёт statx (ARM syscall 397) и откатывается
-# на fstatat64 только по ENOSYS. У V851SE вендор занял 397/398 под pidfd_*, откат не
-# срабатывал, и там для этого есть musl_nostatx.c.
+# About statx: musl 1.2.x on 32-bit platforms calls statx (ARM syscall 397) and falls back
+# to fstatat64 only on ENOSYS. On V851SE the vendor took 397/398 for pidfd_*, the fallback did not
+# trigger, and musl_nostatx.c exists there for that.
 #
-# ЗДЕСЬ ЭТО НЕ НУЖНО — ПРОВЕРЕНО НА ЖИВОЙ КАМЕРЕ (2026-12-20). Ядро 4.9.129 (Fullhan,
-# #2 PREEMPT от 16.01.2026, gcc 6.5.0 uclibc): statx появился в 4.11, pidfd_open в 5.3,
-# и вендор их номера ничем не занял. Проверено двумя статическими бинарниками, собранными
-# этим же тулчейном и этими же флагами:
-#   - syscall(397, ...) вернул -1 с errno 38 (ENOSYS) — вызова действительно нет,
-#     то есть откат musl на fstatat64 отрабатывает штатно;
-#   - stat("/tmp") из musl отработал верно (mode=41777), без "Invalid argument".
-# Заодно подтвердилось главное допущение этого скрипта: статический hard-float бинарник
-# на стоковой камере (rootfs uClibc, soft-float) запускается и работает.
-# По дампу этот вопрос не решался: в ядре выключен kallsyms (таблицы имён символов в образе
-# нет вообще — `sys_openat` и `do_mmap` там тоже не находятся), так что отсутствие строк
-# "statx"/"pidfd" ничего не доказывало.
+# HERE IT IS NOT NEEDED — VERIFIED ON A LIVE CAMERA (2026-12-20). Kernel 4.9.129 (Fullhan,
+# #2 PREEMPT of 16.01.2026, gcc 6.5.0 uclibc): statx appeared in 4.11, pidfd_open in 5.3,
+# and the vendor has not taken their numbers for anything. Verified with two static binaries built
+# with this same toolchain and these same flags:
+#   - syscall(397, ...) returned -1 with errno 38 (ENOSYS) — the call really does not exist,
+#     that is, the musl fallback to fstatat64 works normally;
+#   - stat("/tmp") from musl worked correctly (mode=41777), without "Invalid argument".
+# This also confirmed the main assumption of this script: a static hard-float binary
+# starts and works on a stock camera (uClibc rootfs, soft-float).
+# This question could not be settled from the dump: kallsyms is off in the kernel (there are no symbol
+# name tables in the image at all — `sys_openat` and `do_mmap` are not found there either), so the absence
+# of the strings "statx"/"pidfd" proved nothing.
 #
-# Если на другой ревизии ядра stat всё же начнёт падать с "Invalid argument" — подключить
-# musl_nostatx.c от V851SE: раскомментировать блок NOSTATX ниже, объект сам уедет
-# в EXTRA_LDFLAGS (busybox) и LDFLAGS (dropbear).
+# If on another kernel revision stat does start failing with "Invalid argument" — hook up
+# musl_nostatx.c from V851SE: uncomment the NOSTATX block below, the object will go by itself
+# into EXTRA_LDFLAGS (busybox) and LDFLAGS (dropbear).
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
 IMAGE=${IMAGE:-openipc-build:24.04}
-# Тулчейн и dl-кэш V851SE. Переопределяется: V851=<путь к openipc_v851se>.
+# V851SE toolchain and dl cache. Overridable: V851=<path to openipc_v851se>.
 V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
 
 if [ "${1:-}" != "--inner" ]; then
@@ -58,8 +58,8 @@ if [ "${1:-}" != "--inner" ]; then
         || { echo "нет тулчейна $V851/firmware/output/host/bin/arm-openipc-linux-musleabihf-gcc: сначала соберите OpenIPC V851SE" >&2; exit 1; }
     docker image inspect "$IMAGE" > /dev/null 2>&1 \
         || { echo "нет образа $IMAGE: соберите его через $V851/firmware/build.sh" >&2; exit 1; }
-    # $HOME монтируется по тому же пути и от того же пользователя — как в build.sh:
-    # пути абсолютные, иначе gcc и make разойдутся в именах каталогов.
+    # $HOME is mounted at the same path and as the same user — as in build.sh:
+    # the paths are absolute, otherwise gcc and make would disagree on directory names.
     exec docker run --rm --network host \
         --user "$(id -u):$(id -g)" -e HOME="$HOME" \
         -v "$HOME:$HOME" -w "$APP" \
@@ -84,7 +84,7 @@ DEST=$APP/out/sd/custom/bin
 rm -rf "$BUILD"
 mkdir -p "$BUILD" "$DEST"
 
-# stat() без statx — пока не нужен (см. шапку). Если на камере stat начнёт падать:
+# stat() without statx — not needed so far (see header). If stat starts failing on the camera:
 # NOSTATX=$BUILD/musl_nostatx.o
 # $CROSS-gcc -Os -Wall -c "$V851/app/tools/musl_nostatx.c" -o "$NOSTATX"
 NOSTATX=
@@ -94,7 +94,7 @@ tar -xjf "$BB_TAR" -C "$BUILD"
 BB=$BUILD/busybox-1.36.1
 cp "$FW/general/package/busybox/busybox.config" "$BB/.config"
 
-# Включить опцию (или поменять значение) в .config busybox.
+# Enable an option (or change a value) in the busybox .config.
 setcfg() {
     sed -i -e "/^CONFIG_$1=/d" -e "/^# CONFIG_$1 is not set/d" "$BB/.config"
     echo "CONFIG_$1=$2" >> "$BB/.config"
@@ -102,20 +102,20 @@ setcfg() {
 setcfg STATIC y
 setcfg CROSS_COMPILER_PREFIX "\"$CROSS-\""
 setcfg PREFIX "\"./_install\""
-# -Wl,: kbuild убирает такие флаги из промежуточного ld -r, объект попадает только в финальную линковку
+# -Wl,: kbuild strips such flags from the intermediate ld -r, the object gets only into the final link
 [ -n "$NOSTATX" ] && setcfg EXTRA_LDFLAGS "\"-Wl,$NOSTATX\""
-# Чего нет в урезанном стоковом busybox и в конфиге OpenIPC (остальное — httpd/nc/wget/ip/
-# udhcpc/devmem/watchdog/mkpasswd/start-stop-daemon/ntpd — в конфиге OpenIPC уже есть).
-# telnetd: start.sh поднимает его только по файлу-флагу etc/telnet, для отладки.
+# What is missing from the cut-down stock busybox and from the OpenIPC config (the rest — httpd/nc/wget/ip/
+# udhcpc/devmem/watchdog/mkpasswd/start-stop-daemon/ntpd — is already in the OpenIPC config).
+# telnetd: start.sh brings it up only by the flag file etc/telnet, for debugging.
 setcfg TELNETD y
 setcfg FEATURE_TELNETD_STANDALONE y
 setcfg FEATURE_TELNETD_INETD_WAIT y
 setcfg CRYPTPW y
-# fsck.fat стокового образа нет, а раздел записей на карте надо чинить (start.local.sh,
-# local_late): у busybox есть только fsck как обёртка, поэтому раздел монтируется без
-# проверки — см. комментарий в start.local.sh.
-# Applet'ы ссылками в /tmp/bin: при --install -s нужен абсолютный путь к busybox,
-# он берётся из /proc/self/exe.
+# The stock image has no fsck.fat, and the recordings partition on the card has to be repaired (start.local.sh,
+# local_late): busybox has only fsck as a wrapper, so the partition is mounted without a
+# check — see the comment in start.local.sh.
+# Applets as links in /tmp/bin: --install -s needs the absolute path to busybox,
+# it is taken from /proc/self/exe.
 setcfg FEATURE_INSTALLER y
 yes "" | make -C "$BB" oldconfig > /dev/null
 for o in STATIC TELNETD CRYPTPW HTTPD NC WGET IP UDHCPC DEVMEM WATCHDOG MKPASSWD; do
@@ -127,11 +127,11 @@ install -m 0755 "$BB/busybox" "$DEST/busybox"
 # ---------- dropbear ----------
 tar -xjf "$DB_TAR" -C "$BUILD"
 DB=$BUILD/dropbear-2022.82
-# localoptions.h: как у OpenIPC (dropbear-openipc.mk), но под нашу схему:
-#  - пароль проверяется через crypt() из musl по /etc/shadow (bind-mount копии из /tmp/etc);
-#  - PATH сессии (DEFAULT_PATH, для uid 0 — DEFAULT_ROOT_PATH) начинается с /tmp/bin:
-#    там ссылки на свой busybox и scp;
-#  - ключи хоста задаются явно ключом -r из start.sh, стоковый /etc/dropbear read-only.
+# localoptions.h: as in OpenIPC (dropbear-openipc.mk), but for our scheme:
+#  - the password is checked via crypt() from musl against /etc/shadow (bind mount of a copy from /tmp/etc);
+#  - the session PATH (DEFAULT_PATH, for uid 0 DEFAULT_ROOT_PATH) starts with /tmp/bin:
+#    the links to our busybox and scp are there;
+#  - host keys are set explicitly with the -r switch from start.sh, the stock /etc/dropbear is read-only.
 cat > "$DB/localoptions.h" <<'EOF'
 #define DROPBEAR_DSS 0
 #define DO_HOST_LOOKUP 0
@@ -153,9 +153,9 @@ install -m 0755 "$DB/dropbearmulti" "$DEST/dropbear"
 
 $CROSS-strip "$DEST/busybox" "$DEST/dropbear"
 for f in "$DEST/busybox" "$DEST/dropbear"; do
-    # Статический: динамический бинарник на камере не запустится — своей musl там нет.
+    # Static: a dynamic binary will not start on the camera — there is no musl of its own there.
     $CROSS-readelf -l "$f" | grep -q INTERP && { echo "$f: динамический (есть INTERP)" >&2; exit 1; }
-    # ARMv7 hard-float: стоковое ядро таких не отвергает, но пусть будет видно в логе сборки.
+    # ARMv7 hard-float: the stock kernel does not reject such, but let it be visible in the build log.
     echo "$f: $(stat -c %s "$f") байт, static, $($CROSS-readelf -A "$f" | awk -F': ' '/Tag_FP_arch|Tag_ABI_VFP_args/{printf "%s ", $2}')"
 done
 

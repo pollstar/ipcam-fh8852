@@ -1,22 +1,22 @@
 /*
- * hal_overlay.c — наложение на видео ST426-8M: графический слой VPU (GOSD).
+ * hal_overlay.c — overlay on ST426-8M video: the VPU graphics layer (GOSD).
  *
- * Картинку в кадр подмешивает сам VPU на выходе канала VPSS — до кодера. Отсюда свойства, которых нет у
- * V851SE: надпись попадает во всё, что берут из канала (H.264 и полный JPEG — у них канал один), а отдельного
- * региона на канал JPEG не бывает. Канал миниатюр — другой канал VPSS, на нём надписи нет.
+ * The VPU itself blends the picture into the frame at the output of a VPSS channel — before the encoder. Hence properties that
+ * V851SE does not have: the text overlay gets into everything taken from the channel (H.264 and the full JPEG — they share one channel), and there is no
+ * separate region for the JPEG channel. The thumbnail channel is another VPSS channel, it has no overlay.
  *
- * Слоёв у VPU четыре на всё. Заняты два, оба на канале кодера: 0 — текст, 1 — рамки объектов.
+ * The VPU has four layers for everything. Two are used, both on the encoder channel: 0 — text, 1 — object boxes.
  *
- * Буфер: железо читает картинку из физической памяти каждый кадр, поэтому переписывать её на месте нельзя —
- * в кадр попала бы половина старой и половина новой. Буферов два: рисуем в невидимый и переставляем адрес
- * (так же делает сток: osd_graph_layer_set_buffer). Память — libvmm, освобождать её нечем, поэтому блок
- * берётся один раз и переживает пересоздание региона; новый берётся, только если регион вырос.
+ * Buffer: the hardware reads the picture from physical memory every frame, so it cannot be rewritten in place —
+ * half of the old and half of the new would get into the frame. There are two buffers: we draw into the invisible one and switch the address
+ * (stock does the same: osd_graph_layer_set_buffer). The memory is libvmm's, there is nothing to free it with, so the block
+ * is taken once and survives re-creation of the region; a new one is taken only if the region has grown.
  *
- * Рамки: контурного примитива у VPU нет, а слой ARGB1555 на весь кадр — 4 МБ. Поэтому слой 1 — на весь кадр, но в один
- * бит на точку с палитрой: 1920x1080 — 253 КиБ. Подробности — у hal_box_set.
+ * Boxes: the VPU has no outline primitive, and an ARGB1555 layer over the whole frame is 4 MB. So layer 1 covers the whole frame, but with one
+ * bit per pixel and a palette: 1920x1080 — 253 KiB. Details are at hal_box_set.
  *
- * Маски: команда в драйвере есть (vpu_set_chn_mask), но она только проверяет числа и запоминает их, в регистры не пишет
- * ничего (vpu_set_mask, vpu_split_mask — doc/disasm/c/gosd_isp_ko.c) — поэтому -1.
+ * Masks: the driver has the command (vpu_set_chn_mask), but it only checks the numbers and remembers them, it writes nothing
+ * into the registers (vpu_set_mask, vpu_split_mask — doc/disasm/c/gosd_isp_ko.c) — hence -1.
  */
 #include <stddef.h>
 #include <stdio.h>
@@ -26,18 +26,18 @@
 #include "hal/hal_overlay.h"
 #include "plat/vpss_core.h"
 
-#define OVL_CHN  0u                     /* канал VPSS под кодером H.264 (VPSS_CHN в hal_video.c) */
-#define OVL_IDX  0u                     /* слой VPU */
+#define OVL_CHN  0u                     /* VPSS channel under the H.264 encoder (VPSS_CHN in hal_video.c) */
+#define OVL_IDX  0u                     /* VPU layer */
 
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align, const char *name);
 
 static struct {
     int used, shown;
     int x, y, w, h;
-    uint32_t paddr;                     /* блок на два буфера */
+    uint32_t paddr;                     /* a block for two buffers */
     uint8_t *vaddr;
-    uint32_t half;                      /* байт на буфер */
-    int front;                          /* какой буфер сейчас показан */
+    uint32_t half;                      /* bytes per buffer */
+    int front;                          /* which buffer is shown now */
 } ov;
 
 static int apply(int on)
@@ -66,7 +66,7 @@ int hal_overlay_create(int target, int chn, int x, int y, int w, int h)
     }
     ov.x = x; ov.y = y; ov.w = w; ov.h = h;
     ov.front = 0;
-    ov.shown = 0;                       /* показываем с первой картинкой: в памяти пока мусор */
+    ov.shown = 0;                       /* we show it starting with the first picture: the memory still holds garbage */
     ov.used = 1;
     return 0;
 }
@@ -105,7 +105,7 @@ void hal_overlay_destroy(int handle)
     ov.used = ov.shown = 0;
 }
 
-/* Слой живёт в VPU, а не в кодере: зависший канал JPEG его не держит, забывать нечего. */
+/* The layer lives in the VPU, not in the encoder: a hung JPEG channel does not hold it, there is nothing to forget. */
 void hal_overlay_forget(int handle) { (void)handle; }
 
 int hal_mask_set(int chn, const int *rects, int n)
@@ -114,17 +114,17 @@ int hal_mask_set(int chn, const int *rects, int n)
     return -1;
 }
 
-/* ---------- рамки объектов ---------- */
+/* ---------- object boxes ---------- */
 
-#define BOX_IDX   1u                    /* слой VPU */
-#define BOX_MAX   8                     /* как в osd.c */
+#define BOX_IDX   1u                    /* VPU layer */
+#define BOX_MAX   8                     /* as in osd.c */
 #define BOX_COLOR 0xff00ff00u           /* ARGB */
 
 static struct {
     uint32_t paddr, stride, size;
-    uint8_t *bits;                      /* бит на точку, 1 — линия; память без кэша */
+    uint8_t *bits;                      /* a bit per pixel, 1 — line; uncached memory */
     int w, h, shown, failed;
-    int n, thick, rects[BOX_MAX * 4];   /* что нарисовано сейчас */
+    int n, thick, rects[BOX_MAX * 4];   /* what is drawn now */
 } bx;
 
 static int box_layer(int on)
@@ -134,7 +134,7 @@ static int box_layer(int on)
     return vpss_set_chn_gosd(OVL_CHN, BOX_IDX, &g);
 }
 
-/* Память берётся с первой рамкой: пункт «рамки» включён не у всех, а освобождать её нечем. */
+/* Memory is taken with the first box: the "boxes" option is not enabled for everyone, and there is nothing to free it with. */
 static int box_init(void)
 {
     static const uint32_t pal[2] = { 0, BOX_COLOR };
@@ -163,7 +163,7 @@ static int box_init(void)
     return 0;
 }
 
-/* Прямоугольник из битов: on — поставить, иначе стереть. Обрезается по кадру. */
+/* A rectangle of bits: on — set, otherwise clear. Clipped to the frame. */
 static void fill(int x0, int y0, int x1, int y1, int on)
 {
     if (x0 < 0) x0 = 0;
@@ -200,12 +200,12 @@ static void draw(const int *r, int n, int t, int on)
 }
 
 /*
- * Рамки по кадру канала кодера. target и chn не различаются: слой лежит на выходе канала VPSS, поэтому рамка попадает
- * и в H.264, и на полный JPEG — как у контуров VIPP на V851SE.
+ * Boxes over the frame of the encoder channel. target and chn make no difference: the layer lies on the output of the VPSS channel, so a box gets
+ * into both H.264 and the full JPEG — like VIPP outlines on V851SE.
  *
- * Буфер один, хотя железо читает его каждый кадр: сначала рисуется новое, потом стирается старое, и худшее, что может
- * попасть в кадр, — обе рамки сразу. Второй буфер отнял бы у текста память, которой при загруженной сети мало.
- * Линия вдвое толще просимой, как у драйвера V851SE.
+ * There is one buffer, although the hardware reads it every frame: first the new one is drawn, then the old one is erased, and the worst that can
+ * get into a frame is both boxes at once. A second buffer would take from the text memory that is scarce with the network loaded.
+ * The line is twice as thick as requested, as in the V851SE driver.
  */
 int hal_box_set(int target, int chn, const int *rects, int n, int thick)
 {
@@ -229,7 +229,7 @@ int hal_box_set(int target, int chn, const int *rects, int n, int thick)
         return -1;
     draw(rects, n, t, 1);
     draw(bx.rects, bx.n, bx.thick, 0);
-    draw(rects, n, t, 1);               /* там, где старая рамка пересекала новую */
+    draw(rects, n, t, 1);               /* where the old box crossed the new one */
     memcpy(bx.rects, rects, n * 4 * sizeof(*rects));
     bx.n = n;
     bx.thick = t;

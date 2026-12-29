@@ -1,17 +1,17 @@
 /*
- * aoprobe.c — проверка вывода звука (hal_audio.c) на живой камере, без vrec. Собирается вместе с hal_audio.c.
+ * aoprobe.c — audio output check (hal_audio.c) on a live camera, without vrec. Built together with hal_audio.c.
  *
  *   custom/tools/build.sh aoprobe
  *   ssh st426 'cat > /tmp/aoprobe && chmod +x /tmp/aoprobe' < custom/app/out/build/aoprobe
  *
- * Идти по шагам, каждый следующий — только если предыдущий прошёл:
- *   aoprobe init                  открыть шину, настроить и включить вывод, ничего не играть.
- *                                 В логе должна быть общая память (у стока phys 0xbfff5000, size 0x9000)
- *   aoprobe tone [Гц] [мс] [гр]   тон, по умолчанию 1000 Гц, 1000 мс, громкость 50
- *   aoprobe alaw ФАЙЛ [гр]        сырой A-law 8 кГц — стоковые подсказки: /usr/app/voice/en/online
- *   aoprobe pcm ФАЙЛ [Гц] [гр]    сырой S16LE моно, 8000 (по умолчанию) или 16000 Гц
+ * Go step by step, each next one only if the previous one passed:
+ *   aoprobe init                  open the bus, configure and enable output, play nothing.
+ *                                 The log must show the shared memory (in stock phys 0xbfff5000, size 0x9000)
+ *   aoprobe tone [Hz] [ms] [vol]  tone, by default 1000 Hz, 1000 ms, volume 50
+ *   aoprobe alaw FILE [vol]       raw A-law 8 kHz — stock voice prompts: /usr/app/voice/en/online
+ *   aoprobe pcm FILE [Hz] [vol]   raw S16LE mono, 8000 (default) or 16000 Hz
  *
- * При зависании смотреть dmesg: драйвер пишет "xbus-rpc: ID=<команда>,err=<код>".
+ * On a hang look at dmesg: the driver writes "xbus-rpc: ID=<command>,err=<code>".
  */
 #include <math.h>
 #include <signal.h>
@@ -25,7 +25,7 @@
 #include "core/log.h"
 #include "hal/hal_audio.h"
 
-#define CHUNK 320                       /* отсчётов за раз: 40 мс при 8 кГц */
+#define CHUNK 320                       /* samples at a time: 40 ms at 8 kHz */
 
 static volatile sig_atomic_t stop;
 static void on_sig(int s) { (void)s; stop = 1; }
@@ -79,7 +79,7 @@ static int play_tone(int hz, int ms, int vol)
         return -1;
     for (rc = 0; i < total && !stop && !rc; ) {
         for (int k = 0; k < CHUNK; k++, i++) {
-            double edge = i < 80 ? i / 80.0 : total - i < 80 ? (total - i) / 80.0 : 1;  /* 10 мс без щелчка */
+            double edge = i < 80 ? i / 80.0 : total - i < 80 ? (total - i) / 80.0 : 1;  /* 10 ms without a click */
 
             b[k] = i < total ? (int16_t)(16000 * edge * sin(2 * M_PI * hz * i / 8000.0)) : 0;
         }
@@ -139,7 +139,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "aoprobe init | tone [hz] [ms] [vol] | alaw file [vol] | pcm file [hz] [vol]\n");
         return 2;
     }
-    printf("sent in %.2f s\n", now() - t0);     /* близко к длительности звука — значит, отправка ждёт очередь */
+    printf("sent in %.2f s\n", now() - t0);     /* close to the duration of the sound — means sending waits for the queue */
     if (!rc && strcmp(c, "init") && !stop)
         rc = hal_ao_drain();
     printf("drained at %.2f s\n", now() - t0);

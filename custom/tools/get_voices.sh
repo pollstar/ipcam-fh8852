@@ -1,13 +1,13 @@
 #!/bin/sh
-# Стоковые голосовые подсказки вендора — на карту, чтобы их играл динамик (speaker.c) и показывала страница.
+# The vendor's stock voice prompts — to the SD card, so that the speaker (speaker.c) plays them and the page shows them.
 #
-#   custom/tools/get_voices.sh [язык]          en (по умолчанию) | zh | tone
-#   custom/tools/deploy.sh admin@st426 voice   залить на камеру
+#   custom/tools/get_voices.sh [language]      en (default) | zh | tone
+#   custom/tools/deploy.sh admin@st426 voice   upload to the camera
 #
-# В стоке они лежат в appfs (/usr/app/voice/<язык>/<имя>), а appfs в нашей загрузке не монтируется.
-# Формат — сырой A-law 8 кГц моно без заголовка; speaker.c и cgi-bin/api ждут имя <имя>.g711a,
-# поэтому файлы только переименовываются. Берутся из распакованного дампа (dump/appfs, этап 1).
-# В git они не идут: файлы вендорские, результат лежит в custom/app/out/.
+# On stock they live in appfs (/usr/app/voice/<language>/<name>), and appfs is not mounted in our boot.
+# The format is raw A-law 8 kHz mono without a header; speaker.c and cgi-bin/api expect the name <name>.g711a,
+# so the files are only renamed. Taken from the unpacked dump (dump/appfs, stage 1).
+# They do not go into git: the files are the vendor's, the result lives in custom/app/out/.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)

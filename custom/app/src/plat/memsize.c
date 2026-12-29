@@ -1,6 +1,6 @@
-/* Сколько памяти ISP просит на самом деле: API_ISP_GetBuffSize без выделения.
- * Цель — отделить «библиотека считает мусор» от «не удаётся выделить разумное».
- * 478187776 из dmesg = 0x1C80_0000; сверяем с тем, что насчитает сама библиотека. */
+/* How much memory the ISP really asks for: API_ISP_GetBuffSize without allocation.
+ * The goal is to separate "the library computes garbage" from "something reasonable can't be allocated".
+ * 478187776 from dmesg = 0x1C80_0000; we compare with what the library itself computes. */
 #include <stdio.h>
 #include <stdint.h>
 #include <inttypes.h>

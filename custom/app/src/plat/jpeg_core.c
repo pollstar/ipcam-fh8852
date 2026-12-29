@@ -1,13 +1,13 @@
-/* Снимки JPEG: канал на /dev/jpeg, привязка и поток на /dev/media_process.
+/* JPEG snapshots: a channel on /dev/jpeg, binding and stream on /dev/media_process.
  *
- * Номера и раскладки сверены по jpeg_ioctrl (jpeg.ko) и стоковым _JPEG_* / p_snapshot_get_data (ipcam).
+ * Numbers and layouts were checked against jpeg_ioctrl (jpeg.ko) and the stock _JPEG_* / p_snapshot_get_data (ipcam).
  *
- * КАК УСТРОЕН СНИМОК. Канал JPEG регистрируется приёмником с пределом «один кадр» (jpeg_set_chn_cfg,
- * второе слово media_object_register), и media_object_send после первого принятого кадра его обходит. Поэтому
- * одна привязка к каналу VPSS — ровно один снимок, а новая привязка обнуляет счёт. Кодер H.264 на том же канале
- * VPSS стоит в том же списке приёмников и ничего не замечает.
+ * HOW A SNAPSHOT WORKS. The JPEG channel is registered as a receiver with a limit of "one frame" (jpeg_set_chn_cfg,
+ * the second word of media_object_register), and media_object_send skips it after the first accepted frame. So
+ * one binding to a VPSS channel is exactly one snapshot, and a new binding resets the count. The H.264 encoder on the same VPSS
+ * channel is in the same receiver list and notices nothing.
  *
- * Готовый снимок драйвер держит до RELEASE: пока он не возвращён, следующие кадры отбрасываются.
+ * The driver holds a finished snapshot until RELEASE: while it is not returned, following frames are dropped.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -19,32 +19,32 @@
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
 				  const char *name);
 
-/* Команды /dev/jpeg. Первое слово у всех, кроме SET_CFG, — тип канала: 1 снимки, 2 MJPEG. */
-#define JPG_CREATE_CHN  0xc0184a00u	/* 24 б: {тип, phys, virt, size, w, h}    */
-#define JPG_DESTROY_CHN 0xc0184a01u	/* 24 б: {тип, <память канала>}           */
-#define JPG_QUERY_MEM   0xc0104a02u	/* 16 б: {тип, w, h, <сколько>}           */
-#define JPG_SET_CFG     0xc0104a03u	/* 16 б: {QP, 1, rate, поворот}           */
-#define JPG_RELEASE     0xc0044a10u	/* 4 б:  {тип}                            */
+/* /dev/jpeg commands. The first word of all of them except SET_CFG is the channel type: 1 snapshots, 2 MJPEG. */
+#define JPG_CREATE_CHN  0xc0184a00u	/* 24 b: {type, phys, virt, size, w, h}   */
+#define JPG_DESTROY_CHN 0xc0184a01u	/* 24 b: {type, <channel memory>}         */
+#define JPG_QUERY_MEM   0xc0104a02u	/* 16 b: {type, w, h, <how much>}         */
+#define JPG_SET_CFG     0xc0104a03u	/* 16 b: {QP, 1, rate, rotation}          */
+#define JPG_RELEASE     0xc0044a10u	/* 4 b:  {type}                           */
 #define JPG_TYPE 1u
 
-/* Команды /dev/media_process. */
+/* /dev/media_process commands. */
 #define MP_BIND             0xc0104d00u	/* {src, chn, dst, chn}                   */
-#define MP_UNBIND_SRC       0xc0084d02u	/* {dst, chn}: отвязать приёмник от источника. НЕ путать с 0x4d01:
-					 * та снимает с источника ВСЕХ приёмников, то есть и H.264 */
-#define MP_GET_STREAM_BLOCK 0xc1a04d06u	/* 416 б: ждёт до 100 тиков ядра          */
+#define MP_UNBIND_SRC       0xc0084d02u	/* {dst, chn}: unbind a receiver from the source. Do NOT confuse with 0x4d01:
+					 * that one removes ALL receivers from the source, H.264 included */
+#define MP_GET_STREAM_BLOCK 0xc1a04d06u	/* 416 b: waits up to 100 kernel ticks    */
 #define MP_OBJ_VPU 2u
-#define MP_OBJ_JPEG 5u			/* media_object_create(5, 2) в jpeg_sys_init */
+#define MP_OBJ_JPEG 5u			/* media_object_create(5, 2) in jpeg_sys_init */
 #define STREAM_JPEG 1u
 
-/* Скорость выдачи: jpeg_rate[4] из SDK, эту ступень берёт сток. */
+/* Output rate: jpeg_rate[4] from the SDK, this is the step stock takes. */
 #define JPEG_RATE 112u
-/* Прибавка к тому, что просит драйвер (для 1080p — 1 МиБ): шумный ночной кадр при качестве 99 туда не влез.
- * Кадр больше буфера драйвер отдаёт пустым. */
+/* Extra on top of what the driver asks (1 MiB for 1080p): a noisy night frame at quality 99 did not fit there.
+ * A frame larger than the buffer is returned empty by the driver. */
 #define JPEG_EXTRA (1536u << 10)
-#define JPEG_WAITS 2			/* ожиданий по ~1 с */
+#define JPEG_WAITS 2			/* waits of ~1 s each */
 
-/* QP драйвера — процент от стандартной таблицы квантования (QTable в jpeg.ko, 0..98): 1 — лучшее качество, 98 —
- * худшее, у стока 50. Привычное качество переводится по формуле libjpeg; грубее 51 железо не умеет. */
+/* The driver's QP is a percentage of the standard quantisation table (QTable in jpeg.ko, 0..98): 1 is the best quality, 98
+ * the worst, stock has 50. The usual quality is converted by the libjpeg formula; the hardware can't go coarser than 51. */
 #define JPEG_QP_MAX 98u
 static unsigned qp_of(unsigned quality)
 {
@@ -53,7 +53,7 @@ static unsigned qp_of(unsigned quality)
 	return qp > JPEG_QP_MAX ? JPEG_QP_MAX : qp;
 }
 
-static int jpg_fd = -1;			/* чужой: держит media_consumers */
+static int jpg_fd = -1;			/* not ours: media_consumers holds it */
 
 static int jpg_cmd(unsigned long cmd, void *arg, const char *what)
 {
@@ -101,7 +101,7 @@ void jpeg_release(void)
 		jpg_cmd(JPG_RELEASE, &type, "RELEASE");
 }
 
-/* Слова ответа GET_STREAM: [2] тип, [3] ширина, [4] высота (округлена до 16; в самом JPEG она верная), [5] физический адрес, [6] наш, [7] длина, [8..9] PTS. */
+/* Words of the GET_STREAM answer: [2] type, [3] width, [4] height (rounded to 16; in the JPEG itself it is correct), [5] physical address, [6] ours, [7] length, [8..9] PTS. */
 int jpeg_shot(int mpfd, unsigned vpss_chn, unsigned quality, struct jpeg_frame *out)
 {
 	uint32_t cfg[4] = { qp_of(quality), 1, JPEG_RATE, 0 };
@@ -113,7 +113,7 @@ int jpeg_shot(int mpfd, unsigned vpss_chn, unsigned quality, struct jpeg_frame *
 
 	if (jpg_fd < 0)
 		return -1;
-	ioctl(jpg_fd, JPG_RELEASE, &type);	/* опоздавший снимок прошлой попытки; обычно его нет, и это отказ */
+	ioctl(jpg_fd, JPG_RELEASE, &type);	/* a late snapshot of the previous attempt; usually there is none, and that is a refusal */
 	if (jpg_cmd(JPG_SET_CFG, cfg, "SET_CFG") != 0)
 		return -1;
 	rc = ioctl(mpfd, MP_BIND, bind);

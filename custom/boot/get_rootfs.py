@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Достаёт стоковую корневую ФС из дампа флеша: она вшита в ядро как initramfs.
+"""Extracts the stock root filesystem from a flash dump: it is embedded in the kernel as an initramfs.
 
   python3 custom/boot/get_rootfs.py dump/full.bin rootfs
 
-Подходит полный дамп (8 МБ) или один раздел kernel. Доступ к камере не нужен. Результат идёт
-в custom/boot/build.sh. Каталог rootfs должен отсутствовать или быть пустым.
+A full dump (8 MB) or just the kernel partition will do. No access to the camera is needed. The result goes
+to custom/boot/build.sh. The rootfs directory must be absent or empty.
 
-Как устроено: раздел kernel — uImage, внутри zImage, в нём ядро (xz), а в ядре — cpio (тоже xz).
-Узлы устройств (/dev/*) пропускаются: для них нужен root, а ядро всё равно сначала разворачивает
-свою встроенную ФС, и узлы берутся оттуда.
+How it is laid out: the kernel partition is a uImage, inside it a zImage, in that the kernel (xz), and in the kernel a cpio (also xz).
+Device nodes (/dev/*) are skipped: they need root, and the kernel first unpacks
+its built-in filesystem anyway, and the nodes are taken from there.
 """
 import lzma
 import os
@@ -20,7 +20,7 @@ KERNEL_OFF, KERNEL_LEN = 0x40000, 0x240000
 
 
 def streams(data):
-    """Все распаковываемые xz-потоки: сигнатура встречается и случайно, такие пропускаются."""
+    """All xz streams that unpack: the signature also occurs by chance, such ones are skipped."""
     pos = data.find(XZ)
     while pos >= 0:
         try:

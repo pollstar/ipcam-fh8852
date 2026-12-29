@@ -1,38 +1,38 @@
 /*
- * isptrace.c — трасса ЗАПИСЕЙ в регистры ISP, а не снимок состояния.
+ * isptrace.c — a trace of WRITES to the ISP registers, not a snapshot of state.
  *
- * Зачем. Сверка состояний исчерпана: 3216 регистров ISP и 2304 регистра
- * сенсора у стока и у нас совпадают (вся цветовая часть байт в байт), а
- * результат разный — у стока статистика цветности CMEAN живая, у нас
- * ровно 128. Значит дело не в значениях, а в ПОРЯДКЕ и МОМЕНТЕ записей
- * либо в шаге, которого у нас нет вовсе. Снимок этого не покажет.
+ * Why. State comparison is exhausted: 3216 ISP registers and 2304 sensor registers
+ * match between stock and us (the whole colour part byte for byte), yet the
+ * result differs — in stock the CMEAN chroma statistics are alive, with us
+ * exactly 128. So the matter is not in the values but in the ORDER and TIMING of the writes,
+ * or in a step we don't have at all. A snapshot won't show that.
  *
- * Как. Сток пишет регистры обычными записями в mmap(/dev/mem), без
- * системного вызова на каждую запись, поэтому перехватить их через
- * LD_PRELOAD нельзя: трапить нечего. Зато ту же физическую область можно
- * отобразить вторым процессом и часто опрашивать, записывая каждое
- * изменение. Это восстанавливает последовательность: что за чем и через
- * сколько миллисекунд от начала.
+ * How. Stock writes registers with ordinary writes into mmap(/dev/mem), without a
+ * system call per write, so they can't be intercepted via
+ * LD_PRELOAD: there is nothing to trap. But the same physical region can be
+ * mapped by a second process and polled often, recording every
+ * change. This reconstructs the sequence: what follows what and how
+ * many milliseconds from the start.
  *
- * Чего метод НЕ видит честно:
- *   - записи того же значения (регистр не изменился — изменения нет);
- *   - две записи в один регистр между соседними опросами (видно только
- *     последнюю);
- *   - точный момент: разрешение равно периоду опроса.
- * Поэтому трасса годится для ответа «в каком порядке настраивают» и
- * «что записано такого, чего у нас нет», но не для подсчёта числа
- * записей.
+ * What the method honestly does NOT see:
+ *   - writes of the same value (the register did not change — no change);
+ *   - two writes to one register between adjacent polls (only the
+ *     last is visible);
+ *   - the exact moment: the resolution equals the polling period.
+ * So the trace is good for answering "in what order is it configured" and
+ * "what is written that we don't have", but not for counting the number of
+ * writes.
  *
- * Только чтение: ничего не пишет в регистры, безопасно поверх стока.
+ * Read only: writes nothing to registers, safe on top of stock.
  *
- *   isptrace <секунд> [файл] [период_мкс] [--all-regs]
+ *   isptrace <seconds> [file] [period_us] [--all-regs]
  *
- * По умолчанию пропускаются два свободно бегущих счётчика железа
- * (0x0114 и 0x1420): они меняются на каждом опросе и топят трассу.
- * --all-regs возвращает их.
+ * By default two free-running hardware counters are skipped
+ * (0x0114 and 0x1420): they change on every poll and drown the trace.
+ * --all-regs brings them back.
  *
- * ВНИМАНИЕ: период опроса меньше ~500 мкс вешает камеру насмерть (опрос
- * соревнуется за шину с конвейером ISP). По умолчанию 2000 мкс.
+ * ATTENTION: a polling period below ~500 us hangs the camera hard (polling
+ * competes for the bus with the ISP pipeline). The default is 2000 us.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -45,10 +45,10 @@
 #include <time.h>
 #include <sys/mman.h>
 
-/* Свободно бегущие счётчики железа: меняются на КАЖДОМ опросе и топят
- * трассу (14954 изменения за 20 с на простое, и все — эти два). К
- * настройке отношения не имеют, поэтому по умолчанию пропускаются;
- * ключ --all-regs возвращает их в трассу. */
+/* Free-running hardware counters: they change on EVERY poll and drown
+ * the trace (14954 changes in 20 s idle, and all of them these two). They have
+ * nothing to do with configuration, so they are skipped by default;
+ * the --all-regs switch brings them back into the trace. */
 static int skip_reg(unsigned off)
 {
 	return off == 0x0114 || off == 0x1420;
@@ -56,11 +56,11 @@ static int skip_reg(unsigned off)
 
 #define ISP_REG_PHYS 0xe8400000u
 #define ISP_REG_SIZE 0x3240u
-/* Трассируем всю область: интересует в том числе то, чего у нас нет. */
+/* We trace the whole region: what we lack is of interest too. */
 #define TRACE_LIMIT  ISP_REG_SIZE
 
-/* Миллисекунды от начала трассы: монотонные часы, RTC на этой плате
- * не работает (всегда 1970), поэтому CLOCK_REALTIME не годится. */
+/* Milliseconds from the start of the trace: monotonic clock, the RTC on this board
+ * does not work (always 1970), so CLOCK_REALTIME won't do. */
 static long long now_ms(void)
 {
 	struct timespec ts;
@@ -85,8 +85,8 @@ int main(int argc, char **argv)
 		secs = atoi(argv[1]);
 	if (secs <= 0)
 		secs = 10;
-	/* Третий аргумент — период опроса в микросекундах. Меньше 500 не
-	 * даём: ниже этого начинается тот самый отказ. */
+	/* The third argument is the polling period in microseconds. Less than 500 we don't
+	 * allow: below that the very same failure begins. */
 	if (argc > 3) {
 		const long v = atol(argv[3]);
 
@@ -126,8 +126,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Исходное состояние: всё, что уже стоит в регистрах, считаем фоном
-	 * и в трассу не пишем — иначе первый проход выдаст 3216 «событий». */
+	/* Initial state: everything already in the registers is treated as background
+	 * and not written to the trace — otherwise the first pass would give 3216 "events". */
 	for (unsigned i = 0; i < nreg; i++)
 		prev[i] = regs[i];
 
@@ -139,12 +139,12 @@ int main(int argc, char **argv)
 	fprintf(out, "# мс  регистр  было -> стало\n");
 
 	while (now_ms() < deadline) {
-		/* Пауза обязательна. Без неё плотный опрос соревнуется за шину
-		 * с живым конвейером ISP и вешает камеру насмерть: SSH молчит,
-		 * ping идёт искажённым, лечится только снятием питания
-		 * (проверено на стоке, ~70 с до отказа). Разрешения в
-		 * единицы миллисекунд для вопроса о ПОРЯДКЕ записей хватает:
-		 * стоковая настройка занимает секунды. */
+		/* The pause is mandatory. Without it tight polling competes for the bus
+		 * with the live ISP pipeline and hangs the camera hard: SSH is silent,
+		 * ping comes back distorted, only a power cycle helps
+		 * (checked on stock, ~70 s to failure). A resolution of
+		 * a few milliseconds is enough for the question of the ORDER of writes:
+		 * the stock configuration takes seconds. */
 		usleep(poll_us);
 		polls++;
 		for (unsigned i = 0; i < nreg; i++) {
@@ -153,7 +153,7 @@ int main(int argc, char **argv)
 			if (v == prev[i])
 				continue;
 			if (!all_regs && skip_reg(i * 4)) {
-				prev[i] = v;   /* следим, но не печатаем */
+				prev[i] = v;   /* tracked but not printed */
 				continue;
 			}
 			fprintf(out, "%6lld  %04x  %08x -> %08x\n",

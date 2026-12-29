@@ -1,5 +1,5 @@
-// Печатает функции, ссылающиеся на символ по имени.
-// Запуск: -postScript SymRefs.java "имя" ["имя"...]
+// Prints the functions that reference a symbol by name.
+// Run: -postScript SymRefs.java "name" ["name"...]
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;

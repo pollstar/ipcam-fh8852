@@ -1,5 +1,5 @@
-/* Разводим две версии: (а) ядро запрещает mmap на /dev/mem, (б) библиотека шлёт
- * невыровненное смещение. Пробуем выровненный адрес и тот самый 0x438. */
+/* Telling two hypotheses apart: (a) the kernel forbids mmap on /dev/mem, (b) the library sends
+ * an unaligned offset. We try an aligned address and that very 0x438. */
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>

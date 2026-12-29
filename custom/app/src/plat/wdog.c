@@ -1,30 +1,30 @@
-/* wdog — кормит сторожевой таймер /dev/watchdog и следит, что камера снимает. Отдельная программа, а не часть vrec:
- * камера зависала и без запущенного vrec, а при его перезапусках кормить было бы некому.
+/* wdog — feeds the /dev/watchdog timer and watches that the camera is capturing. A separate program, not part of vrec:
+ * the camera used to hang without vrec running too, and during its restarts there would be no one to feed it.
  *
- *   wdog [-t с] [-a с] [-c файл] [-n раз] [-r команда] [-w устройство] [-s файл] [-f файл]
- *     -t 16   срок таймера, с; до сброса проходит вдвое больше, см. ниже
- *     -a 300  сколько секунд приложение может не давать кадров; run.sh за это время исчерпает свои попытки
- *     -c      счётчик перезагрузок из-за кадров, на карте; без него предел -n не переживёт перезагрузку
- *     -n 3    столько таких перезагрузок подряд, дальше только кормить: сломанный сенсор перезагрузкой не лечится,
- *             а по SSH на камеру надо попадать
- *     -r      чем перезагружать
- *     -w -s -f  устройство, состояние vrec, признак «приложение должно работать» (его ставит run.sh) — для проверки
+ *   wdog [-t s] [-a s] [-c file] [-n times] [-r command] [-w device] [-s file] [-f file]
+ *     -t 16   timer period, s; twice as long passes before the reset, see below
+ *     -a 300  how many seconds the application may give no frames; in that time run.sh exhausts its attempts
+ *     -c      counter of reboots caused by frames, on the SD card; without it the -n limit will not survive a reboot
+ *     -n 3    that many such reboots in a row, after that only feed: a broken sensor is not cured by rebooting,
+ *             and one needs to reach the camera over SSH
+ *     -r      what to reboot with
+ *     -w -s -f  device, vrec state, "application must be running" flag (set by run.sh) — for testing
  *
- * ЧТО ЛОВИТСЯ
- *   ядро или процессы встали   никто не пишет в устройство — железо сбрасывает камеру;
- *   кадров нет                 штатная перезагрузка командой -r; кормить при этом перестаём, так что зависшую
- *                              перезагрузку тоже закончит железо.
+ * WHAT IS CAUGHT
+ *   kernel or processes stalled   nobody writes to the device — the hardware resets the camera;
+ *   no frames                     normal reboot with the -r command; we stop feeding meanwhile, so a hung
+ *                                 reboot is finished off by the hardware too.
  *
- * ДО СБРОСА ПРОХОДИТ ВДВОЕ БОЛЬШЕ -t: на первом истечении таймер даёт прерывание (драйвер его не обрабатывает), на
- * втором — сброс. Срок бывает только 2^n мкс: 16.8, 33.5, 67 с, берётся ближайший не меньше -t. Измерено: -t 30 —
- * сброс через ~69 с после kill -9. Исходник fh_wdt — OpenIPC/linux, ветка fullhan-fh8852v200; он умеет и режим, где
- * устройство кормит таймер ядра, а железо ждёт 2 с, но в ядре этой камеры собран другой: пишем только мы.
+ * TWICE -t PASSES BEFORE THE RESET: on the first expiry the timer raises an interrupt (the driver does not handle it), on
+ * the second it resets. The period can only be 2^n us: 16.8, 33.5, 67 s, the nearest one not below -t is taken. Measured: -t 30 —
+ * reset ~69 s after kill -9. The fh_wdt source is OpenIPC/linux, branch fullhan-fh8852v200; it also has a mode where the
+ * device is fed by a kernel timer and the hardware waits 2 s, but the kernel of this camera is built with the other one: only we write.
  *
- * SIGINT — снять: закрыть с 'V', дальше таймер кормит само ядро. SIGTERM не слушаем: его шлёт init при перезагрузке,
- * и таймер должен её пережить. После SIGKILL камера сбросится.
+ * SIGINT — disarm: close with 'V', after that the kernel feeds the timer itself. We do not listen for SIGTERM: init sends it on reboot,
+ * and the timer must survive it. After SIGKILL the camera will reset.
  *
- * Память закреплена, карта в цикле не читается: иначе умершая карта или нехватка памяти остановили бы и нас.
- * Сообщения — в /dev/kmsg, оттуда klogd уносит их в syslog и на карту.
+ * Memory is locked, the SD card is not read in the loop: otherwise a dead card or lack of memory would stop us too.
+ * Messages go to /dev/kmsg, from there klogd carries them to syslog and to the card.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -41,9 +41,9 @@
 #include <unistd.h>
 
 #define FEED_S 5
-#define FRESH_S 40		/* vrec пишет состояние раз в 10 с */
-#define GOOD_S 600		/* столько подряд с кадрами — счётчик перезагрузок обнулить */
-#define REBOOT_S 33		/* срок таймера на штатную перезагрузку: сброс через 67 с */
+#define FRESH_S 40		/* vrec writes its state every 10 s */
+#define GOOD_S 600		/* this many in a row with frames — zero the reboot counter */
+#define REBOOT_S 33		/* timer period for a normal reboot: reset after 67 s */
 
 static volatile sig_atomic_t quit;
 static int kmsg = -1;
@@ -89,7 +89,7 @@ static int slurp(const char *path, char *b, int size)
 	return n;
 }
 
-/* Поля процесса и основного конвейера в vrec.json идут первыми (status.c), поэтому берётся первое вхождение. */
+/* The process and main pipeline fields come first in vrec.json (status.c), so the first occurrence is taken. */
 static double num(const char *b, const char *key)
 {
 	const char *p = strstr(b, key);
@@ -103,7 +103,7 @@ static int app_ok(const char *status, double t)
 
 	if (slurp(status, b, sizeof b) <= 0)
 		return 0;
-	/* Ждёт раздел записей: состояние пишет один раз, а перезагрузка карту не вернёт. */
+	/* Waits for the recordings partition: the state is written only once, and a reboot will not bring the card back. */
 	if (strstr(b, "\"state\":\"waiting\""))
 		return kill((pid_t)num(b, "\"pid\":"), 0) == 0;
 	return strstr(b, "\"state\":\"running\"") && num(b, "\"fps\":") > 0 && t - num(b, "\"updated\":") < FRESH_S;
@@ -116,7 +116,7 @@ static int count_read(const char *path)
 	return path && slurp(path, b, sizeof b) > 0 ? atoi(b) : 0;
 }
 
-/* 0 — записано. Не записалось — предел не сработает, и камера перезагружалась бы без конца. */
+/* 0 — written. If it was not, the limit would not work and the camera would reboot endlessly. */
 static int count_write(const char *path, int n)
 {
 	char b[16];
@@ -151,7 +151,7 @@ static void reboot_now(int fd, const char *cmd)
 		struct sched_param sp = { 0 };
 
 		sched_setscheduler(0, SCHED_OTHER, &sp);
-		signal(SIGCHLD, SIG_DFL);	/* игнорирование переходит через exec, и шелл не дождался бы своих команд */
+		signal(SIGCHLD, SIG_DFL);	/* ignoring is carried through exec, and the shell would not wait for its commands */
 		signal(SIGTERM, SIG_DFL);
 		signal(SIGHUP, SIG_DFL);
 		signal(SIGPIPE, SIG_DFL);
@@ -161,7 +161,7 @@ static void reboot_now(int fd, const char *cmd)
 	}
 	if (pid < 0)
 		say("fork: %s, waiting for the hardware reset", strerror(errno));
-	for (;;)			/* больше не кормим */
+	for (;;)			/* no more feeding */
 		pause();
 }
 
@@ -247,7 +247,7 @@ int main(int argc, char **argv)
 				}
 			}
 		}
-		sleep(FEED_S);		/* сигнал прерывает */
+		sleep(FEED_S);		/* the signal interrupts */
 	}
 	(void)!write(fd, "V", 1);
 	close(fd);

@@ -1,26 +1,26 @@
-# Образец. Скопировать на карте в etc/shadow.add и вписать свой хеш —
-# ПАРОЛЬ В GIT НЕ ХРАНИТСЯ, поэтому сам shadow.add в репозиторий не идёт (.gitignore).
+# Sample. Copy on the SD card to etc/shadow.add and enter your own hash —
+# THE PASSWORD IS NOT KEPT IN GIT, so shadow.add itself does not go into the repository (.gitignore).
 #
-# Формат — как в /etc/shadow: <пользователь>:<хеш>:::::::
-# Пользователь должен быть тот же, что в passwd.add (admin).
+# Format as in /etc/shadow: <user>:<hash>:::::::
+# The user must be the same as in passwd.add (admin).
 #
-# start.sh дописывает эти строки к стоковому /etc/shadow и, кроме того, переносит хеш
-# в /etc/passwd: стоковый busybox часто собран без FEATURE_SHADOWPASSWDS и shadow не читает,
-# сравнивая пароль с полем из passwd. Dropbear при поле не "x" тоже берёт хеш оттуда.
+# start.sh appends these lines to the stock /etc/shadow and, besides, copies the hash
+# into /etc/passwd: the stock busybox is often built without FEATURE_SHADOWPASSWDS and does not read shadow,
+# comparing the password with the field from passwd. Dropbear also takes the hash from there when the field is not "x".
 #
-# Хеш проверяет crypt() ИЗ ТОГО БИНАРНИКА, который пускает:
-#   - dropbear у нас статический, с musl 1.2.x — она умеет $1$ (MD5), $5$ (SHA-256),
-#     $6$ (SHA-512); $y$/$2b$ (yescrypt, bcrypt) НЕ умеет;
-#   - стоковый root-хеш в этой камере — $6$ (dump/shadow_root.txt), то есть и стоковая
-#     uClibc 0.9.33.2 с $6$ работает.
-# Поэтому берём $6$ — он подходит обоим.
+# The hash is checked by crypt() FROM THE BINARY that does the login:
+#   - our dropbear is static, with musl 1.2.x — it can do $1$ (MD5), $5$ (SHA-256),
+#     $6$ (SHA-512); it can NOT do $y$/$2b$ (yescrypt, bcrypt);
+#   - the stock root hash on this camera is $6$ (dump/shadow_root.txt), so the stock
+#     uClibc 0.9.33.2 works with $6$ too.
+# So we take $6$ — it suits both.
 #
-# Сгенерировать (на ПК):
-#   python3 -c "import crypt; print(crypt.crypt('ВАШ_ПАРОЛЬ', crypt.mksalt(crypt.METHOD_SHA512)))"
-# или уже собранным busybox на камере:
-#   /mnt/sdcard/custom/bin/busybox cryptpw -m sha512 'ВАШ_ПАРОЛЬ'
+# Generate (on a PC):
+#   python3 -c "import crypt; print(crypt.crypt('YOUR_PASSWORD', crypt.mksalt(crypt.METHOD_SHA512)))"
+# or with the already built busybox on the camera:
+#   /mnt/sdcard/custom/bin/busybox cryptpw -m sha512 'YOUR_PASSWORD'
 #
-# Вход по ключу вместо пароля: положить открытый ключ в etc/authorized_keys —
-# start.sh разложит его в ~/.ssh/authorized_keys с нужными правами. Тогда поле хеша
-# можно оставить "*" (вход по паролю запрещён, по ключу разрешён).
+# Login by key instead of password: put the public key in etc/authorized_keys —
+# start.sh will place it in ~/.ssh/authorized_keys with the right permissions. Then the hash field
+# can be left as "*" (password login forbidden, key login allowed).
 admin:$6$ЗАМЕНИТЕ$НА_СВОЙ_ХЕШ:::::::

@@ -1,12 +1,12 @@
 #!/bin/sh
-# Заводские профили картинки сенсора — на карту, для isp_iq.c (гамма, DRC).
+# Factory picture profiles of the sensor — to the SD card, for isp_iq.c (gamma, DRC).
 #
 #   custom/tools/get_sensor.sh
 #   custom/tools/deploy.sh admin@st426 app/sensor/cv2003_mipi_attr.hex
 #
-# В стоке они лежат в appfs (/usr/app/sensor), а appfs в нашей загрузке не монтируется. Берутся из распакованного
-# дампа (dump/appfs, этап 1) как есть, зашифрованными: расшифровывает их приложение. В git не идут: файлы
-# вендорские, результат лежит в custom/app/out/.
+# On stock they live in appfs (/usr/app/sensor), and appfs is not mounted in our boot. Taken from the unpacked
+# dump (dump/appfs, stage 1) as they are, encrypted: the application decrypts them. They do not go into git: the files
+# are the vendor's, the result lives in custom/app/out/.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)

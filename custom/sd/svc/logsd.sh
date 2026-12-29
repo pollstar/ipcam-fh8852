@@ -1,22 +1,22 @@
 #!/tmp/bin/sh
-# <CUSTOM>/svc/logsd.sh — копия логов из RAM на карту, запускает start.sh в фоне (setsid).
+# <CUSTOM>/svc/logsd.sh — copy of the logs from RAM to the SD card, started by start.sh in the background (setsid).
 #
-# Логи живут в tmpfs: /tmp/app.log (vrec, run.sh) и /var/log/messages (syslogd). Раз в LOG_PERIOD секунд
-# новые строки дописываются на карту кусками по LOG_LINES строк. Корень — раздел записей из
-# /tmp/rec.ready (его отдаёт start.local.sh), на ST426 это p2 /mnt/rec:
+# The logs live in tmpfs: /tmp/app.log (vrec, run.sh) and /var/log/messages (syslogd). Once every LOG_PERIOD seconds
+# new lines are appended to the card in chunks of LOG_LINES lines. The root is the recordings partition from
+# /tmp/rec.ready (provided by start.local.sh), on ST426 it is p2 /mnt/rec:
 #   /mnt/rec/log/b00042/app-00001.log, app-00002.log, ... sys-00001.log, ...
-# b00042 — номер загрузки (часы до NTP показывают 1970, по времени загрузки не различить).
-# Пока карта не готова (/tmp/rec.ready), строки копятся в RAM и уходят на карту, когда она появится.
-# Старые загрузки удаляются, когда каталог log больше LOG_KEEP_MB.
-# /tmp/app.log ограничен LOG_RAM_KB: больше — переносится в /tmp/app.log.1 и обнуляется (как syslogd -s -b 1).
-# Строки, которые ушли из RAM, не попав на карту, считаются: lost_ev (случаев) и lost_ln (строк) — в syslog
-# и в /tmp/logsd.state. Теряются они, когда файл в RAM сменился больше одного раза за LOG_PERIOD (число строк
-# тогда — оценка снизу) или когда файл сменился, а карты ещё нет (число точное).
+# b00042 — boot number (before NTP the clock shows 1970, boots cannot be told apart by time).
+# While the card is not ready (/tmp/rec.ready), lines accumulate in RAM and go to the card when it appears.
+# Old boots are deleted when the log directory exceeds LOG_KEEP_MB.
+# /tmp/app.log is limited to LOG_RAM_KB: beyond that it is moved to /tmp/app.log.1 and truncated (like syslogd -s -b 1).
+# Lines that left RAM without reaching the card are counted: lost_ev (occurrences) and lost_ln (lines) — to syslog
+# and /tmp/logsd.state. They are lost when the file in RAM has changed more than once within LOG_PERIOD (the number of lines
+# is then a lower estimate) or when the file changed and there is no card yet (the number is exact).
 #
-# Настройки — custom/etc/log.conf, перечитываются каждый цикл: LOG_SD=0 выключает запись на карту без
-# перезапуска (API: POST /cgi-bin/api/logsd?on=0|1). Свой лог — в syslog, тег logsd.
-# CUSTOM не зашивается: у каждой платы он свой (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
-# Берём из окружения (его экспортирует start.sh), иначе — от пути скрипта: svc/ внутри CUSTOM.
+# Settings — custom/etc/log.conf, re-read every cycle: LOG_SD=0 turns off writing to the card without
+# a restart (API: POST /cgi-bin/api/logsd?on=0|1). Its own log goes to syslog, tag logsd.
+# CUSTOM is not hard-coded: every board has its own (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
+# Taken from the environment (start.sh exports it), otherwise from the script path: svc/ is inside CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in
         */*) _d=${0%/*} ;;
@@ -25,11 +25,11 @@ if [ -z "${CUSTOM:-}" ]; then
     CUSTOM=$(cd "$_d/.." 2>/dev/null && pwd)
 fi
 CONF=$CUSTOM/etc/log.conf
-STATE=/tmp/logsd.state          # для API: включено ли, куда пишет
+STATE=/tmp/logsd.state          # for the API: whether enabled, where it writes
 APPLOG=/tmp/app.log
 SYSLOG=/var/log/messages
 PATH=/tmp/bin:$PATH
-export LC_ALL=C                 # awk length() — байты
+export LC_ALL=C                 # awk length() is bytes
 
 say() { logger -t logsd "$*"; }
 
@@ -42,23 +42,23 @@ conf() {
     case "$LOG_RAM_KB" in ''|*[!0-9]*) LOG_RAM_KB=128 ;; esac
 }
 
-# Состояние источника (переменные с префиксом): ino — inode файла, off — сколько байт уже отправлено,
-# n — номер текущего куска, c — строк в нём.
+# Source state (prefixed variables): ino — file inode, off — how many bytes already sent,
+# n — number of the current chunk, c — lines in it.
 app_ino= app_off=0 app_n=1 app_c=0
 sys_ino= sys_off=0 sys_n=1 sys_c=0
 lost_ev=0 lost_ln=0
 
-# lost <префикс> <строк> <почему>
+# lost <prefix> <lines> <why>
 lost() {
     lost_ev=$((lost_ev + 1)) lost_ln=$((lost_ln + $2))
     say "$1: lost $2 lines ($3); $lost_ln lines lost in $lost_ev cases since boot"
 }
 
-# lines_from <файл> <с байта>: сколько строк в файле после байта off.
+# lines_from <file> <from byte>: how many lines the file has after byte off.
 lines_from() { tail -c +$(($2 + 1)) "$1" 2>/dev/null | wc -l; }
 
-# ship <файл> <с байта> <до байта> <префикс>: строки файла [off, end) → куски на карте.
-# Неполная последняя строка (без \n) не берётся. Обновляет ${p}_n, ${p}_c; печатает число отправленных байт.
+# ship <file> <from byte> <to byte> <prefix>: file lines [off, end) → chunks on the card.
+# An incomplete last line (without \n) is not taken. Updates ${p}_n, ${p}_c; prints the number of bytes sent.
 ship() {
     tail -c +$(($2 + 1)) "$1" 2>/dev/null | head -c $(($3 - $2)) | awk -v dir="$DIR" -v pre="$4" \
         -v n="$(eval echo \$${4}_n)" -v c="$(eval echo \$${4}_c)" -v max="$LOG_LINES" -v L=$(($3 - $2)) '
@@ -70,19 +70,19 @@ ship() {
         END { print used + 0, n, c }'
 }
 
-# pump <префикс> <файл> <ротированный файл>: отправить новое; при смене inode — сначала хвост старого.
+# pump <prefix> <file> <rotated file>: send what is new; on an inode change — first the tail of the old one.
 pump() {
     p=$1 f=$2 old=$3
     set -- $(stat -c '%i %s' "$f" 2>/dev/null)
     ino=${1:-0} size=${2:-0}
     eval "pino=\$${p}_ino poff=\$${p}_off"
-    if [ -n "$pino" ] && [ "$ino" != "$pino" ]; then           # файл заменён (ротация, run.sh restart)
+    if [ -n "$pino" ] && [ "$ino" != "$pino" ]; then           # file replaced (rotation, run.sh restart)
         set -- $(stat -c '%i %s' "$old" 2>/dev/null)
         oino=${1:-0} osize=${2:-0}
         if [ "$oino" != "$pino" ]; then
-            # Файл сменился больше одного раза: остаток того, что читали, потерян (и, возможно, целые файлы
-            # между). Оценка снизу — столько же байт в $old, по его средней длине строки. Сам $old новее и не
-            # отправлен: он идёт на карту целиком.
+            # The file changed more than once: the rest of what was being read is lost (and possibly whole files
+            # in between). Lower estimate — the same number of bytes in $old, by its average line length. $old itself is newer and not
+            # sent: it goes to the card in full.
             est=0
             [ "$osize" -gt "$poff" ] && est=$(( (osize - poff) * $(wc -l < "$old") / osize ))
             lost $p $est "replaced more than once in $LOG_PERIOD s, estimate"
@@ -98,9 +98,9 @@ pump() {
         fi
         poff=0
     fi
-    [ "$size" -lt "$poff" ] && poff=0                           # обнулён
+    [ "$size" -lt "$poff" ] && poff=0                           # truncated
     eval "${p}_ino=$ino"
-    if [ -z "$DIR" ]; then                                      # карты нет — копим в RAM
+    if [ -z "$DIR" ]; then                                      # no card — accumulate in RAM
         eval "${p}_off=$poff"
         return
     fi
@@ -113,7 +113,7 @@ pump() {
     eval "${p}_off=$poff"
 }
 
-# Каталог log больше LOG_KEEP_MB — удалить старые загрузки; если осталась только текущая — её старые куски.
+# The log directory exceeds LOG_KEEP_MB — delete old boots; if only the current one is left — its old chunks.
 trim() {
     [ "$LOG_KEEP_MB" -gt 0 ] || return
     while [ "$(du -sk "$ROOT" | cut -f1)" -gt $((LOG_KEEP_MB * 1024)) ]; do
@@ -130,7 +130,7 @@ trim() {
     done
 }
 
-# Каталог этой загрузки на карте: при первом появлении карты.
+# Directory of this boot on the card: when the card first appears.
 open_dir() {
     ROOT=$(cat /tmp/rec.ready)/log
     mkdir -p "$ROOT" || return 1
@@ -161,7 +161,7 @@ while :; do
             [ "$app_n" != "$nb_app" ] || [ "$sys_n" != "$nb_sys" ] && trim
         fi
     else
-        # Выключено: не отправлять, а отметить всё как прочитанное — после включения пойдут только новые строки.
+        # Disabled: do not send, but mark everything as read — after enabling only new lines will go.
         [ "$on" = 0 ] || { [ -n "$on" ] && say "off"; on=0; }
         echo "{\"on\":false,\"dir\":\"${DIR}\",\"lines\":$LOG_LINES,\"period\":$LOG_PERIOD,\"lost\":$lost_ev,\"lost_lines\":$lost_ln}" > $STATE
         for p in app sys; do
@@ -170,18 +170,18 @@ while :; do
             eval "${p}_ino=${1:-0} ${p}_off=${2:-0}"
         done
     fi
-    # RAM: /tmp/app.log не больше LOG_RAM_KB. Копия в .1 и обнуление; не отправленное досылается из копии.
+    # RAM: /tmp/app.log no larger than LOG_RAM_KB. Copy to .1 and truncate; what was not sent is sent from the copy.
     size=$(stat -c %s $APPLOG 2>/dev/null || echo 0)
     if [ "$size" -gt $((LOG_RAM_KB * 1024)) ]; then
-        cp $APPLOG $APPLOG.1 && : > $APPLOG     # vrec пишет с O_APPEND, после обнуления — с начала
-        # Дописанное после stat успело попасть в копию — отправить оттуда.
+        cp $APPLOG $APPLOG.1 && : > $APPLOG     # vrec writes with O_APPEND, after truncation — from the beginning
+        # What was appended after stat made it into the copy — send it from there.
         if [ -n "$DIR" ] && [ "$on" = 1 ]; then
             s1=$(stat -c %s $APPLOG.1)
             if [ "$s1" -gt "$app_off" ]; then
                 ship $APPLOG.1 "$app_off" "$s1" app > /tmp/logsd.out && read used n c < /tmp/logsd.out \
                     && app_n=$n app_c=$c
             fi
-        elif [ "$on" = 1 ]; then                # карты нет: не отправленное из копии уже не уйдёт
+        elif [ "$on" = 1 ]; then                # no card: what was not sent from the copy will not go out any more
             lost app "$(lines_from $APPLOG.1 "$app_off")" "over LOG_RAM_KB before the card is ready"
         fi
         app_ino=$(stat -c %i $APPLOG) app_off=0

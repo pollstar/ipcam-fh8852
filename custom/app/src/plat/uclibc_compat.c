@@ -1,33 +1,33 @@
 /*
- * uclibc_compat.c — то, что библиотеки SDK зовут по именам uClibc, а в musl названо иначе.
+ * uclibc_compat.c — what the SDK libraries call by uClibc names while musl names it differently.
  *
- * Библиотеки Fullhan собраны вендорским arm-fullhanv3-linux-uclibcgnueabi-gcc и линкуются
- * с libc.so.0. Имя файла закрывается симлинком (см. Makefile), но одно ИМЯ ФУНКЦИИ в musl
- * отсутствует по-настоящему: __assert.
+ * The Fullhan libraries are built with the vendor arm-fullhanv3-linux-uclibcgnueabi-gcc and link
+ * against libc.so.0. The file name is covered by a symlink (see Makefile), but one FUNCTION NAME is
+ * truly missing in musl: __assert.
  *
- * Кто требует (readelf --dyn-syms, UND):
+ * Who requires it (readelf --dyn-syms, UND):
  *   libispcore.so  — __assert
- * Остальные 18 библиотек SDK обходятся тем, что в musl есть.
+ * The other 18 SDK libraries make do with what musl has.
  *
- * Сигнатура — НЕ glibc-шная. В glibc __assert() три аргумента, в uClibc — четыре, и именно
- * четыре кладёт libispcore (проверено по коду, не по догадке):
+ * The signature is NOT the glibc one. In glibc __assert() takes three arguments, in uClibc four, and
+ * four is exactly what libispcore passes (checked in the code, not guessed):
  *
- *   22330: ldr r3,[pc,#36]   ; -> "calcParam4InttAdjust"     функция
- *   22334: ldr r1,[pc,#36]   ; -> "control/aelib/core/ae_ctrl_value.c"  файл
- *   22338: ldr r0,[pc,#36]   ; -> "(act_intt) !=0"           выражение
- *   22340: mov r2,#69        ;                               строка
+ *   22330: ldr r3,[pc,#36]   ; -> "calcParam4InttAdjust"     function
+ *   22334: ldr r1,[pc,#36]   ; -> "control/aelib/core/ae_ctrl_value.c"  file
+ *   22338: ldr r0,[pc,#36]   ; -> "(act_intt) !=0"           expression
+ *   22340: mov r2,#69        ;                               line
  *   2234c: bl  __assert@plt
  *
- * То есть __assert(assertion, file, line, function) — порядок как в уверении uClibc.
- * Строки вычитаны из .rodata по PC-relative адресам, поэтому перепутать местами нечего.
+ * That is, __assert(assertion, file, line, function) — the order of the uClibc assert.
+ * The strings were read from .rodata at PC-relative addresses, so there is nothing to mix up.
  *
- * Почему обёртка, а не -D__assert=__assert_fail: у musl __assert_fail() три аргумента
- * (assertion, file, line) и своё поведение; переименованием ABI не сходится — четвёртый
- * аргумент остался бы в r3 мусором. Поэтому аргументы раскладываем сами.
+ * Why a wrapper and not -D__assert=__assert_fail: musl's __assert_fail() takes three arguments
+ * (assertion, file, line) and has its own behaviour; renaming does not reconcile the ABI — the fourth
+ * argument would be left as garbage in r3. So we lay the arguments out ourselves.
  *
- * Поведение: печатаем как uClibc и зовём abort(). Это и есть смысл assert — дальше
- * с испорченным состоянием ISP идти нельзя. Сообщение идёт в stderr, а у нас ещё и
- * в syslog: иначе в приложении-демоне причина падения потеряется.
+ * Behaviour: print as uClibc does and call abort(). That is the point of assert — the ISP
+ * must not go on with corrupted state. The message goes to stderr and, in our case, also
+ * to syslog: otherwise the cause of the crash is lost in a daemon application.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,8 +37,8 @@ void __assert(const char *assertion, const char *file, int line, const char *fun
 
 void __assert(const char *assertion, const char *file, int line, const char *function)
 {
-    /* Ни одна из строк не обязана быть ненулевой — подставляем заглушки, чтобы
-     * обёртка сама не упала ровно там, где должна объяснить чужое падение. */
+    /* None of the strings is required to be non-null — substitute placeholders so that
+     * the wrapper does not crash itself right where it should explain someone else's crash. */
     const char *a = assertion ? assertion : "?";
     const char *f = file      ? file      : "?";
     const char *fn = function ? function  : "?";

@@ -1,64 +1,64 @@
 /*
- * isp_ioctl_shim.c — исправляет размеры ioctl, которыми libispcore.so зовёт isp.ko.
+ * isp_ioctl_shim.c — fixes the ioctl sizes with which libispcore.so calls isp.ko.
  *
- * ЗАЧЕМ. Библиотеки MPP из пакета OpenIPC fullhan-osdrv-fh8852v200 собраны в 2021 году,
- * а модули ядра в нашей камере — 2022-го (V1.1.1 против V1.1.0.P12 в самой библиотеке).
- * За этот год у части структур ISP изменился размер, а размер входит в НОМЕР команды
- * ioctl (биты 16..29 в кодировке _IOC). Номер команды в итоге не совпадает, и драйвер
- * отвечает 0x80094087 — «такой команды не знаю». Из-за одной такой несходимости
- * API_ISP_Init не поднимается совсем.
+ * WHY. The MPP libraries from the OpenIPC package fullhan-osdrv-fh8852v200 were built in 2021,
+ * while the kernel modules in our camera are from 2022 (V1.1.1 against V1.1.0.P12 in the library itself).
+ * Over that year some ISP structures changed size, and the size is part of the ioctl command
+ * NUMBER (bits 16..29 in the _IOC encoding). As a result the command number does not match, and the driver
+ * answers 0x80094087 — "I don't know this command". Because of one such mismatch
+ * API_ISP_Init does not come up at all.
  *
- * Ровно та же болезнь уже встречалась у кодера: там GET_SYS_SIZE библиотека слала
- * четырьмя байтами вместо восьми, и это выглядело как «несовместимость версий MPP»,
- * пока не сверили номер (см. doc/fullhan-api.md).
+ * Exactly the same ailment was already met with the encoder: there the library sent GET_SYS_SIZE
+ * with four bytes instead of eight, and it looked like an "MPP version incompatibility"
+ * until the number was checked (see doc/fullhan-api.md).
  *
- * КАК. Номер команды несёт и размер, и направление, но драйвер сравнивает его целиком,
- * поэтому достаточно подменить размер на тот, который ждёт драйвер: сама структура в
- * памяти при этом не меняется — меняется только число в номере. Безопасно это потому,
- * что драйвер ждёт структуру БОЛЬШЕГО или равного размера везде, где читает из
- * пользовательской памяти (8 против 12 в GET_CHIP_INFO — исключение, там драйвер
- * читает меньше, чем библиотека дала; места в буфере библиотеки хватает тем более).
- * Чтобы не полагаться на это рассуждение, буфер мы в сомнительных случаях расширяем
- * сами — см. таблицу ниже.
+ * HOW. The command number carries both size and direction, but the driver compares it as a whole,
+ * so it is enough to substitute the size with the one the driver expects: the structure itself in
+ * memory does not change — only the number in the command number changes. This is safe because
+ * the driver expects a structure of GREATER or equal size everywhere it reads from
+ * user memory (8 against 12 in GET_CHIP_INFO is an exception, there the driver
+ * reads less than the library gave; there is all the more room in the library's buffer).
+ * So as not to rely on this reasoning, in doubtful cases we widen the buffer
+ * ourselves — see the table below.
  *
- * ПОЧЕМУ ЭТО РАБОТАЕТ. Библиотеки зовут ioctl() через PLT, то есть через таблицу
- * переходов, которую заполняет динамический загрузчик. Символ ioctl из основного
- * бинарника имеет приоритет над libc, поэтому наша функция перехватывает вызовы всех
- * библиотек, не трогая ни одного их байта. Никаких LD_PRELOAD и патчей .so.
+ * WHY THIS WORKS. The libraries call ioctl() through the PLT, i.e. through a jump
+ * table filled by the dynamic loader. The ioctl symbol from the main
+ * binary takes precedence over libc, so our function intercepts the calls of all
+ * libraries without touching a single byte of them. No LD_PRELOAD and no .so patches.
  *
- * ЧТО ИМЕННО ПОДМЕНЯЕМ. Список получен сверкой таблицы команд в isp.ko (95 штук) с
- * номерами, которые шлёт libispcore.so, и ПРОВЕРЕН на живом драйвере: для каждой пары
- * вариант библиотеки возвращает 0x80094087, вариант драйвера — 0. Проверку делает
- * пробник viprobe, её вывод — в doc/fullhan-api.md.
+ * WHAT EXACTLY WE SUBSTITUTE. The list was obtained by comparing the command table in isp.ko (95 of them) with
+ * the numbers libispcore.so sends, and was CHECKED on a live driver: for each pair
+ * the library variant returns 0x80094087, the driver variant 0. The check is done by the
+ * viprobe probe, its output is in doc/fullhan-api.md.
  *
- * ВТОРАЯ ЧАСТЬ: VPSS. Там расходится не размер, а сама адресация, и это отдельное
- * правило, а не ещё несколько строк в таблице:
+ * THE SECOND PART: VPSS. There it is not the size that differs but the addressing itself, and that is a separate
+ * rule, not a few more rows in the table:
  *
- *   библиотека: тип 'V' (0x56), устройство /dev/media_process
- *   драйвер:    тип 'i' (0x69), устройство /dev/isp, и nr БОЛЬШЕ НА 100
+ *   library: type 'V' (0x56), device /dev/media_process
+ *   driver:  type 'i' (0x69), device /dev/isp, and nr GREATER BY 100
  *
- * Проверено сопоставлением всех команд VPSS из libdsp с таблицей команд isp.ko:
- * правило «тип 'V' -> 'i', nr += 100» сходится для 57 из 62. Пять оставшихся драйвер
- * не знает ни при каком размере (см. vpss_gone[] ниже) — и это не пробел разбора:
- * у них nr выпадает из непрерывных рядов, которые драйвер поддерживает (есть 114 и 116,
- * нет 115; есть 120 и 122, нет 121; есть 175 и 177, нет 176).
+ * Checked by matching all VPSS commands from libdsp against the isp.ko command table:
+ * the rule "type 'V' -> 'i', nr += 100" holds for 57 out of 62. The remaining five the driver
+ * does not know with any size (see vpss_gone[] below) — and this is not a gap in the analysis:
+ * their nr falls out of the continuous runs the driver supports (there are 114 and 116,
+ * no 115; there are 120 and 122, no 121; there are 175 and 177, no 176).
  *
- * Имена функций в oops ядра подтвердили адресата независимо: при обращении к этим
- * командам падает `vpu_open_chn` и `vpu_set_chn_attr` **из модуля isp** — то есть
- * обработчики VPSS действительно живут там, а не в media_process.
+ * Function names in kernel oopses confirmed the addressee independently: accessing these
+ * commands crashes `vpu_open_chn` and `vpu_set_chn_attr` **from the isp module** — i.e.
+ * the VPSS handlers really live there and not in media_process.
  *
- * Про устройство. Допущение «fh_sys_open_device откроет /dev/isp, и правки номера хватит»
- * проверку НЕ прошло. После FH_SYS_Init открыты только media_process, enc, jpeg и bgm:
- * /dev/isp не открывается вовсе (у платы нет /dev/vpu, и Init_Pre уходит в ветку
- * FH_VPSS_SysInitMem, минуя открытие ISP). VPSS-команды библиотека шлёт в fd 0 — свою
- * неинициализированную переменную, то есть в stdin; оттого и rc=-1 без кода MPP, и полная
- * тишина в dmesg: до ядра не доходит ничего.
+ * About the device. The assumption "fh_sys_open_device will open /dev/isp, and fixing the number is enough"
+ * did NOT PASS the check. After FH_SYS_Init only media_process, enc, jpeg and bgm are open:
+ * /dev/isp is not opened at all (the board has no /dev/vpu, and Init_Pre takes the
+ * FH_VPSS_SysInitMem branch, skipping the ISP open). The library sends VPSS commands to fd 0 — its own
+ * uninitialised variable, i.e. to stdin; hence rc=-1 without an MPP code, and complete
+ * silence in dmesg: nothing reaches the kernel.
  *
- * Поэтому шим открывает /dev/isp сам и подменяет НЕ только номер команды, но и дескриптор.
- * Открывает лениво, при первой команде VPSS, и держит открытым до конца процесса.
+ * So the shim opens /dev/isp itself and substitutes NOT only the command number but the descriptor too.
+ * It opens lazily, at the first VPSS command, and keeps it open until the process ends.
  *
- * Если драйвер вдруг окажется другой сборки, таблица станет неверной — поэтому шим
- * не молчит: о каждой подмене он сообщает один раз (ISP_SHIM_VERBOSE=1 — о каждой).
+ * If the driver turns out to be of a different build, the table becomes wrong — so the shim
+ * does not stay silent: it reports each substitution once (ISP_SHIM_VERBOSE=1 — every one).
  */
 #define _GNU_SOURCE
 #include <stdarg.h>
@@ -73,7 +73,7 @@
 #include <sys/ioctl.h>
 #include <dlfcn.h>
 
-/* Кодировка _IOC: биты 0..7 nr, 8..15 type, 16..29 size, 30..31 направление. */
+/* _IOC encoding: bits 0..7 nr, 8..15 type, 16..29 size, 30..31 direction. */
 #define IOC_NR(c)    ( (c)        & 0xff)
 #define IOC_TYPE(c)  (((c) >>  8) & 0xff)
 #define IOC_SIZE(c)  (((c) >> 16) & 0x3fff)
@@ -82,31 +82,31 @@
     ((unsigned long)(((dir) << 30) | ((type) << 8) | (nr) | ((size) << 16)))
 
 /*
- * Таблица: что шлёт библиотека -> что ждёт драйвер.
+ * Table: what the library sends -> what the driver expects.
  *
- * type у всех 'i' (0x69) — это команды ISP. Размер «нужный» взят из разбора isp.ko
- * (пары movw/movt в isp_ioctl) и подтверждён вызовом на камере.
+ * type is 'i' (0x69) for all — these are ISP commands. The "needed" size is taken from the analysis of isp.ko
+ * (movw/movt pairs in isp_ioctl) and confirmed by a call on the camera.
  *
- * need_bytes — сколько байт драйвер может тронуть. Где он больше, чем даёт библиотека,
- * вызов идёт через наш расширенный буфер: иначе драйвер писал бы за край чужой
- * структуры. Это главная причина, по которой шим не ограничивается правкой номера.
+ * need_bytes — how many bytes the driver may touch. Where it is more than the library gives,
+ * the call goes through our widened buffer: otherwise the driver would write past the edge of someone else's
+ * structure. This is the main reason the shim is not limited to fixing the number.
  */
 static const struct {
-    unsigned long from;      /* номер, который шлёт библиотека */
-    unsigned long to;        /* номер, который принимает драйвер */
-    unsigned      need_bytes;/* сколько байт нужно драйверу */
-    const char   *what;      /* для сообщения */
+    unsigned long from;      /* number the library sends */
+    unsigned long to;        /* number the driver accepts */
+    unsigned      need_bytes;/* how many bytes the driver needs */
+    const char   *what;      /* for the message */
 } fixups[] = {
     { 0x800c6929ul, 0x80086929ul,  8, "GET_CHIP_INFO"        },
     { 0x8010690eul, 0x8014690eul, 20, "VI_STAT/MIRROR"       },
     { 0x802c6926ul, 0x80306926ul, 48, "BUFFER_SIZE_CALC"     },
-    /* Эти две подмены НЕВЕРНЫ и отключены. 0x40486940 — запрос 72-байтовой
-     * структуры с адресами буферов, а драйверная 0x40046940 с тем же nr —
-     * совсем другая команда: блокирующее ожидание прерывания
+    /* These two substitutions are WRONG and are disabled. 0x40486940 is a request for a 72-byte
+     * structure with buffer addresses, while the driver's 0x40046940 with the same nr is
+     * a completely different command: a blocking wait for an interrupt that
      * (init_wait_entry/prepare_to_wait_event/schedule_timeout/finish_wait),
-     * принимает 4-байтовый таймаут. Подмена уводила isp_core_get_buffer_address
-     * в вечное ожидание. В обычном прогоне обе команды не вызываются вовсе
-     * (проверено трассировкой), поэтому вреда до сих пор не было.
+     * takes a 4-byte timeout. The substitution sent isp_core_get_buffer_address
+     * into an eternal wait. In an ordinary run neither command is called at all
+     * (checked by tracing), so no harm has been done so far.
      * { 0x40486940ul, 0x40046940ul,  4, "CHECK_CORE_STATUS"    },
      * { 0x4048693ful, 0x4004693ful,  4, "BUFFER_ADDRESS"       },
      */
@@ -116,21 +116,21 @@ static const struct {
 #define NFIXUPS (sizeof fixups / sizeof fixups[0])
 
 /*
- * Команды VPSS, которых в нашем драйвере нет ни при каком размере. Перечислены по nr
- * ПОСЛЕ пересчёта (то есть так, как их ждал бы драйвер), чтобы сравнение было прямым.
+ * VPSS commands that our driver does not have with any size. Listed by nr
+ * AFTER recalculation (i.e. as the driver would expect them), so that the comparison is direct.
  *
- * Для них шим ничего не подменяет: пусть вызов уходит как есть и честно отказывает.
- * Подсунуть сюда «похожую» команду было бы хуже молчаливого отказа — драйвер выполнил бы
- * не то, что просили. Зато шим один раз скажет, какая функция осталась без адресата:
- * если какая-то из них окажется нужна для первого кадра, мы узнаем об этом из лога,
- * а не из загадочного поведения.
+ * For these the shim substitutes nothing: let the call go as is and honestly fail.
+ * Slipping a "similar" command in here would be worse than a silent refusal — the driver would execute
+ * something other than what was asked. Instead the shim says once which function was left without an addressee:
+ * if any of them turns out to be needed for the first frame, we will learn it from the log
+ * and not from puzzling behaviour.
  *
- * Важно про OpenChn: он в этом списке, и это не мелочь. Открывать канал, видимо, надо
- * как-то иначе — либо это делает другая команда, либо канал открывается побочно.
- * Выяснять на живой камере, а не гадать.
+ * Important about OpenChn: it is on this list, and that is no small thing. A channel apparently has to be opened
+ * some other way — either another command does it, or the channel opens as a side effect.
+ * To be found out on a live camera, not guessed.
  */
 static const struct {
-    unsigned nr;             /* nr, как его ждал бы драйвер (уже +100) */
+    unsigned nr;             /* nr as the driver would expect it (already +100) */
     const char *what;
 } vpss_gone[] = {
     { 115, "OpenChn"       },
@@ -141,19 +141,19 @@ static const struct {
 };
 #define NGONE (sizeof vpss_gone / sizeof vpss_gone[0])
 
-/* Насколько сдвинуты номера команд VPSS между библиотекой и драйвером. */
+/* How far the VPSS command numbers are shifted between library and driver. */
 #define VPSS_NR_SHIFT  100
 
-static int verbose = -1;      /* -1 — ещё не читали окружение */
+static int verbose = -1;      /* -1 — environment not read yet */
 static unsigned char reported[NFIXUPS];
 static unsigned char gone_reported[NGONE];
 static unsigned char vpss_reported;
 
-/* Сигнатура обязана совпасть с объявлением в musl: там int ioctl(int, int, ...).
- * Тип второго аргумента именно int, а не unsigned long, иначе компилятор справедливо
- * ругается на конфликт объявлений. Номера команд с установленным старшим битом
- * (направление _IOR) при этом приходят отрицательными — поэтому внутри сразу
- * переводим их в беззнаковое, не трогая сами биты. */
+/* The signature must match the declaration in musl: there it is int ioctl(int, int, ...).
+ * The type of the second argument is int, not unsigned long, otherwise the compiler rightly
+ * complains about conflicting declarations. Command numbers with the top bit set
+ * (direction _IOR) then arrive negative — so inside we immediately
+ * convert them to unsigned without touching the bits themselves. */
 static int (*real_ioctl)(int, int, ...);
 
 static void shim_init(void)
@@ -163,21 +163,21 @@ static void shim_init(void)
         verbose = (v && *v == '1') ? 1 : 0;
     }
     if (!real_ioctl) {
-        /* Настоящий ioctl из libc. dlsym(RTLD_NEXT) — обычный способ позвать то, что
-         * мы собой закрыли; в musl он есть и работает для функций libc. */
+        /* The real ioctl from libc. dlsym(RTLD_NEXT) is the usual way to call what
+         * we have shadowed; musl has it and it works for libc functions. */
         real_ioctl = (int (*)(int, int, ...))dlsym(RTLD_NEXT, "ioctl");
         if (!real_ioctl) {
             fprintf(stderr, "isp_shim: не нашёл настоящий ioctl: %s\n", dlerror());
-            abort();          /* без него всё равно ничего не работает */
+            abort();          /* nothing works without it anyway */
         }
     }
 }
 
-/* Какое устройство за дескриптором. Нужно, чтобы проверить догадку «VPSS-команды и так
- * идут в /dev/isp»: номер команды шим правит, а устройство выбирает вызывающая сторона,
- * и если libdsp шлёт их в /dev/media_process, правка номера бесполезна. */
-/* Свой дескриптор /dev/isp для команд VPSS: libdsp его не открывает (см. шапку).
- * Лениво, один раз; при неудаче возвращаем -1 и пропускаем команду как есть. */
+/* Which device is behind the descriptor. Needed to check the guess "VPSS commands already
+ * go to /dev/isp": the shim fixes the command number, but the device is chosen by the caller,
+ * and if libdsp sends them to /dev/media_process, fixing the number is useless. */
+/* Our own /dev/isp descriptor for VPSS commands: libdsp does not open it (see the header).
+ * Lazily, once; on failure return -1 and pass the command through as is. */
 static int isp_fd = -1;
 
 static int vpss_dev(void)
@@ -205,34 +205,34 @@ static const char *fd_dev(int fd)
     return buf;
 }
 
-/* --------------------------------------------- выделение видеопамяти (vmm mmb_alloc)
- * Та же болезнь, что и с адресом регистров: размер приходит с мусором в верхнем полуслове
- * (см. шапку и doc/fullhan-api.md). Драйвер печатает запрос открытым текстом, например
- * mmb_alloc(isp, 1053607168, 0x00010000, 0, ) — это 1005 МиБ при пуле 26 МиБ, тогда как
- * нижние 16 бит (0xc500 = 49 КиБ) правдоподобны.
+/* --------------------------------------------- video memory allocation (vmm mmb_alloc)
+ * The same ailment as with the register address: the size arrives with garbage in the upper half-word
+ * (see the header and doc/fullhan-api.md). The driver prints the request in plain text, for example
+ * mmb_alloc(isp, 1053607168, 0x00010000, 0, ) — that is 1005 MiB with a 26 MiB pool, while
+ * the lower 16 bits (0xc500 = 49 KiB) are plausible.
  *
- * Раскладку 80-байтовой структуры не угадываем: ищем в ней слово, у которого верхнее
- * полуслово ненулевое, а значение не влезает в пул, и чиним только его. Поля с именами
- * зон ('isp', '') при этом не трогаются: строки на такое условие не попадают, потому что
- * ищем не по смещению, а по величине.
+ * We don't guess the layout of the 80-byte structure: we look in it for a word whose upper
+ * half-word is non-zero and whose value does not fit into the pool, and fix only that. Fields with zone
+ * names ('isp', '') are not touched: strings don't meet this condition, because
+ * we search not by offset but by magnitude.
  */
-#define VMM_IOC_ALLOC   0xc0506d0aul    /* тип 'm', nr=10, 80 б — поймано на железе */
-#define VMM_IOC_REMAP   0xc0506d14ul    /* тип 'm', nr=20, 80 б — он и падает с ENOMEM */
+#define VMM_IOC_ALLOC   0xc0506d0aul    /* type 'm', nr=10, 80 b — caught on hardware */
+#define VMM_IOC_REMAP   0xc0506d14ul    /* type 'm', nr=20, 80 b — this is the one that fails with ENOMEM */
 #define VMM_POOL_BYTES  (26u * 1024u * 1024u)
 
 static int vmm_fix_reported;
 
-/* Прицельная починка длины в vmm-запросе. Раскладка 80-байтовой структуры снята с живого
- * запроса (ISP_SHIM_DUMP_VMM), а не угадана:
+/* Targeted fix of the length in a vmm request. The layout of the 80-byte structure was taken from a live
+ * request (ISP_SHIM_DUMP_VMM), not guessed:
  *
- *   [0] a2580000  физический адрес (начало нашего пула mmz)
- *   [2] 00010000  выравнивание, 64 КиБ
- *   [3] 7d35f100  ДЛИНА — младшее полуслово верное, старшее мусор
- *   [7] 00707369  "isp" — имя зоны
+ *   [0] a2580000  physical address (start of our mmz pool)
+ *   [2] 00010000  alignment, 64 KiB
+ *   [3] 7d35f100  LENGTH — the lower half-word is correct, the upper is garbage
+ *   [7] 00707369  "isp" — zone name
  *
- * Чиним только слово [3] и только когда старшее полуслово делает длину заведомо
- * невозможной (больше пула). Верные значения не трогаем: если библиотека однажды начнёт
- * присылать нормальную длину, правка отключится сама.
+ * We fix only word [3] and only when the upper half-word makes the length definitely
+ * impossible (larger than the pool). Correct values are left alone: if one day the library starts
+ * sending a normal length, the fix switches itself off.
  */
 #define VMM_LEN_WORD    3
 
@@ -247,11 +247,11 @@ static void vmm_fix_len(void *arg)
     const uint32_t v = w[VMM_LEN_WORD];
 
     if (v <= VMM_POOL_BYTES)
-        return;                     /* длина в пределах пула — не наше дело */
+        return;                     /* length within the pool — none of our business */
 
     const uint32_t low = v & 0xffffu;
     if (low == 0 || low > VMM_POOL_BYTES)
-        return;                     /* нижнее полуслово не похоже на длину */
+        return;                     /* the lower half-word does not look like a length */
 
     if (!vmm_len_reported) {
         fprintf(stderr, "isp_shim: vmm длина 0x%08x -> 0x%04x (%u байт): "
@@ -262,8 +262,8 @@ static void vmm_fix_len(void *arg)
     w[VMM_LEN_WORD] = low;
 }
 
-/* Печать 80-байтовой структуры vmm: нужна, чтобы найти поле длины наверняка, а не по
- * догадке о величине (правка «по величине» уже задела не то поле — см. vmm_fix_size). */
+/* Printing the 80-byte vmm structure: needed to find the length field for certain, not by
+ * guessing from magnitude (the "by magnitude" fix has already hit the wrong field — see vmm_fix_size). */
 static void vmm_dump(const char *tag, const void *arg)
 {
     const uint32_t *w = (const uint32_t *)arg;
@@ -273,7 +273,7 @@ static void vmm_dump(const char *tag, const void *arg)
                 i, w[i], w[i + 1], w[i + 2], w[i + 3]);
 }
 
-/* Чиним размер на месте; возвращаем 1, если что-то поправили. */
+/* Fix the size in place; return 1 if something was corrected. */
 static int vmm_fix_size(void *arg)
 {
     if (!arg)
@@ -285,7 +285,7 @@ static int vmm_fix_size(void *arg)
     for (unsigned i = 0; i < 80 / sizeof *w; i++) {
         const uint32_t v = w[i];
 
-        /* Кандидат: больше пула, но нижнее полуслово разумно (не ноль). */
+        /* Candidate: larger than the pool, but the lower half-word is reasonable (non-zero). */
         if (v <= VMM_POOL_BYTES || (v & 0xffff) == 0)
             continue;
 
@@ -305,21 +305,21 @@ static int vmm_fix_size(void *arg)
     return fixed;
 }
 
-/* --------------------------------------------------- адреса регистров ISP
- * Почему это здесь. isp_core_init должна узнать физические адреса регистров командой
- * ioctl 0x0000690a (nr=10), но драйвер её не знает (в таблице есть nr=9 и nr=15, десятая
- * пропущена). Структура остаётся незаполненной, и в mmap уходит мусор: 0x438 = 1080,
- * высота кадра вместо адреса. Сами адреса зашиты в libispcore константами и на железе
- * отображаются без нареканий — проверено пробником memtest.
+/* --------------------------------------------------- ISP register addresses
+ * Why this is here. isp_core_init has to learn the physical register addresses with
+ * ioctl command 0x0000690a (nr=10), but the driver does not know it (the table has nr=9 and nr=15, the tenth
+ * is missing). The structure stays unfilled, and garbage goes into mmap: 0x438 = 1080,
+ * the frame height instead of an address. The addresses themselves are hardcoded in libispcore as constants and on the hardware
+ * map without complaint — checked with the memtest probe.
  *
- * Поэтому шим подставляет адрес сам. Опознаём вызов по длине: она в коде задана
- * константой (mov r2, #8960 и mov r2, #40960) и приходит неискажённой — ошибочен только
- * адрес. Подменяем лишь при невыровненном смещении: правильное не трогаем, чтобы правка
- * сама себя отключила, если библиотека однажды начнёт присылать верное значение.
+ * So the shim substitutes the address itself. We recognise the call by the length: in the code it is set
+ * by a constant (mov r2, #8960 and mov r2, #40960) and arrives undistorted — only the
+ * address is wrong. We substitute only for an unaligned offset: a correct one is left alone, so that the fix
+ * switches itself off if one day the library starts sending the right value.
  */
 static const struct {
-    size_t        len;      /* длина отображения: ею и опознаём вызов */
-    unsigned long phys;     /* физический адрес регистров (константа из libispcore) */
+    size_t        len;      /* mapping length: we recognise the call by it */
+    unsigned long phys;     /* physical register address (constant from libispcore) */
     const char   *what;
 } isp_reg_map[] = {
     {  8960, 0xe8400000ul, "ispp_reg"  },
@@ -329,11 +329,11 @@ static const struct {
 
 static int regmap_reported[NREGMAP];
 
-/* --------------------------------------------------------------- mmap: диагностика
- * isp_core_init падает на isp_mmap (ошибка 0xa008400b: источник 0xa0 — библиотека, то есть
- * до ядра не дошло). isp_mmap зовёт mmap напрямую, а дескриптор получает снаружи — ровно
- * та же схема, на которой погорел VPSS. Перехватываем, чтобы увидеть, какой это fd.
- * Пока только печатаем: подменять вслепую нельзя, сначала факты. */
+/* --------------------------------------------------------------- mmap: diagnostics
+ * isp_core_init fails at isp_mmap (error 0xa008400b: source 0xa0 — the library, i.e.
+ * it did not reach the kernel). isp_mmap calls mmap directly and gets the descriptor from outside — exactly
+ * the same scheme VPSS got burnt on. We intercept it to see which fd it is.
+ * For now we only print: substituting blindly is not allowed, facts first. */
 static void *(*real_mmap)(void *, size_t, int, int, int, off_t);
 
 void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
@@ -341,8 +341,8 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
     if (!real_mmap)
         real_mmap = (void *(*)(void *, size_t, int, int, int, off_t))dlsym(RTLD_NEXT, "mmap");
 
-    /* Подмена адреса регистров: только на /dev/mem, только при невыровненном смещении
-     * и только для длин, которые libispcore задаёт константами. */
+    /* Register address substitution: only on /dev/mem, only for an unaligned offset
+     * and only for the lengths libispcore sets with constants. */
     if (fd >= 0 && (off & 0xfff) && strcmp(fd_dev(fd), "/dev/mem") == 0 &&
         getenv("ISP_SHIM_NO_REGMAP") == NULL) {
         for (unsigned i = 0; i < NREGMAP; i++) {
@@ -361,14 +361,14 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 
     void *const rc = real_mmap(addr, len, prot, flags, fd, off);
 
-    /* Невыровненное смещение на /dev/mem: ядро обязано ответить EINVAL (mmap требует
-     * кратности странице). Библиотека так и делает — в isp_core_init физический адрес
-     * регистров берётся из структуры, а там оказывается 0x438 = 1080, то есть высота
-     * кадра вместо адреса. Сами адреса зашиты в libispcore константами (0xe8400000 и
-     * 0xe8500000) и на железе отображаются без вопросов — проверено пробником memtest.
-     * Поэтому здесь подменять нечего вслепую: сначала показываем, что именно пришло. */
-    /* Диагностика: порядок аргументов mmap в ARM EABI — пятый (fd) и шестой (off) идут
-     * через стек, поэтому путаница именно в них наиболее вероятна. Печатаем всё. */
+    /* Unaligned offset on /dev/mem: the kernel must answer EINVAL (mmap requires
+     * a multiple of the page). That is what the library does — in isp_core_init the physical address
+     * of the registers is taken from the structure, and there it turns out to be 0x438 = 1080, i.e. the frame
+     * height instead of an address. The addresses themselves are hardcoded in libispcore as constants (0xe8400000 and
+     * 0xe8500000) and on the hardware map without question — checked with the memtest probe.
+     * So there is nothing to substitute blindly here: first we show what exactly arrived. */
+    /* Diagnostics: the mmap argument order in ARM EABI — the fifth (fd) and sixth (off) go
+     * through the stack, so a mix-up is most likely in exactly those. Print everything. */
     if (fd >= 0 && getenv("ISP_SHIM_MMAP") != NULL)
         fprintf(stderr, "isp_shim: mmap(addr=%p, len=%zu, prot=0x%x, flags=0x%x, "
                 "fd=%d = %s, off=0x%lx)\n",
@@ -380,7 +380,7 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
                 "(0x%lx = %lu — похоже на размер кадра, а не адрес)\n",
                 (unsigned long)off, (unsigned long)off, (unsigned long)off);
 
-    /* Отображения своей памяти (fd < 0) не интересны — только устройства. */
+    /* Mappings of our own memory (fd < 0) are of no interest — only devices. */
     if (fd >= 0)
         fprintf(stderr, "isp_shim: mmap(len=%zu, fd=%d = %s, off=0x%lx) = %s\n",
                 len, fd, fd_dev(fd), (unsigned long)off,
@@ -395,14 +395,14 @@ int ioctl(int fd, int request_signed, ...)
     void *arg = va_arg(ap, void *);
     va_end(ap);
 
-    /* Номер команды — набор битов, а не число: приводим без изменения представления. */
+    /* The command number is a set of bits, not a number: convert without changing the representation. */
     const unsigned long request = (unsigned long)(unsigned int)request_signed;
 
     shim_init();
 
     /*
-     * VPSS: тип 'V' -> 'i', nr += 100. Правило общее, поэтому таблицы на 57 строк нет.
-     * Размер и направление сохраняем: расходится только адресация.
+     * VPSS: type 'V' -> 'i', nr += 100. The rule is general, so there is no 57-row table.
+     * Size and direction are preserved: only the addressing differs.
      */
     if (IOC_TYPE(request) == 'V') {
         const unsigned nr = (unsigned)IOC_NR(request) + VPSS_NR_SHIFT;
@@ -410,7 +410,7 @@ int ioctl(int fd, int request_signed, ...)
         for (unsigned i = 0; i < NGONE; i++) {
             if (vpss_gone[i].nr != nr)
                 continue;
-            /* Команды у драйвера нет — пропускаем как есть, пусть откажет честно. */
+            /* The driver has no such command — pass it through as is, let it fail honestly. */
             if (!gone_reported[i]) {
                 fprintf(stderr, "isp_shim: FH_VPSS_%s (nr %u -> %u) драйверу неизвестна, "
                         "пропускаю как есть\n",
@@ -420,7 +420,7 @@ int ioctl(int fd, int request_signed, ...)
             return real_ioctl(fd, request_signed, arg);
         }
 
-        if (nr > 0xff) {           /* за пределы байта nr не выйдет, но проверим */
+        if (nr > 0xff) {           /* it will not go past the nr byte, but let's check */
             fprintf(stderr, "isp_shim: VPSS nr=%u не влезает в байт, пропускаю\n", nr);
             return real_ioctl(fd, request_signed, arg);
         }
@@ -437,31 +437,31 @@ int ioctl(int fd, int request_signed, ...)
             fprintf(stderr, "isp_shim: VPSS 0x%08lx -> 0x%08lx\n", request, to);
         }
 
-        /* Устройство тоже подменяем: libdsp шлёт эти команды в fd 0 (см. шапку). */
+        /* The device is substituted too: libdsp sends these commands to fd 0 (see the header). */
         const int dev = vpss_dev();
         return real_ioctl(dev >= 0 ? dev : fd, (int)to, arg);
     }
 
-    /* Починка размера выключена: правка по величине задевает не то поле. Подробности
-     * в doc/fullhan-api.md — isp_malloc печатает 0xfe0f8100 как «свободный размер», то
-     * есть это внутренний счётчик библиотеки, а не аргумент выделения. Оставлено для
-     * истории; включать только вместе с точным знанием раскладки 80-байтовой структуры. */
+    /* The size fix is off: a fix by magnitude hits the wrong field. Details are
+     * in doc/fullhan-api.md — isp_malloc prints 0xfe0f8100 as the "free size", so
+     * it is an internal counter of the library, not an allocation argument. Left for
+     * history; enable only together with exact knowledge of the 80-byte structure layout. */
     if (request == VMM_IOC_ALLOC && getenv("ISP_SHIM_FIX_VMM") != NULL)
         vmm_fix_size(arg);
 
-    /* Сперва посмотреть, что в структуре: длина с мусором видна в dmesg
-     * (do_mmap_pgoff ... 4043079680), найдём её слово и починим прицельно. */
+    /* First look at what is in the structure: the length with garbage is visible in dmesg
+     * (do_mmap_pgoff ... 4043079680), we will find its word and fix it precisely. */
     if (request == VMM_IOC_REMAP && getenv("ISP_SHIM_DUMP_VMM") != NULL)
         vmm_dump("vmm remap до отправки", arg);
 
-    /* Починка длины: и для alloc, и для remap — структура у них одна. */
+    /* Length fix: both for alloc and for remap — they share the structure. */
     if (request == VMM_IOC_REMAP || request == VMM_IOC_ALLOC)
         vmm_fix_len(arg);
 
-    /* Три команды наполняют таблицу размеров модулей (Buffer_ModuleBufferSizeCacluate):
-     * nr=33, nr=38 (его размер чиним) и nr=58. Если какая-то вернёт ошибку, таблица
-     * останется с мусором, и Buffer_TotalSizeCacluate насчитает невозможное. Смотрим
-     * результаты: ISP_SHIM_TRACE_TBL=1. */
+    /* Three commands fill the module size table (Buffer_ModuleBufferSizeCacluate):
+     * nr=33, nr=38 (whose size we fix) and nr=58. If any of them returns an error, the table
+     * stays with garbage, and Buffer_TotalSizeCacluate computes the impossible. We look at the
+     * results: ISP_SHIM_TRACE_TBL=1. */
     if (getenv("ISP_SHIM_TRACE_TBL") != NULL && IOC_TYPE(request) == 'i') {
         const unsigned nr = (unsigned)IOC_NR(request);
         if (nr == 33 || nr == 38 || nr == 58) {
@@ -469,7 +469,7 @@ int ioctl(int fd, int request_signed, ...)
             const int rc = real_ioctl(fd, (int)to, arg);
             fprintf(stderr, "isp_tbl: nr=%u (0x%08lx) = %d%s\n",
                     nr, to, rc, rc ? "  <-- ОШИБКА" : "");
-            /* Что драйвер положил в буфер: по этим числам и считается нужный размер. */
+            /* What the driver put into the buffer: the required size is computed from these numbers. */
             if (arg && IOC_SIZE(to) >= 4) {
                 const uint32_t *w = (const uint32_t *)arg;
                 const unsigned n = IOC_SIZE(to) / 4;
@@ -482,15 +482,15 @@ int ioctl(int fd, int request_signed, ...)
         }
     }
 
-    /* Диагностика чужих команд: нужно поймать номер выделения памяти в vmm (mmb_alloc
-     * приходит из libvmm, в ispcore его вызова нет). Только по просьбе, чтобы не шуметь. */
+    /* Diagnostics of other commands: we need to catch the number of the memory allocation in vmm (mmb_alloc
+     * comes from libvmm, ispcore has no call of it). Only on request, to avoid noise. */
     if (getenv("ISP_SHIM_ALL") != NULL)
         fprintf(stderr, "isp_shim: ioctl fd=%d (%s) 0x%08lx: тип '%c' nr=%u размер=%u\n",
                 fd, fd_dev(fd), request, (char)IOC_TYPE(request),
                 (unsigned)IOC_NR(request), (unsigned)IOC_SIZE(request));
 
-    /* Чужие команды (не ISP и не VPSS) пропускаем не глядя: шим должен быть незаметен
-     * для кодера, vmm, i2c и всего остального. */
+    /* Other commands (neither ISP nor VPSS) are passed through without a look: the shim must be invisible
+     * to the encoder, vmm, i2c and everything else. */
     if (IOC_TYPE(request) != 'i')
         return real_ioctl(fd, request_signed, arg);
 
@@ -506,9 +506,9 @@ int ioctl(int fd, int request_signed, ...)
             reported[i] = 1;
         }
 
-        /* Драйверу нужно больше, чем библиотека выделила под структуру: отдаём свой
-         * буфер, а потом переписываем обратно ровно столько, сколько библиотека ждёт.
-         * Так драйвер не вылезет за границу чужой памяти. */
+        /* The driver needs more than the library allocated for the structure: we give it our own
+         * buffer and then copy back exactly as much as the library expects.
+         * This way the driver does not run past the boundary of foreign memory. */
         const unsigned from_size = (unsigned)IOC_SIZE(fixups[i].from);
         if (fixups[i].need_bytes > from_size) {
             unsigned char big[256];

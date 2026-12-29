@@ -1,19 +1,19 @@
 #!/bin/sh
-# live555 (RTSP-сервер внутри vrec) для этой камеры — ROADMAP 4.7. Обёртка над общим
-# ipcam-core/tools/build_live555.sh: задаёт тулчейн, каталог архивов, флаги и вывод.
+# live555 (the RTSP server inside vrec) for this camera — ROADMAP 4.7. Wrapper over the common
+# ipcam-core/tools/build_live555.sh: sets the toolchain, archive directory, flags and output.
 #
-#   custom/tools/build_live555.sh            сборка в контейнере openipc-build:24.04
-#   custom/tools/build_live555.sh --inner    то же без контейнера (вызывается внутри него)
+#   custom/tools/build_live555.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_live555.sh --inner    the same without a container (called inside it)
 #
-# Достаточно одного раза: `build.sh clean` результат не трогает. Что за правки и определения — в шапке
-# общего скрипта.
+# Once is enough: `build.sh clean` does not touch the result. What the patches and definitions are — in the header of
+# the common script.
 #
-# Тулчейн — soft-float, тот же, что у приложения (build.sh), а не hard-float от V851SE, как у jsonfilter:
-# библиотека линкуется в vrec, и ABI обязан совпасть. ARCH держать равным ARCHFLAGS из custom/app/Makefile.
+# The toolchain is soft-float, the same as for the application (build.sh), not hard-float from V851SE as for jsonfilter:
+# the library is linked into vrec, and the ABI must match. Keep ARCH equal to ARCHFLAGS from custom/app/Makefile.
 #
-# Исходники — архив в ../openipc_v851se/sdk/dl (уже скачан там; DL=<каталог> — взять из другого места).
+# Sources are the archive in ../openipc_v851se/sdk/dl (already downloaded there; DL=<directory> — take from elsewhere).
 #
-# Результат: custom/app/out/live555/{lib,include,cppflags}.
+# Result: custom/app/out/live555/{lib,include,cppflags}.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)

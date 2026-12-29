@@ -1,37 +1,37 @@
 /*
- * isp_sensor.c — сведение драйвера сенсора со своим ISP, без libisp/libispcore.
+ * isp_sensor.c — joining the sensor driver with our own ISP, without libisp/libispcore.
  *
- * Зачем отдельный файл
+ * Why a separate file
  * --------------------
- * isp_core.c настраивает регистры ISP (см. его шапку). Но кадры с этого не пойдут:
- * нужен ещё сенсор, а у вендора его поднимают API_ISP_SensorInit / SetSensorFmt /
- * SensorKick, то есть как раз та библиотека, от которой мы ушли. Здесь эти шаги
- * выполняются напрямую: драйвер сенсора — это таблица struct isp_sensor_if
- * (cv2003_sensor.c, Sensor_Create), и её хуки можно звать самому.
+ * isp_core.c configures the ISP registers (see its header). But that alone won't produce frames:
+ * a sensor is also needed, and the vendor brings it up with API_ISP_SensorInit / SetSensorFmt /
+ * SensorKick, i.e. exactly the library we have moved away from. Here these steps
+ * are performed directly: the sensor driver is a struct isp_sensor_if table
+ * (cv2003_sensor.c, Sensor_Create), and its hooks can be called by ourselves.
  *
- * Что именно делает вендорская обвязка — выяснено по стоку, а не угадано
- * (ipcam V1.1.1 17.0.x, символы целы):
+ * What exactly the vendor glue does was found out from stock, not guessed
+ * (ipcam V1.1.1 17.0.x, symbols intact):
  *
  *   API_ISP_SensorInit   -> sensor->init()
  *   API_ISP_SetSensorFmt -> sensor->set_sns_fmt(format)
  *   API_ISP_Init         -> get_vi_attr, isp_core_set_mode(h), isp_core_init(attr,w,h)
  *   API_ISP_SensorKick   -> sensor->kick()
  *
- * Порядок — из стокового _media_driver_config (0x30d99c) и isp_core_resume (0x354e30).
+ * The order is from the stock _media_driver_config (0x30d99c) and isp_core_resume (0x354e30).
  *
- * Чего здесь НЕТ и почему
+ * What is NOT here and why
  * ----------------------
- * Регистров VI (0x1a4/0x1a8/0x1ac/0x1b0) мы не трогаем. Это проверено, а не
- * предположено: во всём стоковом бинарнике их пишет ровно одна функция,
- * isp_core_set_vi_gen_cfg, и её НИКТО НЕ ЗОВЁТ — единственный путь к ней,
- * API_ISP_SetViGenCfg, не вызывается нигде. Значит сток получает кадры, ни разу
- * их не записав: приём данных с MIPI поднимает сам драйвер isp.ko. Писать их
- * «на всякий случай» было бы расхождением со стоком в самом чувствительном месте.
+ * We don't touch the VI registers (0x1a4/0x1a8/0x1ac/0x1b0). This is checked, not
+ * assumed: in the whole stock binary exactly one function writes them,
+ * isp_core_set_vi_gen_cfg, and NOBODY CALLS IT — the only path to it,
+ * API_ISP_SetViGenCfg, is not called anywhere. So stock gets frames without ever
+ * writing them: data reception from MIPI is brought up by the isp.ko driver itself. Writing them
+ * "just in case" would be a divergence from stock in the most sensitive place.
  *
- * Зато обязателен ioctl 0x6919 между настройкой регистров и пуском конвейера:
- * в isp_core_resume он стоит ровно там, а в нашем isp.ko обрабатывается тем же
- * голым кодом без movt (драйвер обнуляет 180 байт своего состояния с +0x284 и
- * поднимает два флага). Без него статистика и приём кадров не включены.
+ * On the other hand ioctl 0x6919 is mandatory between register configuration and pipeline start:
+ * in isp_core_resume it stands exactly there, and in our isp.ko it is handled as the same
+ * bare code without movt (the driver zeroes 180 bytes of its state from +0x284 and
+ * raises two flags). Without it statistics and frame reception are not enabled.
  */
 
 #include <errno.h>
@@ -45,27 +45,27 @@
 #include "isp_core.h"
 #include "isp_sensor.h"
 
-/* Сброс сенсора: GPIO 13, имя как у стокового ipcam — /sys/class/gpio/GPIO<N>/value
- * (именно GPIO заглавными, не gpio). Стоковый порядок: 0, пауза 10 мс, 1. */
+/* Sensor reset: GPIO 13, the name as in the stock ipcam — /sys/class/gpio/GPIO<N>/value
+ * (GPIO in capitals, not gpio). Stock order: 0, 10 ms pause, 1. */
 #define SENSOR_RESET_GPIO 13
 
-/* Формат режима для set_sns_fmt: 0x0203 — это FORMAT_1080P25, то же значение,
- * что стоковый ipcam передаёт в API_ISP_SetSensorFmt для нашего sensor_id. */
+/* Mode format for set_sns_fmt: 0x0203 is FORMAT_1080P25, the same value
+ * the stock ipcam passes to API_ISP_SetSensorFmt for our sensor_id. */
 #define SENSOR_FMT_1080P25 0x0203
 
-/* ioctl, которым сток вооружает VI и статистику перед Isp_PkgEnable.
- * Голая команда без размера: в стоке `movw r1,#0x6919` и никакого movt. */
+/* ioctl with which stock arms VI and statistics before Isp_PkgEnable.
+ * A bare command without a size: in stock `movw r1,#0x6919` and no movt. */
 #define ISP_IOC_ARM_VI 0x6919
 
-/* Запуск ISP в драйвере. Стоковый isp_core_init (0x355f0c) шлёт его ПЕРВЫМ,
- * ещё до того, как отобразит регистры: в драйвере команда уводит в isp_start
- * (isp_ioctl 0x4ea0). Голая команда без размера — movw r1,#0x690a и никакого
- * movt, как и у 0x6919. Без неё ISP в драйвере не запущен, сколько регистров
- * ни пиши. */
+/* ISP start in the driver. The stock isp_core_init (0x355f0c) sends it FIRST,
+ * even before mapping the registers: in the driver the command leads to isp_start
+ * (isp_ioctl 0x4ea0). A bare command without a size — movw r1,#0x690a and no
+ * movt, as with 0x6919. Without it the ISP in the driver is not started, however many registers
+ * you write. */
 #define ISP_IOC_START 0x690au
 
-/* Предел линий MIPI, который ISP объявляет сенсору. Значение из стока:
- * isp_core_set_mipi_lane_num_to_sensor зовёт хук с r0 = 2. */
+/* The MIPI lane limit the ISP announces to the sensor. The value is from stock:
+ * isp_core_set_mipi_lane_num_to_sensor calls the hook with r0 = 2. */
 #define ISP_MIPI_LANE_MAX 2
 
 static struct isp_sensor_if *sns;
@@ -86,9 +86,9 @@ static int gpio_set(int gpio, int value)
 	return rc;
 }
 
-/* Недоступный GPIO — не повод останавливаться: на части плат он не экспортирован,
- * а сенсор при этом уже не в сбросе. Но молчать нельзя, иначе «кадров нет» будет
- * выглядеть загадкой. */
+/* An unavailable GPIO is no reason to stop: on some boards it is not exported,
+ * and the sensor is already out of reset anyway. But we must not stay silent, or "no frames" will
+ * look like a mystery. */
 static void sensor_reset(void)
 {
 	if (gpio_set(SENSOR_RESET_GPIO, 0) != 0) {
@@ -103,7 +103,7 @@ static void sensor_reset(void)
 		       SENSOR_RESET_GPIO);
 }
 
-/* ------------------------------------------------------------------ сам подъём */
+/* ------------------------------------------------------------------ the bring-up itself */
 
 int isp_sensor_up(uint32_t *width, uint32_t *height)
 {
@@ -114,24 +114,24 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	}
 	printf("сенсор: драйвер \"%s\"\n", sns->name ? (char *)sns->name : "?");
 
-	/* Сенсор на плате распаян намертво, но спросить стоит: это заодно проверяет,
-	 * что шина I2C жива и адрес верен, до всякой настройки. */
+	/* The sensor is soldered to the board, but it is worth asking: this also checks
+	 * that the I2C bus is alive and the address is right, before any configuration. */
 	if (sns->is_sensor_connect && sns->is_sensor_connect() != 1) {
 		fprintf(stderr, "сенсор: не отвечает по I2C (Chip ID не сошёлся)\n");
 		return -1;
 	}
 
-	/* Разрешение берём у самого драйвера, а не зашиваем: get_vi_attr — это то,
-	 * что в стоке читает API_ISP_Init перед isp_core_init. */
+	/* We take the resolution from the driver itself rather than hardcoding it: get_vi_attr is what
+	 * API_ISP_Init reads in stock before isp_core_init. */
 	ISP_VI_ATTR_S attr;
 	memset(&attr, 0, sizeof attr);
 	if (!sns->get_vi_attr || sns->get_vi_attr(&attr) != 0) {
 		fprintf(stderr, "сенсор: get_vi_attr не отдал параметры\n");
 		return -1;
 	}
-	/* Берём именно обработанный размер (u16PicWidth/Height), а не оконный:
-	 * стоковый API_ISP_Init читает из структуры смещения +28/+30, а это в
-	 * ISP_VI_ATTR_S ровно u16PicHeight и u16PicWidth. */
+	/* We take the processed size (u16PicWidth/Height), not the window one:
+	 * the stock API_ISP_Init reads offsets +28/+30 from the structure, and in
+	 * ISP_VI_ATTR_S these are exactly u16PicHeight and u16PicWidth. */
 	printf("сенсор: окно %ux%u, вход %ux%u, картинка %ux%u, %u к/с\n",
 	       attr.u16WndWidth, attr.u16WndHeight,
 	       attr.u16InputWidth, attr.u16InputHeight,
@@ -143,13 +143,13 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	*width = attr.u16PicWidth;
 	*height = attr.u16PicHeight;
 
-	/* Сколько линий MIPI разрешает ISP — сенсору надо СКАЗАТЬ, и до init.
-	 * Стоковый API_ISP_SensorInit (0x3445e0) состоит ровно из двух вызовов:
+	/* How many MIPI lanes the ISP allows — the sensor has to be TOLD, and before init.
+	 * The stock API_ISP_SensorInit (0x3445e0) consists of exactly two calls:
 	 *   isp_core_set_mipi_lane_num_to_sensor()   -> sns->set_lane_num_max(2)
 	 *   isp_core_init_sensor()                   -> sns->init()
-	 * Первый из них я раньше пропускал. Двойка зашита в сток намертво
-	 * (mov r0, #2 в 0x354c18), это предел ISP, а не желание сенсора: cv2003
-	 * ответит своей единицей через get_sns_reg_info("lane_num"). */
+	 * I used to skip the first of them. The two is hardwired into stock
+	 * (mov r0, #2 at 0x354c18), it is the ISP limit and not the sensor's wish: cv2003
+	 * will answer with its one via get_sns_reg_info("lane_num"). */
 	if (sns->set_lane_num_max) {
 		if (sns->set_lane_num_max(ISP_MIPI_LANE_MAX) != 0) {
 			fprintf(stderr, "сенсор: set_lane_num_max(%u) не прошёл\n",
@@ -165,7 +165,7 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 		return -1;
 	}
 
-	/* Стоковый порядок: сброс по GPIO стоит МЕЖДУ init и set_sns_fmt. */
+	/* Stock order: the GPIO reset stands BETWEEN init and set_sns_fmt. */
 	sensor_reset();
 
 	if (sns->set_sns_fmt && sns->set_sns_fmt(SENSOR_FMT_1080P25) != 0) {
@@ -177,95 +177,95 @@ int isp_sensor_up(uint32_t *width, uint32_t *height)
 	return 0;
 }
 
-/* Хук get_sensor_attribute драйвера сенсора — нужен ISP, чтобы спросить
- * полярности VI (стоковый vi_pol). NULL, если сенсор не поднят или хука нет. */
+/* The get_sensor_attribute hook of the sensor driver — the ISP needs it to ask for
+ * VI polarities (the stock vi_pol). NULL if the sensor is not up or has no hook. */
 int (*isp_sensor_attr_hook(void))(char *name, uint32_t *value)
 {
 	if (!sns || !sns->get_sensor_attribute)
 		return NULL;
-	/* Подпись в SDK объявлена через FH_UINT32, это тот же uint32_t. */
+	/* The signature in the SDK is declared with FH_UINT32, which is the same uint32_t. */
 	return (int (*)(char *, uint32_t *))sns->get_sensor_attribute;
 }
 
-/* Настройка приёмника MIPI — стоковый mipi_init (0x3873a0).
+/* MIPI receiver configuration — the stock mipi_init (0x3873a0).
  *
- * Это и есть то, чего не хватало: приёмник настраивает ДРАЙВЕР по команде,
- * регистров MIPI в адресном пространстве нет вовсе (у живого стока ровно одно
- * отображение /dev/mem на 0xe8400000, как у нас).
+ * This is exactly what was missing: the receiver is configured by the DRIVER on a command,
+ * there are no MIPI registers in the address space at all (a live stock has exactly one
+ * /dev/mem mapping at 0xe8400000, like us).
  *
- * Сток открывает /dev/isp ОТДЕЛЬНЫМ дескриптором, шлёт две команды и закрывает
- * его — отсюда второй fd /dev/isp, который видно в /proc/PID/fd живого стока.
- * Повторяем ровно так же: чужой дескриптор мог бы быть в другом состоянии.
+ * Stock opens /dev/isp with a SEPARATE descriptor, sends two commands and closes
+ * it — hence the second /dev/isp fd visible in /proc/PID/fd of a live stock.
+ * We repeat it exactly: another descriptor might be in a different state.
  *
- * Шесть слов конфигурации сток раскладывает по двум байтовым буферам:
- *   cfg[0]    -> вторая команда, байт [1]
- *   cfg[1]    -> первая: бит 0 в байт [1], бит 1 в байт [2]
- *   cfg[2..4] -> первая, байты [3], [4], [5]
- *   cfg[5]    -> вторая, байт [2]
- * Байт [0] обоих буферов сток не заполняет (там мусор со стека), и обе команды
- * объявлены _IOR, то есть драйвер их содержимое, похоже, не читает. Мы всё же
- * обнуляем буферы: отдавать ядру мусор со своего стека незачем.
+ * Stock spreads six configuration words over two byte buffers:
+ *   cfg[0]    -> second command, byte [1]
+ *   cfg[1]    -> first: bit 0 into byte [1], bit 1 into byte [2]
+ *   cfg[2..4] -> first, bytes [3], [4], [5]
+ *   cfg[5]    -> second, byte [2]
+ * Stock does not fill byte [0] of either buffer (there is stack garbage), and both commands
+ * are declared _IOR, i.e. the driver apparently does not read their contents. We still
+ * zero the buffers: there is no reason to hand the kernel garbage from our stack.
  *
- * Драйвер cv2003 стока заполняет cfg из таблицы режимов и флага WDR:
+ * The stock cv2003 driver fills cfg from the mode table and the WDR flag:
  *   cfg = { tbl.byte12, WDR, 1, 0, WDR, tbl.byte13 }
- * У нас WDR всегда выключен (сенсор линейный), а tbl.byte12 по сопоставлению с
- * живым стоком (mipi lane: 1) — число линий MIPI. */
+ * With us WDR is always off (the sensor is linear), and tbl.byte12, by comparison with
+ * a live stock (mipi lane: 1), is the number of MIPI lanes. */
 #define ISP_IOC_MIPI_CFG_A 0x40066955u	/* _IOR('i', 85, 6) */
 #define ISP_IOC_MIPI_CFG_B 0x40036954u	/* _IOR('i', 84, 3) */
 
 int isp_mipi_init(unsigned lanes, unsigned rate_code, int wdr)
 {
-	/* Сток держит один буфер на 8 байт (sub sp,sp,#8) и шлёт в него обе
-	 * команды подряд: вторая переписывает только байты [1] и [2], а
-	 * остальные остаются от первой.
+	/* Stock keeps one 8-byte buffer (sub sp,sp,#8) and sends both
+	 * commands into it in a row: the second rewrites only bytes [1] and [2], and
+	 * the others remain from the first.
 	 *
-	 * Раскладку задают обработчики в isp.ko:
-	 *   mipiWrap_Init (0x1a468), первая команда 0x40066955 —
-	 *     cfg[1] -> бит 0, cfg[2] -> бит 1, cfg[3] -> бит 2,
-	 *     cfg[5] -> биты 12..13, cfg[4] -> биты 16..17, плюс вшитое
+	 * The layout is set by the handlers in isp.ko:
+	 *   mipiWrap_Init (0x1a468), first command 0x40066955 —
+	 *     cfg[1] -> bit 0, cfg[2] -> bit 1, cfg[3] -> bit 2,
+	 *     cfg[5] -> bits 12..13, cfg[4] -> bits 16..17, plus a built-in
 	 *     0x6800000;
-	 *   mipiCtrl_Init (0x1a38c), вторая команда 0x40036954 —
-	 *     cfg[2] = число линий, допустимы только 1, 2 и 4
-	 *     (ldrb r3,[r0,#2]; cmp r3,#4; cmpne (r3-1),#1; bhi отказ),
-	 *     cfg[1] -> регистр 0x28, размноженный по четырём байтам.
+	 *   mipiCtrl_Init (0x1a38c), second command 0x40036954 —
+	 *     cfg[2] = number of lanes, only 1, 2 and 4 are allowed
+	 *     (ldrb r3,[r0,#2]; cmp r3,#4; cmpne (r3-1),#1; bhi refusal),
+	 *     cfg[1] -> register 0x28, replicated over four bytes.
 	 *
-	 * Структуру заполняет драйвер сенсора (cv2003 — 0x3860c8):
-	 *   +0  = tbl.byte12        -> cfg[1] первой команды
+	 * The structure is filled by the sensor driver (cv2003 — 0x3860c8):
+	 *   +0  = tbl.byte12        -> cfg[1] of the first command
 	 *   +4  = WDR ? 1 : 0      -> cfg[2]
-	 *   +8  = 1 (константа)    -> cfg[3]
+	 *   +8  = 1 (constant)      -> cfg[3]
 	 *   +12 = 0                -> cfg[4]
 	 *   +16 = WDR ? 1 : 0      -> cfg[5]
-	 *   +20 = tbl.byte13       -> число линий во второй команде
-	 * Таблица режимов лежит в .bss, поэтому byte12/byte13 в образе нет:
-	 * число линий знает сам драйвер сенсора, а phy_mode подбирается. */
+	 *   +20 = tbl.byte13       -> number of lanes in the second command
+	 * The mode table is in .bss, so byte12/byte13 are not in the image:
+	 * the number of lanes is known to the sensor driver itself, and phy_mode is found by trial. */
 	uint8_t cfg[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	int fd, rc = 0;
 
-	/* Отдельный дескриптор — как у стока. */
+	/* A separate descriptor — as in stock. */
 	fd = open("/dev/isp", O_RDWR);
 	if (fd < 0) {
 		fprintf(stderr, "mipi: /dev/isp: %s\n", strerror(errno));
 		return -1;
 	}
 
-	cfg[1] = 0;			/* tbl.byte12, бит 0 */
-	cfg[2] = wdr ? 1 : 0;		/* бит 1 */
-	cfg[3] = 1;			/* константа стока, бит 2 */
-	cfg[4] = 0;			/* биты 16..17 */
-	cfg[5] = wdr ? 1 : 0;		/* биты 12..13 */
+	cfg[1] = 0;			/* tbl.byte12, bit 0 */
+	cfg[2] = wdr ? 1 : 0;		/* bit 1 */
+	cfg[3] = 1;			/* stock constant, bit 2 */
+	cfg[4] = 0;			/* bits 16..17 */
+	cfg[5] = wdr ? 1 : 0;		/* bits 12..13 */
 
 	if (ioctl(fd, ISP_IOC_MIPI_CFG_A, cfg) != 0) {
 		fprintf(stderr, "mipi: ioctl 0x%08x: %s\n",
 			ISP_IOC_MIPI_CFG_A, strerror(errno));
 		rc = -1;
 	} else {
-		/* Вторая команда — в тот же буфер, поверх первой.
-		 * cfg[1] уходит в регистр 0x28, размноженный по четырём
-		 * байтам (mipiCtrl_Init, 1a420..1a434). Его младший байт —
-		 * код скорости передачи: mipi_proc_show (19c44) читает тот
-		 * же регистр и ищет код в таблице из 12 записей
-		 * (.rodata+0x2a9c). Живой сток держит 800~999 Mbps = код 9,
-		 * что сходится с 1920x1080@25, 10 бит, одна линия. */
+		/* The second command goes into the same buffer, on top of the first.
+		 * cfg[1] goes to register 0x28, replicated over four
+		 * bytes (mipiCtrl_Init, 1a420..1a434). Its low byte is
+		 * the data rate code: mipi_proc_show (19c44) reads the same
+		 * register and looks the code up in a table of 12 entries
+		 * (.rodata+0x2a9c). A live stock holds 800~999 Mbps = code 9,
+		 * which agrees with 1920x1080@25, 10 bit, one lane. */
 		cfg[1] = (uint8_t)rate_code;
 		cfg[2] = (uint8_t)lanes;	/* tbl.byte13 */
 
@@ -284,11 +284,11 @@ int isp_mipi_init(unsigned lanes, unsigned rate_code, int wdr)
 	return rc;
 }
 
-/* Запустить ISP в драйвере — стоковый первый шаг isp_core_init. */
+/* Start the ISP in the driver — the stock first step of isp_core_init. */
 int isp_core_driver_start(int ispfd)
 {
-	/* Буфер сток передаёт, но команда без размера, и драйвер его не читает;
-	 * передаём валидный указатель, чтобы ядро точно ничего не трогало. */
+	/* Stock passes a buffer, but the command has no size and the driver does not read it;
+	 * we pass a valid pointer so that the kernel definitely touches nothing. */
 	uint32_t dummy = 0;
 
 	if (ioctl(ispfd, ISP_IOC_START, &dummy) != 0) {
@@ -302,8 +302,8 @@ int isp_core_driver_start(int ispfd)
 
 int isp_sensor_arm(int ispfd)
 {
-	/* Ровно тот ioctl, что стоит в isp_core_resume перед Isp_PkgEnable.
-	 * Аргумент стоку не важен (в r2 остаётся адрес его буфера), передаём 0. */
+	/* Exactly the ioctl that stands in isp_core_resume before Isp_PkgEnable.
+	 * The argument does not matter to stock (r2 keeps the address of its buffer), we pass 0. */
 	if (ioctl(ispfd, ISP_IOC_ARM_VI, 0) != 0) {
 		fprintf(stderr, "сенсор: ioctl 0x%04x: %s\n", ISP_IOC_ARM_VI,
 			strerror(errno));

@@ -1,4 +1,4 @@
-// Декомпилирует заданные функции в Си и пишет в файл.
+// Decompiles the given functions into C and writes to a file.
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
 import ghidra.program.model.listing.*;

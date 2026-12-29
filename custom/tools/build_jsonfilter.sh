@@ -1,23 +1,23 @@
 #!/bin/sh
-# jsonfilter для этой камеры — ROADMAP этап 3.1. Обёртка над общим
-# ipcam-core/tools/build_jsonfilter.sh: задаёт тулчейн, каталог архивов и вывод.
+# jsonfilter for this camera — ROADMAP stage 3.1. Wrapper over the common
+# ipcam-core/tools/build_jsonfilter.sh: sets the toolchain, archive directory and output.
 #
-#   custom/tools/build_jsonfilter.sh            сборка в контейнере openipc-build:24.04
-#   custom/tools/build_jsonfilter.sh --inner    то же без контейнера (вызывается внутри него)
+#   custom/tools/build_jsonfilter.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_jsonfilter.sh --inner    the same without a container (called inside it)
 #
-# Зачем: без jsonfilter `cgi-bin/api` отвечает 500, то есть вся страница управления
-# (этап 4.7) не работает. Что это за утилита, какие на неё правки и почему — в шапке
-# общего скрипта и в ipcam-core/doc/runtime.md.
+# Why: without jsonfilter `cgi-bin/api` answers 500, that is, the whole control page
+# (stage 4.7) does not work. What this utility is, what patches it has and why — in the header of
+# the common script and in ipcam-core/doc/runtime.md.
 #
-# Тулчейн — hard-float musl от V851SE, тот же, что у build_static.sh, и по той же причине:
-# json-c линкуется статически, libc берётся из тулчейна, со стоковыми .so и библиотеками
-# SDK утилита не линкуется — ABI приложения (этап 4.2, soft-float) её не касается.
+# The toolchain is hard-float musl from V851SE, the same as for build_static.sh, and for the same reason:
+# json-c is linked statically, libc is taken from the toolchain, the utility is not linked with stock .so
+# or SDK libraries — the application ABI (stage 4.2, soft-float) does not concern it.
 #
-# Исходники — архивы в ../openipc_v851se/sdk/dl (в git не идут, уже скачаны там;
-# sha256 проверяет сам общий скрипт). Если каталога нет — ссылки на загрузку в его шапке.
+# Sources are the archives in ../openipc_v851se/sdk/dl (not in git, already downloaded there;
+# sha256 is checked by the common script itself). If the directory is missing — download links are in its header.
 #
-# Результат: custom/app/out/sd/custom/bin/jsonfilter. Метку сборки `compact-2` проверяет
-# custom/tools/deploy.sh при заливке.
+# Result: custom/app/out/sd/custom/bin/jsonfilter. The `compact-2` build mark is checked by
+# custom/tools/deploy.sh during upload.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
@@ -41,13 +41,13 @@ fi
 [ -n "$V851" ] || { echo "не найден openipc_v851se: задайте V851=<путь>" >&2; exit 1; }
 export PATH="$V851/firmware/output/host/bin:$PATH"
 
-# OPT — умолчание общего скрипта (armv7-a + neon-vfpv4, hard-float, tune под Cortex-A7:
-# FH8852V201 — именно A7, как и V851SE) ПЛЮС -static, и это здесь обязательно.
-# У V851SE та же утилита собирается динамической: там rootfs от OpenIPC, то есть musl, и
-# её ld-musl-armhf.so.1 на месте. Здесь rootfs стоковый, на uClibc 0.9.33.2 (doc/stock-firmware.md →
-# «Тулчейны и ABI»), и musl-загрузчика в нём нет вообще — динамический бинарник
-# не запустится ("not found"). Поэтому линкуем статически, как busybox и dropbear.
-# OPT общий скрипт подставляет и в компиляцию, и в линковку — отдельного ключа не нужно.
+# OPT is the common script's default (armv7-a + neon-vfpv4, hard-float, tune for Cortex-A7:
+# FH8852V201 is precisely an A7, like V851SE) PLUS -static, which is mandatory here.
+# On V851SE the same utility is built dynamic: there the rootfs is from OpenIPC, that is, musl, and
+# its ld-musl-armhf.so.1 is in place. Here the rootfs is stock, on uClibc 0.9.33.2 (doc/stock-firmware.md →
+# "Toolchains and ABI"), and there is no musl loader in it at all — a dynamic binary
+# will not start ("not found"). So we link statically, like busybox and dropbear.
+# The common script substitutes OPT both into compilation and linking — no separate switch needed.
 CROSS=arm-openipc-linux-musleabihf- \
 OPT="-Os -pipe -march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffunction-sections -fdata-sections -static" \
 DL=$V851/sdk/dl \

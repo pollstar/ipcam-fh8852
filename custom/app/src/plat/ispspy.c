@@ -1,9 +1,9 @@
-/* Перехват ioctl для стокового ipcam: снимаем эталонную последовательность команд к
- * /dev/isp. Подключается через LD_PRELOAD, ничего не меняет — только пишет лог.
+/* ioctl interception for the stock ipcam: we take the reference sequence of commands to
+ * /dev/isp. Attached via LD_PRELOAD, changes nothing — only writes a log.
  *
- * Зачем: libispcore из OpenIPC (V1.1.0.P12) не сходится с драйвером (V1.1.1 17.0.x), и
- * обходить её придётся своими ioctl. Образец правильного обмена — сам ipcam, который с
- * этим драйвером работает штатно.
+ * Why: libispcore from OpenIPC (V1.1.0.P12) does not agree with the driver (V1.1.1 17.0.x), and
+ * it will have to be bypassed with our own ioctls. The model of a correct exchange is ipcam itself, which works
+ * normally with this driver.
  */
 #define _GNU_SOURCE
 #include <stdarg.h>
@@ -51,7 +51,7 @@ int ioctl(int fd, unsigned long request, ...)
         setvbuf(log_fp, NULL, _IOLBF, 0);
     }
 
-    /* Снимок аргумента ДО вызова: для команд записи важно, что отправлено. */
+    /* A copy of the argument BEFORE the call: for write commands what was sent matters. */
     uint32_t before[16];
     const unsigned words = IOC_SIZE(request) / 4 > 16 ? 16 : IOC_SIZE(request) / 4;
     if (arg && words)

@@ -1,23 +1,23 @@
-# CV2003 (MIPI, 1 lane) — регистровые последовательности из ipcam
-# Источник: appfs/bin/ipcam.lzma -> Sensor_Cfg_CV2003_MIPI_*, таблица режимов @0x5b8fb0
-# Шина: /dev/i2c-0, slave 7-bit 0x35 (или 0x36), reg 16 бит, data 8 бит
-# Chip ID: reg 0x307a == 0x02 или 0x20, reg 0x3138 == 0x03
+# CV2003 (MIPI, 1 lane) — register sequences from ipcam
+# Source: appfs/bin/ipcam.lzma -> Sensor_Cfg_CV2003_MIPI_*, mode table @0x5b8fb0
+# Bus: /dev/i2c-0, slave 7-bit 0x35 (or 0x36), reg 16 bit, data 8 bit
+# Chip ID: reg 0x307a == 0x02 or 0x20, reg 0x3138 == 0x03
 #
-# Поля ISP_VI_ATTR_S для каждого режима взяты не из этих таблиц, а из статических структур
-# стокового ipcam (@0x5b8f48..0x5b8f90, по 24 байта), на которые ссылается таблица режимов
-# @0x5b8fb0 — то есть это ровно то, что стоковый get_vi_attr отдаёт в ISP:
+# The ISP_VI_ATTR_S fields for each mode are taken not from these tables but from static structures
+# of the stock ipcam (@0x5b8f48..0x5b8f90, 24 bytes each), which the mode table
+# @0x5b8fb0 refers to — that is, this is exactly what the stock get_vi_attr gives to the ISP:
 #
-#   режим     WndHeight(VTS)  WndWidth  Input/Pic      FrameRate  BayerType
+#   mode      WndHeight(VTS)  WndWidth  Input/Pic      FrameRate  BayerType
 #   1080P15        1125          5000    1920x1080         15         0
 #   1080P20        1125          3000    1920x1080         20         0
 #   1080P25        1350          2500    1920x1080         25         0
 #   1080P30        1125          5141    1920x1080         30         0
 #
-# «WndWidth» вопреки имени — НЕ ширина кадра (она в Input/PicWidth = 1920), а период строки
-# в тактах; это и есть то, что ниже в комментариях режимов названо «поле2». Ширину окна
-# ISP не из него берёт, так что путать их нельзя.
+# "WndWidth", despite its name, is NOT the frame width (that is in Input/PicWidth = 1920) but the line period
+# in clocks; this is what the mode comments below call "field2". The ISP does not take the window
+# width from it, so the two must not be confused.
 
-[1080P15]  # 1920x1080@15, VTS=1125 (полустроки 2250), поле2=5000
+[1080P15]  # 1920x1080@15, VTS=1125 (half-lines 2250), field2=5000
 0x3300 0x03
 0x3422 0xbf
 0x3401 0x00
@@ -69,9 +69,9 @@
 0x303f 0x04
 0x3908 0x36
 0x390a 0x02
-0x3000 0x00   # конец таблицы (стоп/старт стрима)
+0x3000 0x00   # end of table (stream stop/start)
 
-[1080P20]  # 1920x1080@20, VTS=1125 (полустроки 2250), поле2=3000
+[1080P20]  # 1920x1080@20, VTS=1125 (half-lines 2250), field2=3000
 0x3300 0x03
 0x3422 0xbf
 0x3401 0x00
@@ -123,9 +123,9 @@
 0x303f 0x04
 0x3908 0x36
 0x390a 0x02
-0x3000 0x00   # конец таблицы (стоп/старт стрима)
+0x3000 0x00   # end of table (stream stop/start)
 
-[1080P25]  # 1920x1080@25, VTS=1350 (полустроки 2700), поле2=2500
+[1080P25]  # 1920x1080@25, VTS=1350 (half-lines 2700), field2=2500
 0x3300 0x03
 0x3422 0xbf
 0x3401 0x00
@@ -177,9 +177,9 @@
 0x3037 0x04
 0x3908 0x51
 0x390a 0x02
-0x3000 0x00   # конец таблицы (стоп/старт стрима)
+0x3000 0x00   # end of table (stream stop/start)
 
-[1080P30]  # 1920x1080@30, VTS=1125 (полустроки 2250), поле2=5141
+[1080P30]  # 1920x1080@30, VTS=1125 (half-lines 2250), field2=5141
 0x3300 0x03
 0x3422 0xbf
 0x3401 0x00
@@ -231,4 +231,4 @@
 0x3037 0x04
 0x3908 0x51
 0x390a 0x02
-0x3000 0x00   # конец таблицы (стоп/старт стрима)
+0x3000 0x00   # end of table (stream stop/start)

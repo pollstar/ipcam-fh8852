@@ -1,9 +1,9 @@
-# CV2003: таблица аналогового усиления (индекс регистра 0x3154 -> усиление в U.6)
-# Источник: стоковый ipcam, статический массив @0x5b9008, 16-битные записи,
-# терминатор 0xffff. Используется set_sns_gain: по запрошенному усилению ищется
-# первый индекс i, для которого tbl[i] <= gain < tbl[i+1]; i пишется в 0x3154,
-# а остаток (gain>>5, зажатый в 0x40..0x400) идёт цифровым усилением в 0x314d/0x314c.
-# Записей: 249. Значения в U.6 (0x40 = x1.0).
+# CV2003: analog gain table (register 0x3154 index -> gain in U.6)
+# Source: stock ipcam, static array @0x5b9008, 16-bit entries,
+# terminator 0xffff. Used by set_sns_gain: for the requested gain it finds the
+# first index i for which tbl[i] <= gain < tbl[i+1]; i is written to 0x3154,
+# and the remainder (gain>>5, clamped to 0x40..0x400) goes as digital gain into 0x314d/0x314c.
+# Entries: 249. Values in U.6 (0x40 = x1.0).
 
   0 0x0040   # x1.000
   1 0x0040   # x1.000

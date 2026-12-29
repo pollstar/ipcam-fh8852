@@ -1,23 +1,23 @@
 /*
- * hal_npu.c — нейроускоритель ST426-8M через nna.ko.
+ * hal_npu.c — neural accelerator of ST426-8M through nna.ko.
  *
- * nna.ko (/dev/nna) — собственный ускоритель Fullhan, исполняет model/persondet.nbg.
- * Расширение .nbg совпадает с VeriSilicon, но формат свой: с V851SE (VIPLite) модели не
- * взаимозаменяемы. Класс один — человек, вход 512x288 RGB888.
+ * nna.ko (/dev/nna) is Fullhan's own accelerator, it runs model/persondet.nbg.
+ * The .nbg extension coincides with VeriSilicon, but the format is its own: models are not
+ * interchangeable with V851SE (VIPLite). One class — person, input 512x288 RGB888.
  *
- * Это не YOLO, src/core/yolo.c сюда не подходит. Выход — 4 пары тензоров uint8 «класс, рамка»
- * (масштаб 0.0627451, ноль 96), якоря квадратные, всего 12240:
- *   сетка 32x18: 24 px (плотность 4x4) и 48 px (2x2); сетка 16x9: 96 px (2x2) и 192 px (1).
- * NMS 0.35. Параметры лежат в секции 4 самой модели.
+ * This is not YOLO, src/core/yolo.c does not fit here. The output is 4 pairs of uint8 tensors "class, box"
+ * (scale 0.0627451, zero 96), square anchors, 12240 in total:
+ *   grid 32x18: 24 px (density 4x4) and 48 px (2x2); grid 16x9: 96 px (2x2) and 192 px (1).
+ * NMS 0.35. The parameters are in section 4 of the model itself.
  *
- * Кадр — канал 2 VPSS, 512x288, 4 байта на точку R, G, B, 0: физический адрес его буфера отдаётся сети напрямую, без копии (память у
- * канала своя, драйвер выделяет её в любом случае). Сток вместо этого привязывает канал к сети (FH_SYS_BindVpu2Nn),
- * и та считает каждый кадр; здесь частоту прогонов задаёт тот, кто зовёт hal_npu_run.
+ * The frame is VPSS channel 2, 512x288, 4 bytes per pixel R, G, B, 0: the physical address of its buffer is given to the network directly, without a copy (the
+ * channel has its own memory, the driver allocates it in any case). Stock instead binds the channel to the network (FH_SYS_BindVpu2Nn),
+ * and it computes every frame; here the run rate is set by whoever calls hal_npu_run.
  *
- * Свежесть кадра: get_chn_frame с ожиданием сбрасывает признак готовности и ждёт следующий кадр
- * (vpu_get_chn_frame), поэтому кадр, пролежавший с прошлого прогона, сюда не попадает.
+ * Frame freshness: get_chn_frame with waiting clears the readiness flag and waits for the next frame
+ * (vpu_get_chn_frame), so a frame left over from the previous run does not get in here.
  *
- * Буфер канала занят от hal_npu_run до hal_npu_release: сеть читает его, а потом из него же пишется кадр прогона.
+ * The channel buffer is busy from hal_npu_run to hal_npu_release: the network reads it, and then the frame of the run is written from it too.
  */
 #define LOG_TAG "npu"
 
@@ -41,12 +41,12 @@
 #include "plat/vpss_core.h"
 
 #define NPU_CHN 2u
-#define NPU_FPS 10              /* кадров в секунду в канале: быстрее 11 сеть всё равно не считает */
+#define NPU_FPS 10              /* frames per second in the channel: the network does not compute faster than 11 anyway */
 #define FRAME_WAIT_MS 300
 
 static struct {
     int up, chn, errs, held;
-    struct vpss_frame f;        /* кадр прогона, пока held */
+    struct vpss_frame f;        /* the frame of the run, while held */
     struct nna_net net;
 } s;
 
@@ -67,7 +67,7 @@ static int chn_up(void)
     s.chn = 1;
     if (vpss_set_vo_mode(NPU_CHN, VPSS_VO_RGB888) < 0 || vpss_set_frm_ctrl(NPU_CHN, NPU_FPS, 1) < 0)
         return -1;
-    return vpss_get_vi_attr(NULL);      /* включает открытые каналы (vpu_unfreeze_video) */
+    return vpss_get_vi_attr(NULL);      /* enables the open channels (vpu_unfreeze_video) */
 }
 
 int hal_npu_init(const char *model_path)
@@ -103,10 +103,10 @@ void hal_npu_deinit(void)
     s.up = 0;
     nna_down();
     if (was)
-        video_guard_arm();              /* сторож отпускает свою копию /dev/nna */
+        video_guard_arm();              /* the guard releases its copy of /dev/nna */
 }
 
-/* Конвейер один. */
+/* There is one pipeline. */
 int hal_npu_open(struct pipe *p)
 {
     (void)p;
@@ -138,7 +138,7 @@ int hal_npu_info(struct hal_npu_info *info)
     return 0;
 }
 
-/* У persondet.nbg класс один. */
+/* persondet.nbg has one class. */
 const char *hal_npu_label(int cls, char *buf, size_t size)
 {
     if (cls == 0)
@@ -198,7 +198,7 @@ void hal_npu_release(struct pipe *p)
     s.held = 0;
 }
 
-/* Строка RGBA → Y, а с чётных строк — ещё и UV (цветность берётся с левой верхней точки каждой четвёрки). */
+/* An RGBA line → Y, and from even lines also UV (chroma is taken from the top left pixel of each group of four). */
 static void row_nv12(const uint8_t *px, int w, uint8_t *y, uint8_t *uv)
 {
     for (int x = 0; x < w; x++, px += 4) {
@@ -212,8 +212,8 @@ static void row_nv12(const uint8_t *px, int w, uint8_t *y, uint8_t *uv)
     }
 }
 
-/* Кадр прогона. Адрес дал драйвер, это обычная видеопамять: читать её через /dev/mem безопасно. Отображение без кэша,
- * поэтому строка сначала копируется целиком: memcpy читает блоками. */
+/* The frame of the run. The driver gave the address, this is ordinary video memory: reading it through /dev/mem is safe. The mapping is uncached,
+ * so a line is first copied as a whole: memcpy reads in blocks. */
 int hal_npu_frame(struct pipe *p, FILE *f)
 {
     int w = s.net.w, h = s.net.h, fd, rc = -1;

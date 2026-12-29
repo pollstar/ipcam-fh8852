@@ -1,22 +1,22 @@
-/* Создан custom/tools/gen_isp_nr.py — руками не править.
+/* Created by custom/tools/gen_isp_nr.py — do not edit by hand.
  *
- * Регистры шумоподавления и резкости, как их считают регуляторы стока
- * (blc, nr2d, nr3d, gb, cnr, ynr, dpc, apc, purple, fc, cfa) из заводских профилей сенсора:
- * дневного и ночного. Получены исполнением кода стока в эмуляторе, см. генератор. */
+ * Noise reduction and sharpness registers as the stock controllers compute them
+ * (blc, nr2d, nr3d, gb, cnr, ynr, dpc, apc, purple, fc, cfa) from the factory sensor profiles:
+ * day and night. Obtained by executing the stock code in an emulator, see the generator. */
 #ifndef ISP_NR_STOCK_H
 #define ISP_NR_STOCK_H
 #include <stdint.h>
 
 #define NR_GAINS 11
 #define NR_INTTS 5
-/* усиление U.6 и выдержка в строках, для которых сняты наборы */
+/* gain U.6 and exposure time in lines for which the sets were taken */
 static const uint16_t nr_gain_grid[NR_GAINS] = { 64, 91, 128, 181, 256, 362, 512, 724, 1024, 1448, 2048 };
 static const uint16_t nr_intt_grid[NR_INTTS] = { 168, 337, 675, 1012, 1340 };
 
 struct nr_reg { uint16_t reg; uint32_t mask; };
 struct nr_fix { uint16_t reg; uint32_t mask, val; };
-/* fix — не зависят от режима; greg/gval — от усиления: gval[g * ngreg + i];
- * breg/bval — от усиления и выдержки: bval[(t * NR_GAINS + g) * nbreg + i] */
+/* fix — independent of the mode; greg/gval — depend on gain: gval[g * ngreg + i];
+ * breg/bval — depend on gain and exposure time: bval[(t * NR_GAINS + g) * nbreg + i] */
 struct nr_set {
 	const struct nr_fix *fix; unsigned nfix;
 	const struct nr_reg *greg; const uint32_t *gval; unsigned ngreg;

@@ -1,15 +1,15 @@
-/* memdump — выгрузить область физической памяти в файл.
+/* memdump — dump a region of physical memory into a file.
  *
- * Нужен, чтобы снять кадр из буфера ЛЮБОГО приложения, в том числе
- * стокового, не вмешиваясь в его работу: адрес буфера виден в
- * /proc/driver/vpu, а дальше нужна только карта памяти.
+ * Needed to take a frame from the buffer of ANY application, including
+ * the stock one, without interfering with its work: the buffer address is visible in
+ * /proc/driver/vpu, and after that only the memory map is needed.
  *
- * Через dd из /dev/mem это не получается: ядро отдаёт такие области
- * только по mmap, и dd читает ноль байт без признака ошибки.
+ * This can't be done with dd from /dev/mem: the kernel gives such regions
+ * only via mmap, and dd reads zero bytes with no sign of an error.
  *
- * Только чтение. Поверх стока безопасен.
+ * Read only. Safe on top of stock.
  *
- *   memdump <физадрес> <длина> <файл>
+ *   memdump <physaddr> <length> <file>
  */
 #include <stdio.h>
 #include <stdlib.h>

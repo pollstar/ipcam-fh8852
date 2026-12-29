@@ -1,37 +1,37 @@
 /*
- * isp_iq.c — заводской профиль картинки сенсора: гамма и DRC.
+ * isp_iq.c — the factory picture profile of the sensor: gamma and DRC.
  *
- * Сток держит настройку изображения не в коде, а в файле
- * sensor/<сенсор>_attr.hex (ещё _night_ и _whitelight_). Это блок параметров
- * isp_core целиком, 0x1378 байт, под XOR с ключом в 16 байт. API_ISP_LoadIspParam
- * копирует его в блок, и регуляторы *_ctrl_run каждый кадр считают из него
- * регистры под текущее усиление. Таблицы isp_regs_stock.h — встроенные значения
- * Ispp_Init/Ispf_Init, профиля в них нет: с ними обе гаммы сильные и идут подряд
- * (0.125 -> 0.42 дважды), отчего кадр белёсый.
+ * Stock keeps the image tuning not in code but in the file
+ * sensor/<sensor>_attr.hex (also _night_ and _whitelight_). It is the whole
+ * isp_core parameter block, 0x1378 bytes, XORed with a 16-byte key. API_ISP_LoadIspParam
+ * copies it into the block, and every frame the *_ctrl_run controllers compute from it
+ * the registers for the current gain. The isp_regs_stock.h tables are the built-in values of
+ * Ispp_Init/Ispf_Init, they contain no profile: with them both gammas are strong and come one after the other
+ * (0.125 -> 0.42 twice), which is why the frame is washed out.
  *
- * Здесь повторены два регулятора стока, по декомпиляции (doc/disasm/c):
+ * Two stock controllers are reproduced here, from the decompilation (doc/disasm/c):
  *
- *   gamma_ctrl_run + get_gamma   кривые уходят драйверу командой 0x40046924,
- *                                он заливает их в прерывании кадра и сам ставит
- *                                биты обхода 2 и 8 регистра 0x2c
- *   drc_ctrl_run + getDrcCurve   регистры 0x594..0x600 по усилению, кривая —
- *                                командой 0x40016923 (129 слов в 0x690)
+ *   gamma_ctrl_run + get_gamma   the curves go to the driver with command 0x40046924,
+ *                                it uploads them in the frame interrupt and itself sets
+ *                                bypass bits 2 and 8 of register 0x2c
+ *   drc_ctrl_run + getDrcCurve   registers 0x594..0x600 by gain, the curve —
+ *                                with command 0x40016923 (129 words into 0x690)
  *
- * и два регулятора цвета:
+ * and two colour controllers:
  *
- *   ccm_ctrl_run                 матрица цветокоррекции (0xa30..0xa44): в профиле
- *                                их четыре, под разный свет, сток смешивает две
- *                                соседние по положению, найденному автобалансом
- *   yc_ctrl_run                  насыщенность, её потолок и контраст по усилению
- *                                (0xe00, 0xe08), усиления U и V
+ *   ccm_ctrl_run                 the colour correction matrix (0xa30..0xa44): the profile
+ *                                has four of them, for different light, stock blends two
+ *                                adjacent ones by the position found by auto white balance
+ *   yc_ctrl_run                  saturation, its ceiling and contrast by gain
+ *                                (0xe00, 0xe08), U and V gains
  *
- * Не повторён setStatWindowSize (окна статистики DRC, 0x604..0x62c): там стоят
- * значения, снятые с живого стока (isp_extra_regs в isp_core.c). Они отличаются
- * от тех, что дал бы профиль (сетка 9x16 вместо 29x51), но согласованы между
- * собой.
+ * setStatWindowSize is not reproduced (DRC statistics windows, 0x604..0x62c): the values
+ * there were taken from a live stock (isp_extra_regs in isp_core.c). They differ
+ * from what the profile would give (a 9x16 grid instead of 29x51), but are consistent with
+ * each other.
  *
- * Смещения полей — в блоке параметров; их имена в SDK неизвестны, поэтому
- * названы по регулятору и смыслу.
+ * Field offsets are within the parameter block; their SDK names are unknown, so they
+ * are named by controller and meaning.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -50,7 +50,7 @@ static const uint8_t iq_key[16] = {
 	0xd5, 0xb6, 0x94, 0x1a, 0x10, 0x8a, 0xe9, 0xf1,
 };
 
-/* Биты включения модулей, байт 0x11 блока. */
+/* Module enable bits, byte 0x11 of the block. */
 #define IQ_EN_B		0x11u
 #define IQ_EN_CCM	0x02u
 #define IQ_EN_YIE	0x08u
@@ -58,31 +58,31 @@ static const uint8_t iq_key[16] = {
 #define IQ_EN_GAMMA	0x40u
 #define IQ_EN_DRC	0x80u
 
-/* Гамма. */
-#define IQ_GAMMA_MODE	0x591u	/* биты 0..1 режим, 2..3 выбор Y, 4..5 выбор C */
-#define IQ_GAMMA_Y_USER	0x59cu	/* 160 x u16, 10 бит */
+/* Gamma. */
+#define IQ_GAMMA_MODE	0x591u	/* bits 0..1 mode, 2..3 Y selection, 4..5 C selection */
+#define IQ_GAMMA_Y_USER	0x59cu	/* 160 x u16, 10 bit */
 #define IQ_GAMMA_C_USER	0x6dcu
-#define IQ_GAMMA_Y_CUR	0x81cu	/* кривые, с которыми профиль был снят */
+#define IQ_GAMMA_Y_CUR	0x81cu	/* the curves the profile was taken with */
 #define IQ_GAMMA_C_CUR	0x95cu
 #define GAMMA_BYTES	0x140u
 #define GAMMA_SEL_USER	3u
 #define REG_GAMMA_MODE	0xa78u
 #define GAMMA_MODE_BIT	0x10u
 
-/* Цвет. Матрица — 24 байта: девять знаковых 13-битных коэффициентов (512 = 1.0)
- * и три сдвига, по два в слове, как в регистрах. Белая точка — R/G и B/G серого
- * под тем светом, для которого матрица снята, 4096 = 1.0; идут от холодного
- * света к тёплому. Наши замеры серой стены (isp_awb.c: 0.49/0.57 и 0.70/0.46)
- * ложатся между второй и третьей. */
+/* Colour. The matrix is 24 bytes: nine signed 13-bit coefficients (512 = 1.0)
+ * and three shifts, two per word, as in the registers. The white point is R/G and B/G of grey
+ * under the light the matrix was taken for, 4096 = 1.0; they go from cold
+ * light to warm. Our measurements of a grey wall (isp_awb.c: 0.49/0.57 and 0.70/0.46)
+ * fall between the second and the third. */
 #define IQ_CCM		0x238u
 #define CCM_BYTES	24u
 #define CCM_COUNT	4u
 #define IQ_WP		0x210u	/* 4 x (u16 R/G, u16 B/G) */
 #define REG_CCM		0xa30u
 
-#define IQ_YIE_FLAGS	0x4c0u	/* бит 0 контраст по усилению, бит 2 яркость */
-#define IQ_CIE_FLAGS	0x4e0u	/* бит 0 насыщенность по усилению, выше — поворот тона */
-#define IQ_CIE_MODE	0x4e4u	/* бит 0 таблица цветности, 2 порог, 3 потолок по усилению */
+#define IQ_YIE_FLAGS	0x4c0u	/* bit 0 contrast by gain, bit 2 brightness */
+#define IQ_CIE_FLAGS	0x4e0u	/* bit 0 saturation by gain, higher bits hue rotation */
+#define IQ_CIE_MODE	0x4e4u	/* bit 0 chroma table, 2 threshold, 3 ceiling by gain */
 #define REG_YIE		0xe00u
 #define REG_SAT		0xe08u
 #define REG_CHROMA	0xe0cu
@@ -90,7 +90,7 @@ static const uint8_t iq_key[16] = {
 
 /* DRC. */
 #define IQ_DRC_FLAGS	0xc34u
-#define DRC_BY_GAIN	0x01u	/* таблицы по усилению вместо одиночных значений */
+#define DRC_BY_GAIN	0x01u	/* per-gain tables instead of single values */
 #define DRC_SIDE	0x02u
 #define DRC_USER_CURVE	0x04u
 #define DRC_ENABLE	0x80u
@@ -100,13 +100,13 @@ static const uint8_t iq_key[16] = {
 #define ISP_IOC_DRC_CURVE 0x40016923u
 #define ISP_IOC_GAMMA	  0x40046924u
 
-/* Что ждёт драйвер (isp_ioctl: copy_from_user 0x28c и 0x208). Последнее слово —
- * признак «есть новое»: прерывание кадра видит его, заливает и сбрасывает. */
+/* What the driver expects (isp_ioctl: copy_from_user 0x28c and 0x208). The last word is
+ * the "there is new data" flag: the frame interrupt sees it, uploads and clears it. */
 struct drv_gamma {
 	uint8_t  y[GAMMA_BYTES];
 	uint8_t  c[GAMMA_BYTES];
-	uint32_t y_on;		/* 0 -> драйвер ставит обход YGAMMA (0x2c бит 8) */
-	uint32_t c_on;		/* 0 -> обход CGAMMA (0x2c бит 2) */
+	uint32_t y_on;		/* 0 -> the driver sets the YGAMMA bypass (0x2c bit 8) */
+	uint32_t c_on;		/* 0 -> CGAMMA bypass (0x2c bit 2) */
 	uint32_t update;
 };
 
@@ -115,15 +115,15 @@ struct drv_drc {
 	uint32_t update;
 };
 
-/* Два профиля: дневной и ночной (под ИК). iq смотрит на действующий; все регуляторы читают через него.
- * Ночной необязателен: без него ночью остаётся дневная настройка. */
+/* Two profiles: day and night (under IR). iq points at the active one; all controllers read through it.
+ * The night one is optional: without it the day tuning stays at night. */
 static uint8_t iq_buf[2][IQ_SIZE];
 static int iq_have[2];
 static const uint8_t *iq = iq_buf[0];
-static int iq_night;		/* действует ночной */
-static int iq_ok;		/* дневной загружен: профиль вообще в работе */
+static int iq_night;		/* the night one is active */
+static int iq_ok;		/* the day one is loaded: the profile is in use at all */
 
-/* Память регуляторов «что уже записано». Сбрасывается при смене профиля, чтобы всё встало заново. */
+/* The controllers' memory of "what has already been written". Reset on a profile change, so that everything is set anew. */
 static struct {
 	unsigned ccm_idx, ccm_pos;
 	int nr_g, nr_t;
@@ -157,7 +157,7 @@ int isp_iq_load(const char *path, int night)
 	}
 	for (i = 0; i < sizeof buf; i++)
 		buf[i] ^= iq_key[i % sizeof iq_key];
-	/* Та же проверка, что в API_ISP_LoadIspParam: старшее полуслово версии. */
+	/* The same check as in API_ISP_LoadIspParam: the upper half-word of the version. */
 	if (buf[2] != 1 || buf[3] != 0) {
 		fprintf(stderr, "iq: %s: не профиль (версия %02x%02x)\n", path, buf[3], buf[2]);
 		return -1;
@@ -177,14 +177,14 @@ int isp_iq_loaded(void)
 	return iq_ok;
 }
 
-/* Цель автоэкспозиции в единицах нашего замера (isp_ae.c: линейное среднее сетки,
- * 10 бит).
+/* Auto exposure target in units of our metering (isp_ae.c: linear mean of the grid,
+ * 10 bit).
  *
- * У стока опорная яркость — байт 0x38 (getStaticLumaRef), шкала 0..255, а замер
- * ae_metering — корень: isqrt(X << 12) >> 4, где X — 12-битная линейная яркость.
- * Отсюда X = ref^2 / 16, в наших 10 битах — ref^2 / 64: для дневных 94 выходит
- * 138. Прежняя цель 40 подбиралась под встроенные гаммы, поднимавшие сигнал
- * дважды; с гаммой профиля кадр на ней тёмный (медиана 48 из 255). */
+ * In stock the reference brightness is byte 0x38 (getStaticLumaRef), scale 0..255, while the
+ * ae_metering measurement is a root: isqrt(X << 12) >> 4, where X is the 12-bit linear brightness.
+ * Hence X = ref^2 / 16, in our 10 bits ref^2 / 64: for the daytime 94 this gives
+ * 138. The previous target 40 was tuned to the built-in gammas, which boosted the signal
+ * twice; with the profile gamma the frame is dark at it (median 48 out of 255). */
 unsigned isp_iq_ae_target(void)
 {
 	unsigned ref = iq[0x38];
@@ -192,8 +192,8 @@ unsigned isp_iq_ae_target(void)
 	return iq_ok && ref ? ref * ref / 64 : 0;
 }
 
-/* Стоковые interpolate (0x3582f0) и gainMapping (0x358418) для байтовых таблиц:
- * 12 значений на усиления 1x, 2x .. 2048x (U.6), между соседними — прямая. */
+/* The stock interpolate (0x3582f0) and gainMapping (0x358418) for byte tables:
+ * 12 values for gains 1x, 2x .. 2048x (U.6), a straight line between neighbours. */
 static unsigned by_gain(unsigned tab, unsigned gain)
 {
 	unsigned li = 0, g;
@@ -219,7 +219,7 @@ static void rmw(uint32_t off, uint32_t mask, uint32_t val)
 	isp_core_write(off, (isp_core_read(off) & ~mask) | (val & mask));
 }
 
-/* drc_ctrl_run без окон статистики. */
+/* drc_ctrl_run without statistics windows. */
 static void drc_by_gain(unsigned gain)
 {
 	int tab = iq[IQ_DRC_FLAGS] & DRC_BY_GAIN;
@@ -282,7 +282,7 @@ static void drc_by_gain(unsigned gain)
 	isp_core_write(0x600, side_lo | side_hi << 16);
 }
 
-/* yc_ctrl_run: yie_ctrl и cie_ctrl. */
+/* yc_ctrl_run: yie_ctrl and cie_ctrl. */
 static void color_by_gain(unsigned gain)
 {
 	if (iq[IQ_EN_B] & IQ_EN_YIE) {
@@ -299,9 +299,9 @@ static void color_by_gain(unsigned gain)
 	}
 }
 
-/* Постоянная часть cie_ctrl. Бит 0 регистра 0xe0c (таблица цветности) не
- * трогаем: таблицы у нас нет, а сам бит занят под ч/б режим (isp_core_mono).
- * Поворот тона (старшие биты 0x4e0) в профилях cv2003 нулевой и не повторён. */
+/* The constant part of cie_ctrl. We don't touch bit 0 of register 0xe0c (chroma table):
+ * we have no table, and the bit itself is taken by black-and-white mode (isp_core_mono).
+ * Hue rotation (upper bits of 0x4e0) is zero in the cv2003 profiles and is not reproduced. */
 static void color_static(void)
 {
 	unsigned u = iq[0x4e2], v = iq[0x4e3];
@@ -321,7 +321,7 @@ static int s13(unsigned v)
 	return v & 0x1000 ? (int)(v & 0x1fff) - 0x2000 : (int)(v & 0x1fff);
 }
 
-/* ccm_ColorCorrection (0x361e7c): смесь двух матриц, вес правой pos из 256. */
+/* ccm_ColorCorrection (0x361e7c): a blend of two matrices, the weight of the right one is pos out of 256. */
 static void ccm_mix(unsigned left, unsigned right, unsigned pos)
 {
 	unsigned i;
@@ -343,13 +343,13 @@ static void ccm_mix(unsigned left, unsigned right, unsigned pos)
 	}
 }
 
-/* Место текущего света между белыми точками профиля.
+/* The place of the current light between the white points of the profile.
  *
- * Сток ищет его своим автобалансом (calcCTPos) в собственных координатах; у нас
- * автобаланс свой, и от него есть только усиления. Но усиления — это обратные
- * R/G и B/G серого, а их отношение (R/G)/(B/G) = b_gain/r_gain растёт от
- * холодного света к тёплому монотонно: у точек cv2003 это 0.37, 0.79, 1.44,
- * 2.57. По нему и интерполируем. */
+ * Stock finds it with its own auto white balance (calcCTPos) in its own coordinates; our
+ * auto balance is our own, and all we get from it is gains. But the gains are the inverses of
+ * R/G and B/G of grey, and their ratio (R/G)/(B/G) = b_gain/r_gain grows monotonically from
+ * cold light to warm: for the cv2003 points it is 0.37, 0.79, 1.44,
+ * 2.57. That is what we interpolate by. */
 static void ccm_by_wb(unsigned r_gain, unsigned b_gain)
 {
 	unsigned q[CCM_COUNT], cur, i, pos;
@@ -372,7 +372,7 @@ static void ccm_by_wb(unsigned r_gain, unsigned b_gain)
 		pos = 256;
 	else
 		pos = (cur - q[i]) * 256u / (q[i + 1] - q[i]);
-	/* Мелкие сдвиги веса глазу не видны, а запись на ходу — лишний риск. */
+	/* Small weight shifts are invisible to the eye, and writing on the fly is an extra risk. */
 	if (i == done.ccm_idx && pos + 8 > done.ccm_pos && pos < done.ccm_pos + 8)
 		return;
 	if (done.ccm_idx == ~0u)
@@ -394,12 +394,12 @@ static int send_gamma(int ispfd)
 	unsigned mode = iq[IQ_GAMMA_MODE] & 3;
 	unsigned sel_y = iq[IQ_GAMMA_MODE] >> 2 & 3, sel_c = iq[IQ_GAMMA_MODE] >> 4 & 3;
 
-	/* gamma_SetMode (0x363a54): 0 — обе выключены, 1 и 3 — обе включены,
-	 * 2 — только цветовая. Бит регистра стоит во всех режимах, кроме 1. */
+	/* gamma_SetMode (0x363a54): 0 — both off, 1 and 3 — both on,
+	 * 2 — colour only. The register bit is set in all modes except 1. */
 	if (mode)
 		rmw(REG_GAMMA_MODE, GAMMA_MODE_BIT, mode == 1 ? 0 : GAMMA_MODE_BIT);
-	/* Встроенных кривых стока (gamma_SetPreSetCurve) у нас нет; если профиль
-	 * просит их, берём ту, с которой он был снят. */
+	/* We don't have stock's built-in curves (gamma_SetPreSetCurve); if the profile
+	 * asks for them, we take the one it was taken with. */
 	memcpy(g.y, iq + (sel_y == GAMMA_SEL_USER ? IQ_GAMMA_Y_USER : IQ_GAMMA_Y_CUR), GAMMA_BYTES);
 	memcpy(g.c, iq + (sel_c == GAMMA_SEL_USER ? IQ_GAMMA_C_USER : IQ_GAMMA_C_CUR), GAMMA_BYTES);
 	g.y_on = mode == 1 || mode == 3;
@@ -418,8 +418,8 @@ static int send_drc_curve(int ispfd)
 {
 	struct drv_drc d;
 
-	/* Без своей кривой сток берёт встроенную; она уже залита таблицей
-	 * isp_gamma_regs (регистр 0x690), трогать нечего. */
+	/* Without a curve of its own stock takes the built-in one; it is already uploaded by the
+	 * isp_gamma_regs table (register 0x690), nothing to touch. */
 	if (!(iq[IQ_DRC_FLAGS] & DRC_USER_CURVE))
 		return 0;
 	memcpy(d.curve, iq + IQ_DRC_CURVE, DRC_CURVE_BYTES);
@@ -455,22 +455,22 @@ int isp_iq_start(int ispfd, unsigned gain)
 	return rc;
 }
 
-/* Шумоподавление и резкость.
+/* Noise reduction and sharpness.
  *
- * У стока это пять регуляторов (apc, ynr, cnr, nr2d, nr3d) и несколько мелких (битые пиксели, баланс
- * зелёных, пурпурная кайма), около тысячи строк с таблицами в .rodata. Переносить их руками — верный
- * способ ошибиться в формуле и ловить ошибку на глаз, поэтому код стока исполнен в эмуляторе с заводским
- * профилем, а сюда попали готовые значения регистров по сетке режимов (isp_nr_stock.h). Между узлами
- * берётся ближайший: шаг сетки — полступени, соседние наборы отличаются мало.
+ * In stock these are five controllers (apc, ynr, cnr, nr2d, nr3d) and several small ones (dead pixels, green
+ * balance, purple fringing), about a thousand lines with tables in .rodata. Porting them by hand is a sure
+ * way to get a formula wrong and hunt the error by eye, so the stock code was executed in an emulator with the factory
+ * profile, and here are the ready register values over a grid of modes (isp_nr_stock.h). Between nodes
+ * the nearest is taken: the grid step is half a stop, neighbouring sets differ little.
  *
- * Обходы модулей снимаются здесь же: со встроенными стартовыми значениями NR2D, NR3D и YNR стирали
- * фактуру, и isp_core_nr_by_gain их выключал; с заводскими они работают как у стока. */
+ * The module bypasses are removed here too: with the built-in starting values NR2D, NR3D and YNR wiped out
+ * texture, and isp_core_nr_by_gain switched them off; with the factory ones they work as in stock. */
 #define REG_BYPASS_A 0x028u
 #define BYPASS_A_NR (1u << 16 | 1u << 17)		/* NR3D, NR2D */
 #define REG_BYPASS_B 0x02cu
 #define BYPASS_B_NR (1u << 3 | 1u << 4 | 1u << 5)	/* YNR, CNR, APC */
 
-/* Ближайший узел сетки в логарифмической шкале: граница — среднее геометрическое соседей. */
+/* Nearest grid node on a logarithmic scale: the boundary is the geometric mean of the neighbours. */
 static unsigned nearest(const uint16_t *grid, unsigned n, unsigned v)
 {
 	unsigned i;
@@ -500,7 +500,7 @@ static void nr_apply(unsigned gain, unsigned intt)
 		for (i = 0; i < n->nbreg; i++)
 			rmw(n->breg[i].reg, n->breg[i].mask, n->bval[(t * NR_GAINS + g) * n->nbreg + i]);
 	if (!bypass_off) {
-		/* обходы — после значений, чтобы модуль не поработал кадр на старых */
+		/* bypasses come after the values, so that a module does not run a frame on the old ones */
 		rmw(REG_BYPASS_A, BYPASS_A_NR, 0);
 		rmw(REG_BYPASS_B, BYPASS_B_NR, 0);
 		bypass_off = 1;
@@ -525,12 +525,12 @@ void isp_iq_by_gain(unsigned gain, unsigned intt)
 		drc_by_gain(gain);
 }
 
-/* Смена профиля на ходу: день <-> ночь под ИК.
+/* Profile change on the fly: day <-> night under IR.
  *
- * Сток при переключении просто загружает другой файл в тот же блок (API_ISP_LoadIspParam), и регуляторы
- * со следующего кадра считают по нему. У нас то же: переставить указатель, забыть «что уже записано» и
- * пройти запуск заново — гамма, кривая DRC и статические регистры встанут сразу, остальное доберёт
- * isp_iq_by_gain. Матрицу цвета вернёт isp_iq_by_wb: ночью кадр ч/б, и её никто не трогает. */
+ * On switching stock simply loads another file into the same block (API_ISP_LoadIspParam), and the controllers
+ * compute from it from the next frame on. We do the same: move the pointer, forget "what has already been written" and
+ * go through the start again — gamma, the DRC curve and the static registers are set at once, the rest is picked up by
+ * isp_iq_by_gain. The colour matrix will be restored by isp_iq_by_wb: at night the frame is black-and-white and nobody touches it. */
 int isp_iq_set_night(int ispfd, int night, unsigned gain, unsigned intt)
 {
 	night = !!night;

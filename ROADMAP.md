@@ -1,244 +1,246 @@
+**English** | [Русский](ROADMAP.ru.md)
+
 # ROADMAP — ST426-8M (Fullhan FH8852V201)
 
-Рабочий план и отметки о выполнении. Факты по железу, разметке флеша и способам доступа —
-в [README.md](README.md); сюда дублировать не нужно, только ссылаться.
+Working plan and progress notes. Facts about the hardware, flash layout and access methods are
+in [README.md](README.md); no need to duplicate them here, only link to them.
 
-Легенда: ☐ не начато · ◑ в работе · ✅ сделано.
+Legend: ☐ not started · ◑ in progress · ✅ done.
 
 ---
 
-## Этап 0 — Дамп флеша ✅
+## Stage 0 — Flash dump ✅
 
-- [x] Поймать U-Boot по UART, прервать autoboot (пробел/Ctrl+C, `bootdelay=1`).
-- [x] Определить SoC (`chipinfo` → **Fullhan FH8852V201**, не cv610), флеш (`sf probe` → NOR 8 МБ), RAM, разметку (`printenv`).
-- [x] Подготовить SD (MBR + FAT32; exFAT U-Boot не читает).
-- [x] Снять полный дамп: `sf read 0xa1000000 0 0x800000` → `fatwrite mmc 0:1 ... full.bin 0x800000`.
-- [x] Проверить целостность: `crc32` до записи и после `fatload` совпали (`afa92601`).
-- [x] Скопировать на ПК → `dump/full.bin` (+ `SHA256SUMS`).
+- [x] Catch U-Boot over UART, interrupt autoboot (space/Ctrl+C, `bootdelay=1`).
+- [x] Identify the SoC (`chipinfo` → **Fullhan FH8852V201**, not cv610), flash (`sf probe` → NOR 8 MB), RAM, layout (`printenv`).
+- [x] Prepare the SD card (MBR + FAT32; U-Boot does not read exFAT).
+- [x] Take a full dump: `sf read 0xa1000000 0 0x800000` → `fatwrite mmc 0:1 ... full.bin 0x800000`.
+- [x] Check integrity: `crc32` before writing and after `fatload` matched (`afa92601`).
+- [x] Copy to the PC → `dump/full.bin` (+ `SHA256SUMS`).
 
-Результат: см. doc/stock-firmware.md → «Разметка флеша», BUILD.md → «Дамп флеша».
+Result: see doc/stock-firmware.md → "Flash layout", BUILD.md → "Flash dump".
 
-## Этап 1 — Разбор стока ✅ — остался один необязательный пункт
+## Stage 1 — Stock firmware analysis ✅ — one optional item remains
 
-- [x] Разрезать дамп по `mtdparts` → `dump/mtd_*.bin`.
-- [x] Распаковать `appfs` (SquashFS/xz) → `dump/appfs/`, `config` (JFFS2) → `dump/config/`.
-- [x] Найти точку запуска приложения: `appfs/run.sh` (разобран в doc/stock-firmware.md → «Запуск приложения»).
-- [x] Получить root-доступ: `rdinit=/bin/sh` в bootargs (doc/stock-firmware.md → «Доступ root»).
-- [x] Достать `/etc/passwd` и хеш root (`dump/shadow_root.txt`).
-- [x] Определить libc rootfs: **uClibc 0.9.33.2**, armhf (VFPv4/NEON), libstdc++ gcc 6.x (doc/stock-firmware.md → «Тулчейны и ABI»).
-- [x] Осмотреть `/etc/init.d/rcS`, `/init`, `/nfsroot`: полная цепочка старта до `run.sh` (doc/stock-firmware.md → «Цепочка старта»).
-- [x] Понять, как монтируется `appfs`: `mount -t squashfs /dev/mtdblock2 /usr/app` в rcS. В live-shell без `mtdparts=` разметка другая — mtdblock2 ≠ appfs!
-- [x] Выяснить, кто держит watchdog: `fh_wdt` встроен, взводит и кормит его только `ipcam` (doc/stock-firmware.md → «Watchdog»).
-- [x] Загрузиться в rdinit-shell с `mtdparts=` и проверить `/proc/mtd`: штатные 5 разделов, appfs (squashfs) и config (jffs2) монтируются; узлы `/dev/mtd*` — через `mknod` (doc/stock-firmware.md → «Доступ root»).
-- [x] Список и назначение стоковых `.ko` (vmm/xbus_rpc/media_process/isp/enc/jpeg/nna/motor) и их параметры
-      загрузки: разобраны `.modinfo` (vermagic 4.9.129, зависимости, parm), dev/proc-узлы, карта памяти
-      `mmz` (doc/stock-firmware.md → «Стоковые модули ядра»). Найден незагружаемый стоком `bgm.ko` (детекция движения).
-- [x] Сенсор: cv2003 подтверждён (`cv2003 20231011 1lane`), IQ — `sensor/cv2003_mipi*_attr.hex`,
-      отдельного `libsns` нет (влинкован в `ipcam`), шина `/dev/i2c-0`, reset-GPIO 13.
-- [x] Сенсор: I2C-адрес и регистровая последовательность инициализации сняты из `ipcam`:
-      `/dev/i2c-0`, slave 0x35 (запасной 0x36), reg 16 бит / data 8 бит, ID-регистры
-      0x307a (0x02/0x20) и 0x3138 (0x03); четыре таблицы по 52 пары для 1080P15/20/25/30
-      выгружены в `custom/sensor/cv2003_regs.txt` (doc/stock-firmware.md → «Сенсор»).
-- [ ] (Опц.) Подобрать пароль root по хешу — нужен `john`/`hashcat` (не установлены; дать команду установки).
+- [x] Split the dump according to `mtdparts` → `dump/mtd_*.bin`.
+- [x] Unpack `appfs` (SquashFS/xz) → `dump/appfs/`, `config` (JFFS2) → `dump/config/`.
+- [x] Find the application launch point: `appfs/run.sh` (analyzed in doc/stock-firmware.md → "Application startup").
+- [x] Get root access: `rdinit=/bin/sh` in bootargs (doc/stock-firmware.md → "Root access").
+- [x] Extract `/etc/passwd` and the root hash (`dump/shadow_root.txt`).
+- [x] Determine the rootfs libc: **uClibc 0.9.33.2**, armhf (VFPv4/NEON), libstdc++ gcc 6.x (doc/stock-firmware.md → "Toolchains and ABI").
+- [x] Examine `/etc/init.d/rcS`, `/init`, `/nfsroot`: the full startup chain up to `run.sh` (doc/stock-firmware.md → "Startup chain").
+- [x] Understand how `appfs` is mounted: `mount -t squashfs /dev/mtdblock2 /usr/app` in rcS. In a live shell without `mtdparts=` the layout differs — mtdblock2 ≠ appfs!
+- [x] Find out who holds the watchdog: `fh_wdt` is built in, only `ipcam` arms and feeds it (doc/stock-firmware.md → "Watchdog").
+- [x] Boot into an rdinit shell with `mtdparts=` and check `/proc/mtd`: the standard 5 partitions, appfs (squashfs) and config (jffs2) mount; `/dev/mtd*` nodes via `mknod` (doc/stock-firmware.md → "Root access").
+- [x] List and purpose of the stock `.ko` modules (vmm/xbus_rpc/media_process/isp/enc/jpeg/nna/motor) and their load
+      parameters: `.modinfo` analyzed (vermagic 4.9.129, dependencies, parm), dev/proc nodes, the `mmz`
+      memory map (doc/stock-firmware.md → "Stock kernel modules"). Found `bgm.ko` (motion detection), which stock does not load.
+- [x] Sensor: cv2003 confirmed (`cv2003 20231011 1lane`), IQ is `sensor/cv2003_mipi*_attr.hex`,
+      there is no separate `libsns` (linked into `ipcam`), bus `/dev/i2c-0`, reset GPIO 13.
+- [x] Sensor: the I2C address and the initialization register sequence taken from `ipcam`:
+      `/dev/i2c-0`, slave 0x35 (fallback 0x36), reg 16 bits / data 8 bits, ID registers
+      0x307a (0x02/0x20) and 0x3138 (0x03); four tables of 52 pairs for 1080P15/20/25/30
+      exported to `custom/sensor/cv2003_regs.txt` (doc/stock-firmware.md → "Sensor").
+- [ ] (Opt.) Crack the root password from the hash — needs `john`/`hashcat` (not installed; give the install command).
 
-## Этап 2 — Точка входа без пересборки прошивки ✅ — способ заменён 2026-12-26
+## Stage 2 — Entry point without rebuilding the firmware ✅ — method replaced on 2026-12-26
 
-> **Сделано не так, как планировали.** Точка входа через файл `debug` и хук `config/init` работала,
-> но 2026-12-26 заменена развилкой в `bootcmd`: с карты грузится `boot.scr` и свой initramfs
-> (`custom/boot/`, doc/stock-firmware.md → «Развилка `bootcmd`»). Хук из раздела config удалён, пункты ниже —
-> история прежнего способа.
+> **Not done the way it was planned.** The entry point via the `debug` file and the `config/init` hook worked,
+> but on 2026-12-26 it was replaced by a fork in `bootcmd`: `boot.scr` and our own initramfs are loaded from the
+> SD card (`custom/boot/`, doc/stock-firmware.md → "The `bootcmd` fork"). The hook has been removed from the config partition; the items below are
+> the history of the old method.
 
-- [x] Проверить гипотезу: файл `debug` в разделе config (`/tmp/etc/config/debug`) останавливает `run.sh` до `ipcam`.
-  Подтверждено статически на **стоковом** `run.sh` (взят из среза `appfs` в `full.bin`, SHA-256 сходится
-  с `mtd_appfs.bin`): блок `if [ -f ${configdir}/debug ] ; then exit; fi` — вендорский, стоит после
-  драйверов/сети/Wi-Fi и до `ipcam`. Файл только читается (`access()` в NVR-дискавери `ipcam`),
-  нигде не создаётся и не удаляется; в стоковом config его не было (doc/stock-firmware.md → «Файл `debug`»).
-- [x] Записать `debug` в JFFS2-раздел config, не трогая остальное: из rdinit-shell (`mount` mtdblock3 → `touch debug` → `sync` → `umount`); после перемонтирования файл на месте, `.tag` цел, занято 268K из 512K (doc/stock-firmware.md → «Файл debug»).
-- [x] Убедиться, что после этого драйверы, сеть и Wi-Fi подняты, а приложение Tuya не стартует.
-  Проверено на живой камере по telnet (этап 3 дал доступ, rdinit-shell не понадобился): `ipcam`
-  нет в `ps`, `/tmp/ipcam` не распакован; все 9 стоковых модулей в `lsmod`; `eth0` UP с адресом и
-  шлюзом; `/dev/watchdog` никем не открыт; uptime ~34 мин без перезагрузок. Wi-Fi — частично:
-  драйвер и интерфейсы есть, но `wlan0` DOWN (ассоциацию поднимал `ipcam`) — поднимать своими
-  средствами на этапе 3/4. Бонус: `netstat -lnp` — единственный слушатель `telnetd :::2360`,
-  UDP 6789 закрыт (хук гасит `system_wapper`). Детали — doc/stock-firmware.md → «Файл `debug`».
-- [x] Разобрать, что стартует до проверки `debug`: `import_custom` только копирует конфиги (не хук),
-  `system_wapper` — сетевой помощник вендора, выполняет команды; `reboot`/watchdog не трогает.
-- [x] Повесить туда автозапуск своего скрипта: хук `[ -x ${configdir}/init ] && ${configdir}/init &`
-  врезан в `run.sh` пересобранного appfs перед `debug`-exit; сам скрипт — `/tmp/etc/config/init`
-  в записываемом разделе config, правится без перепрошивки. Подтверждён на живой камере
-  (файл на месте, исполняемый; его эффект виден: root-пароль подменён, `system_wapper` убит).
-- [ ] (Опц.) Изучить заводской путь обновления с SD: `recovery.ini` / `WS03T.recovery` (`bootupdate 3`).
-- [x] Решить способ персистентности: **раздел config — только точка входа, всё остальное на SD.**
-  В config (512K, занято 268K) лежит `init` — хук, который врезан в `run.sh` и правится без
-  перепрошивки. Приложение, его настройки и записи — на карте: `/mnt/sdcard/custom/app/`
-  (пути заданы в [`custom/app/board.mk`](custom/app/board.mk): `VREC_CONF`, `ZONES_CONF`).
-  Причина: в 512K бинарник не положить, а appfs пересобирать ради каждой правки настроек —
-  лишний цикл перепрошивки флеша.
-  **Пересмотрено 2026-12-26:** в config больше нет и точки входа — она в env U-Boot и на карте
-  (`boot.scr`, `uRamdisk_prod`). «Всё своё на SD» осталось в силе.
+- [x] Test the hypothesis: the `debug` file in the config partition (`/tmp/etc/config/debug`) stops `run.sh` before `ipcam`.
+  Confirmed statically on the **stock** `run.sh` (taken from the `appfs` slice in `full.bin`, SHA-256 matches
+  `mtd_appfs.bin`): the block `if [ -f ${configdir}/debug ] ; then exit; fi` is the vendor's, located after
+  drivers/network/Wi-Fi and before `ipcam`. The file is only read (`access()` in the NVR discovery of `ipcam`),
+  never created or deleted; it was not present in the stock config (doc/stock-firmware.md → "The `debug` file").
+- [x] Write `debug` to the JFFS2 config partition without touching anything else: from an rdinit shell (`mount` mtdblock3 → `touch debug` → `sync` → `umount`); after remounting the file is there, `.tag` is intact, 268K of 512K used (doc/stock-firmware.md → "The debug file").
+- [x] Make sure that after this the drivers, network and Wi-Fi come up and the Tuya application does not start.
+  Verified on a live camera over telnet (stage 3 gave access, the rdinit shell was not needed): `ipcam`
+  is not in `ps`, `/tmp/ipcam` is not unpacked; all 9 stock modules in `lsmod`; `eth0` UP with an address and
+  gateway; `/dev/watchdog` not opened by anyone; uptime ~34 min without reboots. Wi-Fi only partially:
+  the driver and interfaces are there, but `wlan0` is DOWN (`ipcam` was the one doing the association) — bring it up by our own
+  means at stage 3/4. Bonus: `netstat -lnp` shows a single listener, `telnetd :::2360`,
+  UDP 6789 is closed (the hook kills `system_wapper`). Details are in doc/stock-firmware.md → "The `debug` file".
+- [x] Work out what starts before the `debug` check: `import_custom` only copies configs (it is not a hook),
+  `system_wapper` is the vendor's network helper that executes commands; it does not touch `reboot`/watchdog.
+- [x] Hang the autostart of our own script there: the hook `[ -x ${configdir}/init ] && ${configdir}/init &`
+  is spliced into `run.sh` of the rebuilt appfs before the `debug` exit; the script itself is `/tmp/etc/config/init`
+  in the writable config partition and can be edited without reflashing. Confirmed on a live camera
+  (the file is in place and executable; its effect is visible: the root password is replaced, `system_wapper` is killed).
+- [ ] (Opt.) Study the factory update path from SD: `recovery.ini` / `WS03T.recovery` (`bootupdate 3`).
+- [x] Decide on the persistence method: **the config partition holds only the entry point, everything else is on the SD card.**
+  config (512K, 268K used) holds `init`, a hook that is spliced into `run.sh` and can be edited without
+  reflashing. The application, its settings and recordings are on the card: `/mnt/sdcard/custom/app/`
+  (paths are set in [`custom/app/board.mk`](custom/app/board.mk): `VREC_CONF`, `ZONES_CONF`).
+  Reason: a binary will not fit into 512K, and rebuilding appfs for every settings tweak
+  means an extra flash reflashing cycle.
+  **Revised on 2026-12-26:** config no longer holds the entry point either — it is in the U-Boot env and on the card
+  (`boot.scr`, `uRamdisk_prod`). "Everything of ours is on SD" still stands.
 
-## Этап 3 — Свой runtime (доступ, сеть) ◑ — 3.1 и 3.2 ✅, в 3.3 остались сетевые службы
+## Stage 3 — Our own runtime (access, network) ◑ — 3.1 and 3.2 ✅, network services remain in 3.3
 
-Общая часть окружения уже вынесена в `ipcam-core/runtime` и `ipcam-core/tools` (выделена из
-`openipc_v851se`, где работает): порядок запуска, надзиратель приложения, заливка по SSH,
-сборка `jsonfilter`. Здесь — то, что общим быть не может: точка входа, платформенные шаги и
-сборка утилит под этот тулчейн. Граница и очередь выноса остального —
+The common part of the environment has already been moved to `ipcam-core/runtime` and `ipcam-core/tools` (split out of
+`openipc_v851se`, where it works): startup order, application supervisor, upload over SSH,
+building `jsonfilter`. What stays here is what cannot be common: the entry point, platform steps and
+building the utilities for this toolchain. The boundary and the order for moving out the rest are
 [`ipcam-core/doc/runtime.md`](https://github.com/pollstar/ipcam-core/blob/master/doc/runtime.md).
 
-- [x] Автозапуск: хук `config/init` в пересобранном appfs; telnet 2360 с известным паролем.
-- [x] Свой root-пароль: хук подменял хеш root в `/etc/shadow` (RAM) и перезапускал telnetd.
-  **Отменено в 3.2:** из точки входа это убрано, пользователи заводятся через `etc/passwd.add`
-  и dropbear в `start.sh`. Пока dropbear не залит на карту, `local_early` оставляет вендорский
-  `telnetd:2360` живым, чтобы не отрезать себе доступ, — и пароль root тогда стоковый.
-- [x] Проверить стабильность: watchdog не перезагружает, приложение Tuya не запускается.
+- [x] Autostart: the `config/init` hook in the rebuilt appfs; telnet 2360 with a known password.
+- [x] Our own root password: the hook replaced the root hash in `/etc/shadow` (RAM) and restarted telnetd.
+  **Cancelled in 3.2:** this was removed from the entry point; users are created via `etc/passwd.add`
+  and dropbear in `start.sh`. Until dropbear is uploaded to the card, `local_early` leaves the vendor
+  `telnetd:2360` alive so as not to cut off our own access — and the root password is then the stock one.
+- [x] Check stability: the watchdog does not reboot, the Tuya application does not start.
 
-### 3.1 Утилиты ✅ — собрано и проверено на камере
+### 3.1 Utilities ✅ — built and verified on the camera
 
-Статические утилиты ни со стоковыми `.so`, ни с библиотеками SDK не линкуются, поэтому ABI
-приложения (4.2) их не касается. Годится тулчейн, уже собранный для V851SE:
+Static utilities link against neither the stock `.so` files nor the SDK libraries, so the application's ABI
+(4.2) does not concern them. The toolchain already built for the V851SE will do:
 `openipc_v851se/firmware/output/host/bin/arm-openipc-linux-musleabihf-gcc` (13.3.0, ARMv7,
-hard-float). Запускать **только в контейнере** `openipc-build:24.04` (образ есть): тулчейну
-нужен GLIBC 2.38, на хосте 2.31 — напрямую падает. Проверено в контейнере: работает.
+hard-float). Run it **only in the container** `openipc-build:24.04` (the image exists): the toolchain
+needs GLIBC 2.38, the host has 2.31 — run directly it fails. Verified in the container: it works.
 
-- [x] Собрать статический **busybox** и **dropbear** — [`custom/tools/build_static.sh`](custom/tools/build_static.sh),
-  по образцу `app/tools/build_static.sh` V851SE. Исходники из его же `dl`-кэша, качать нечего.
-  Результат: `busybox` 644 572 б, `dropbear` 223 404 б (multi: dropbear, dropbearkey, scp) —
-  оба static, ARMv7, VFPv4. Проверены `CONFIG_*` нужных applet'ов (есть и `ip`, и `nc`).
-  `mdnsd` собирается отдельно (3.3). Нужно для 4.4 — заменить `telnetd -p 2360` на SSH.
-- [x] Собрать **jsonfilter** — [`custom/tools/build_jsonfilter.sh`](custom/tools/build_jsonfilter.sh),
-  обёртка над общим скриптом (задаёт `CROSS`, `DL`, `DEST`, `BUILD`, `OPT`). 87 696 б, метка
-  `compact-2` на месте. **Отличие от V851SE: `-static` обязателен.** Там та же утилита
-  динамическая, потому что rootfs от OpenIPC — это musl; здесь rootfs стоковый, на uClibc
-  0.9.33.2, и `ld-musl-armhf.so.1` в нём нет вообще — динамический бинарник не запустится.
-  Первая сборка это и показала: вышел `interpreter /lib/ld-musl-armhf.so.1`. Передаётся
-  через `OPT`, общий скрипт правки не потребовал.
-- [x] Обёртка [`custom/tools/deploy.sh`](custom/tools/deploy.sh) над `ipcam-core/tools/deploy.sh`:
-  `SD_SRC`, `SD_DEST` (`/mnt/sdcard/custom`), `SD_MOUNT`, `SD_USER=root`. У `ipcam-core`
-  `www/`, `api.d/` и `lib/` лежат в корне репозитория, а на карте нужны в `app/www`,
-  `app/api.d` и `lib` — дерево нужной формы обёртка собирает во временном каталоге и
-  подкладывает как источник. Проверено: заливка `app/www/cgi-bin/api` сама добрала все
-  `api.d/*.sh`, `bin/jsonfilter` (с проверкой метки) и `lib/json.sh`.
-  Корень карты в `out/` — `out/sd/custom`, как у `custom/app/Makefile`.
-- [x] До появления SSH — ключ `--local <каталог>`: раскладывает то же дерево на карту,
-  смонтированную на ПК. Проверено, собирается 29 файлов.
+- [x] Build static **busybox** and **dropbear** — [`custom/tools/build_static.sh`](custom/tools/build_static.sh),
+  modelled on `app/tools/build_static.sh` of the V851SE. Sources come from its `dl` cache, nothing to download.
+  Result: `busybox` 644,572 B, `dropbear` 223,404 B (multi: dropbear, dropbearkey, scp) —
+  both static, ARMv7, VFPv4. The `CONFIG_*` of the needed applets were checked (both `ip` and `nc` are there).
+  `mdnsd` is built separately (3.3). Needed for 4.4: replacing `telnetd -p 2360` with SSH.
+- [x] Build **jsonfilter** — [`custom/tools/build_jsonfilter.sh`](custom/tools/build_jsonfilter.sh),
+  a wrapper around the common script (sets `CROSS`, `DL`, `DEST`, `BUILD`, `OPT`). 87,696 B, the
+  `compact-2` marker is in place. **Difference from the V851SE: `-static` is mandatory.** There the same utility
+  is dynamic, because the OpenIPC rootfs is musl; here the rootfs is stock, on uClibc
+  0.9.33.2, and it has no `ld-musl-armhf.so.1` at all — a dynamic binary will not start.
+  The first build showed exactly that: it came out with `interpreter /lib/ld-musl-armhf.so.1`. It is passed
+  via `OPT`; the common script needed no changes.
+- [x] The wrapper [`custom/tools/deploy.sh`](custom/tools/deploy.sh) around `ipcam-core/tools/deploy.sh`:
+  `SD_SRC`, `SD_DEST` (`/mnt/sdcard/custom`), `SD_MOUNT`, `SD_USER=root`. In `ipcam-core`
+  `www/`, `api.d/` and `lib/` sit in the repository root, while on the card they are needed in `app/www`,
+  `app/api.d` and `lib` — the wrapper assembles a tree of the required shape in a temporary directory and
+  supplies it as the source. Verified: uploading `app/www/cgi-bin/api` picked up by itself all
+  `api.d/*.sh`, `bin/jsonfilter` (with the marker check) and `lib/json.sh`.
+  The card root in `out/` is `out/sd/custom`, as in `custom/app/Makefile`.
+- [x] Until SSH appears there is the `--local <directory>` switch: it lays out the same tree on a card
+  mounted on the PC. Verified, 29 files are assembled.
 
-**Проверено на живой камере (2026-12-20, telnet <адрес камеры>:2360) — два главных допущения
-этапа закрыты:**
+**Verified on a live camera (2026-12-20, telnet <camera address>:2360) — the two main assumptions
+of the stage are settled:**
 
-- [x] **Статический hard-float бинарник на стоковой камере запускается.** Собран тем же
-  тулчейном и теми же флагами 17-КБ тест, залит и запущен: `stat("/tmp")` из musl отработал
-  верно (`mode=41777`), без «Invalid argument». То есть hard-float поверх soft-float rootfs
-  (uClibc) действительно безопасен — ABI важен только на границе вызовов, а у статического
-  бинарника её нет.
-- [x] **`musl_nostatx.c` здесь НЕ нужен** — в отличие от V851SE. Проверено напрямую:
-  `syscall(397, ...)` вернул `-1`, `errno 38 (ENOSYS)`, то есть вызова `statx` в ядре нет
-  и откат musl на `fstatat64` отрабатывает штатно. У V851SE вендор занял 397/398 под
-  `pidfd_*`, и откат не срабатывал. По дампу это не решалось: в ядре выключен `kallsyms`,
-  таблицы имён нет вообще (там не находятся и заведомо существующие `sys_openat`, `do_mmap`),
-  так что отсутствие строк `statx`/`pidfd` ничего не доказывало. В `build_static.sh` блок
-  `NOSTATX` оставлен закомментированным — на случай другой ревизии ядра.
+- [x] **A static hard-float binary runs on the stock camera.** A 17 KB test was built with the same
+  toolchain and the same flags, uploaded and run: `stat("/tmp")` from musl worked
+  correctly (`mode=41777`), without "Invalid argument". So hard-float on top of a soft-float rootfs
+  (uClibc) really is safe — the ABI matters only at the call boundary, and a static
+  binary has none.
+- [x] **`musl_nostatx.c` is NOT needed here** — unlike on the V851SE. Checked directly:
+  `syscall(397, ...)` returned `-1`, `errno 38 (ENOSYS)`, i.e. the kernel has no `statx` call
+  and the musl fallback to `fstatat64` works as usual. On the V851SE the vendor took 397/398 for
+  `pidfd_*`, and the fallback did not trigger. This could not be settled from the dump: `kallsyms` is disabled
+  in the kernel, there is no name table at all (even `sys_openat` and `do_mmap`, which certainly exist, are not found),
+  so the absence of `statx`/`pidfd` strings proved nothing. In `build_static.sh` the `NOSTATX`
+  block is left commented out — in case of a different kernel revision.
 
-- [x] **Все три бинарника запущены на камере** (после разметки карты, 2026-12-20):
-  `busybox` ставит 229 applet'ов (`--install -s`), `ls -la /tmp` без «Invalid argument»;
-  появились `cut`, `tr`, `head`, `readlink`, `id`, которых нет в стоке. `dropbear` отдаёт
-  баннер `SSH-2.0-dropbear_2022.82` и пускает **и по паролю, и по ключу** (вход uid 0).
-  `jsonfilter` работает — `cgi-bin/api/status` отдаёт 200 OK с корректным JSON.
-  Заливка шла на карту с хоста, md5 всех файлов на камере сошлись с эталонами;
-  `scp` на эту камеру не работает — dropbear собран без серверной части.
+- [x] **All three binaries have been run on the camera** (after partitioning the card, 2026-12-20):
+  `busybox` installs 229 applets (`--install -s`), `ls -la /tmp` without "Invalid argument";
+  `cut`, `tr`, `head`, `readlink`, `id` appeared, which stock lacks. `dropbear` serves the
+  banner `SSH-2.0-dropbear_2022.82` and lets you in **both by password and by key** (login as uid 0).
+  `jsonfilter` works — `cgi-bin/api/status` returns 200 OK with valid JSON.
+  The upload went to the card from the host, the md5 of all files on the camera matched the references;
+  `scp` to this camera does not work — dropbear is built without the server part.
 
-### 3.2 Точка входа и порядок запуска ✅ — проверено на живой камере
+### 3.2 Entry point and startup order ✅ — verified on a live camera
 
-> С 2026-12-26 `start.sh` запускает не `config-init.sh`, а `rcS` своего initramfs
-> ([`custom/boot/rcS`](custom/boot/rcS)) — логика та же. Стоковый `run.sh` в этой ветке не
-> выполняется, поэтому всё, что ниже сказано про «сток поднял до хука» (сеть, модули, Wi-Fi),
-> теперь делаем сами. `config-init.sh` остался в репозитории, на камере его нет.
+> Since 2026-12-26 `start.sh` is launched not by `config-init.sh` but by the `rcS` of our own initramfs
+> ([`custom/boot/rcS`](custom/boot/rcS)) — the logic is the same. The stock `run.sh` is not executed
+> on this branch, so everything said below about "stock brought it up before the hook" (network, modules, Wi-Fi)
+> we now do ourselves. `config-init.sh` remains in the repository; it is not on the camera.
 
-- [x] [`custom/config-init.sh`](custom/config-init.sh) (→ `config/init`) переписан: теперь он
-  только монтирует карту и запускает `start.sh` с неё в фоне, логика в него не переезжает.
-  Подмена хеша root и убийство `system_wapper` оттуда убраны: пользователи — через
-  `etc/passwd.add` и dropbear в `start.sh`, вендорские процессы — в `local_early` (обе меры
-  остаются временными до 4.4). **Карту монтируем сами:** стоковый `run.sh` её не монтирует
-  вообще — у вендора это делал `ipcam` через `system_wapper` (`mount -t vfat /dev/mmcblk0p1`),
-  а `ipcam` мы не запускаем. Узел появляется не сразу, поэтому ждём до 10 с.
-- [x] **Путь отката без паяльника** — три уровня, все проверены прогоном скрипта на хосте,
-  каждый завершается кодом 0, то есть стоковый `run.sh` идёт дальше до `debug`-exit, а с ним
-  до сети и telnet:
-  1. файл-флаг `<карта>/custom/disable` — карта на месте, своё окружение не стартует;
-  2. нет карты / не монтируется / нет `start.sh` — выходим молча;
-  3. убрать `config/init` или снять с него `+x` — хук не вызывается совсем (правится
-     по telnet, без перепрошивки).
-- [x] [`custom/sd/start.local.sh`](custom/sd/start.local.sh) — платформенные шаги
-  (`local_early`, `local_late`): debugfs, `insmod /usr/app/driver/bgm.ko` (сток его
-  пропускает, `media_process` к этому моменту уже загружен стоковым `load_driver.sh` —
-  порядок верный), гашение `system_wapper` и вендорского `telnetd`, диагностический дамп
-  под это железо (модули Fullhan, ARC, сенсор cv2003, моторы), каталоги записей.
-  Выгрузки модулей здесь нет: `RMMOD` в `app.conf` оставлен пустым осознанно — все девять
-  стоковых модулей грузит `load_driver.sh` до хука, и видеотракт работает именно на них.
-  Проверено прогоном обоих хуков на хосте (с заглушками вместо `insmod`/`kill`): оба
-  возвращают 0, `diag.txt` и `/tmp/rec.ready` пишутся.
-  - **Вендорский `telnetd` гасится, только когда есть чем зайти взамен.** Условие — не сам
-    факт наличия `bin/dropbear`: dropbear пускает по `/etc/passwd`+`/etc/shadow`, а своих
-    пользователей туда добавляет `start.sh` из `etc/passwd.add` и `etc/shadow.add`. Нет их —
-    dropbear поднимется, но пустит разве что под стоковым root, чей пароль мы больше не
-    подменяем. Поэтому проверяются именно учётные данные (`passwd.add` + `shadow.add` либо
-    `authorized_keys`) или файл-флаг `etc/telnet`; иначе вендорский telnetd остаётся как
-    единственный вход и в лог идёт предупреждение. Отрезать его, не заведя замену, значило бы
-    остаться без доступа до перепрошивки appfs. Обе ветки проверены прогоном.
-  - **Процессы ищутся по имени бинарника, а не подстрокой в `cmdline`.** Первая версия брала
-    `$(cat /proc/N/cmdline)` и сравнивала подстрокой — такой шаблон убивает любой процесс,
-    который это имя лишь упоминает: на прогоне скрипт убил собственный шелл (имя файла
-    попадает в argv). Теперь сверяется `readlink /proc/N/exe` (с откатом на первое слово
-    `cmdline`), и свой pid с родителем пропускаются. Проверено в обе стороны: настоящий
-    процесс с таким именем убивается, посторонние — нет.
-- [x] [`custom/sd/etc/net.conf`](custom/sd/etc/net.conf) и
-  [`custom/sd/app/app.conf`](custom/sd/app/app.conf) из образцов: пути этой платы
-  (`/mnt/sdcard/custom/app/vrec`), `HOSTNAME=st426`, `TZ`, DHCP (как в стоковом
-  `eth_network.conf`). Службы 3.3 (`MDNS`, `HTTPS_PORT`, `ONVIF`, `MQTT`, `WIFI_MODE`)
-  выключены явно, чтобы при появлении `svc/*.sh` ничего не поднялось само.
-  **MAC задаётся явно:** у этой платы он не в env U-Boot, а в `config/mac.conf` (стоковый
-  `setmac.sh`), тогда как общий `svc/eth.sh` откатывается на `fw_printenv ethaddr`, которого
-  здесь нет; без MAC ядро даёт `eth0` случайный адрес при каждой загрузке. В git — плейсхолдер
-  (заводской MAC и пароли Wi-Fi лежат в `dump/`, который в git не идёт); подставить на карте.
+- [x] [`custom/config-init.sh`](custom/config-init.sh) (→ `config/init`) has been rewritten: now it
+  only mounts the card and launches `start.sh` from it in the background; no logic moves into it.
+  Replacing the root hash and killing `system_wapper` were removed from there: users go through
+  `etc/passwd.add` and dropbear in `start.sh`, vendor processes through `local_early` (both measures
+  stay temporary until 4.4). **We mount the card ourselves:** the stock `run.sh` does not mount it
+  at all — on the vendor side `ipcam` did that via `system_wapper` (`mount -t vfat /dev/mmcblk0p1`),
+  and we do not start `ipcam`. The device node does not appear immediately, so we wait up to 10 s.
+- [x] **A rollback path without a soldering iron** — three levels, all checked by running the script on the host,
+  each exits with code 0, so the stock `run.sh` carries on to the `debug` exit, and with it
+  to the network and telnet:
+  1. the flag file `<card>/custom/disable` — the card is in place, our own environment does not start;
+  2. no card / it does not mount / no `start.sh` — exit silently;
+  3. remove `config/init` or strip its `+x` — the hook is not called at all (edited
+     over telnet, without reflashing).
+- [x] [`custom/sd/start.local.sh`](custom/sd/start.local.sh) — platform steps
+  (`local_early`, `local_late`): debugfs, `insmod /usr/app/driver/bgm.ko` (stock skips
+  it; `media_process` has already been loaded by the stock `load_driver.sh` by this point, so
+  the order is right), killing `system_wapper` and the vendor `telnetd`, a diagnostic dump
+  tailored to this hardware (Fullhan modules, ARC, cv2003 sensor, motors), recording directories.
+  There is no module unloading here: `RMMOD` in `app.conf` is deliberately left empty — all nine
+  stock modules are loaded by `load_driver.sh` before the hook, and the video pipeline runs on exactly those.
+  Checked by running both hooks on the host (with stubs in place of `insmod`/`kill`): both
+  return 0, `diag.txt` and `/tmp/rec.ready` get written.
+  - **The vendor `telnetd` is killed only when there is another way in.** The condition is not the mere
+    presence of `bin/dropbear`: dropbear authenticates against `/etc/passwd`+`/etc/shadow`, and our own
+    users are added there by `start.sh` from `etc/passwd.add` and `etc/shadow.add`. Without them
+    dropbear will start, but will let in only the stock root at best, whose password we no longer
+    replace. So what is checked is the credentials themselves (`passwd.add` + `shadow.add`, or
+    `authorized_keys`) or the flag file `etc/telnet`; otherwise the vendor telnetd is left as
+    the only way in and a warning goes to the log. Cutting it off without setting up a replacement would mean
+    being left without access until appfs is reflashed. Both branches were checked by running them.
+  - **Processes are looked up by binary name, not by a substring of `cmdline`.** The first version took
+    `$(cat /proc/N/cmdline)` and compared by substring — such a pattern kills any process
+    that merely mentions the name: in a test run the script killed its own shell (the file name
+    ends up in argv). Now `readlink /proc/N/exe` is compared (falling back to the first word of
+    `cmdline`), and our own pid and its parent are skipped. Checked both ways: a real
+    process with that name is killed, unrelated ones are not.
+- [x] [`custom/sd/etc/net.conf`](custom/sd/etc/net.conf) and
+  [`custom/sd/app/app.conf`](custom/sd/app/app.conf) from the templates: the paths of this board
+  (`/mnt/sdcard/custom/app/vrec`), `HOSTNAME=st426`, `TZ`, DHCP (as in the stock
+  `eth_network.conf`). The 3.3 services (`MDNS`, `HTTPS_PORT`, `ONVIF`, `MQTT`, `WIFI_MODE`)
+  are explicitly off, so that nothing comes up by itself when `svc/*.sh` appear.
+  **The MAC is set explicitly:** on this board it is not in the U-Boot env but in `config/mac.conf` (stock
+  `setmac.sh`), whereas the common `svc/eth.sh` falls back to `fw_printenv ethaddr`, which
+  does not exist here; without a MAC the kernel gives `eth0` a random address on every boot. Git holds a placeholder
+  (the factory MAC and Wi-Fi passwords are in `dump/`, which does not go into git); fill them in on the card.
 
-**Проверено на живой камере (2026-12-20):** запускались настоящие `config-init.sh` и
-`start.local.sh`, залитые на камеру.
+**Verified on a live camera (2026-12-20):** the real `config-init.sh` and
+`start.local.sh`, uploaded to the camera, were run.
 
-- [x] Точка входа: `/dev/mmcblk0p1` смонтировался на `/mnt/sdcard` с нужными опциями
-  (`vfat,noatime,nodiratime`), отсутствие `start.sh` отработано корректно, `rc=0`.
-  Подтверждено и то, ради чего это писалось: в `/proc/mounts` карты не было — стоковый
-  `run.sh` её действительно не монтирует.
-- [x] Откат по `custom/disable`: `rc=0`, в лог «своё окружение выключено».
-- [x] `local_early`: `rc=0`. `insmod /usr/app/driver/bgm.ko` проходит (`rc=0`), появляется
-  `/dev/bgm` (`crw-rw---- 10,43`), `media_process` переходит с 4 на 5 пользователей — то есть
-  зависимость действительно удовлетворена стоковым `load_driver.sh` до хука. Проверка
-  `[ ! -c /dev/bgm ]` корректна: узел символьный, повторный insmod не случится.
-  debugfs монтируется. Защита доступа сработала на деле: учётных данных на карте не было,
-  и хук оставил вендорский `telnetd` жить — им я и продолжил работать.
-- [x] `local_late`: `rc=0`, `diag.txt` написан (все 18 разделов), каталоги записей созданы,
-  `/tmp/rec.ready` содержит путь, свободно 116.5G.
+- [x] Entry point: `/dev/mmcblk0p1` mounted on `/mnt/sdcard` with the required options
+  (`vfat,noatime,nodiratime`), the absence of `start.sh` was handled correctly, `rc=0`.
+  What it was written for was also confirmed: the card was not in `/proc/mounts` — the stock
+  `run.sh` really does not mount it.
+- [x] Rollback via `custom/disable`: `rc=0`, "own environment is disabled" in the log.
+- [x] `local_early`: `rc=0`. `insmod /usr/app/driver/bgm.ko` succeeds (`rc=0`),
+  `/dev/bgm` appears (`crw-rw---- 10,43`), `media_process` goes from 4 to 5 users — so
+  the dependency really is satisfied by the stock `load_driver.sh` before the hook. The check
+  `[ ! -c /dev/bgm ]` is correct: the node is a character device, a second insmod will not happen.
+  debugfs mounts. The access protection worked in practice: there were no credentials on the card,
+  and the hook left the vendor `telnetd` alive — which I went on working through.
+- [x] `local_late`: `rc=0`, `diag.txt` written (all 18 sections), recording directories created,
+  `/tmp/rec.ready` contains the path, 116.5G free.
 
-**Две ошибки, которые нашлись только на камере** (обе исправлены и перепроверены там же):
+**Two bugs that showed up only on the camera** (both fixed and re-verified there):
 
-1. **В стоковом busybox нет `cut`, `tr`, `head`, `readlink`, `iwconfig`, `fuser`, `id`.**
-   Отметка времени в точке входа шла через `cut -d' ' -f1 /proc/uptime` — в лог писалось
-   `[init ]` без времени. Заменено на builtin `read`; стало `[init 927.45]`. Это принципиально
-   для точки входа и `local_early`: они работают ДО того, как `start.sh` поставит свой busybox.
-2. **`kill_by_name` опиралась на `readlink /proc/N/exe`, которого здесь нет** — функция молча
-   не нашла бы ни одного процесса. Переписана на `cat /proc/N/comm` (работает; имя обрезано до
-   15 символов, `system_wapper` — 13, `telnetd` — 7). Проверено, что `comm` действительно даёт
-   `telnetd` для pid вендорского демона.
-   Попутно выяснилось, почему при прогоне на камере совпадений 0: вендорский `telnetd` — это
-   `$PPID` моей telnet-сессии, и его защищает пропуск «себя и родителя». На реальной загрузке
-   родитель хука — `run.sh`, а `telnetd` висит на init (проверено: его PPID = 1), так что
-   гашение сработает.
+1. **The stock busybox has no `cut`, `tr`, `head`, `readlink`, `iwconfig`, `fuser`, `id`.**
+   The timestamp in the entry point came from `cut -d' ' -f1 /proc/uptime` — the log got
+   `[init ]` with no time. Replaced with the builtin `read`; it became `[init 927.45]`. This matters
+   for the entry point and `local_early`: they run BEFORE `start.sh` installs its own busybox.
+2. **`kill_by_name` relied on `readlink /proc/N/exe`, which does not exist here** — the function would silently
+   have found no processes at all. Rewritten to use `cat /proc/N/comm` (works; the name is truncated to
+   15 characters, `system_wapper` is 13, `telnetd` 7). Verified that `comm` really gives
+   `telnetd` for the pid of the vendor daemon.
+   Along the way it became clear why the run on the camera found 0 matches: the vendor `telnetd` is the
+   `$PPID` of my telnet session, and it is protected by the "self and parent" skip. On a real boot
+   the hook's parent is `run.sh`, and `telnetd` hangs off init (checked: its PPID = 1), so
+   the kill will work.
 
-**Полная загрузка с нуля проверена (2026-12-20).** Карта размечена на два раздела, новый хук
-записан в `config/init`, камера перезагружена — всё поднялось само, без вмешательства, за
-**7.8 с**, лог без единой ошибки:
+**A full boot from scratch has been verified (2026-12-20).** The card was split into two partitions, the new hook
+written to `config/init`, the camera rebooted — everything came up by itself, without intervention, in
+**7.8 s**, with not a single error in the log:
 
 ```
-[init 5.95] /dev/mmcblk0p1 смонтирован на /mnt/sdcard
-[init 5.95] запускаю /mnt/sdcard/custom/start.sh
+[init 5.95] /dev/mmcblk0p1 mounted on /mnt/sdcard
+[init 5.95] starting /mnt/sdcard/custom/start.sh
 [start.sh 5.97]   custom start.sh, pid 282, kernel 4.9.129
 [start.sh 6.03] busybox: BusyBox v1.36.1, applets in /tmp/bin
 [start.sh 6.06] bgm.ko loaded
@@ -246,1073 +248,1073 @@ hard-float). Запускать **только в контейнере** `openip
 [start.sh 6.38] telnetd: killed 1
 [start.sh 6.50] users: root:0 admin:0
 [start.sh 7.54] httpd on :80     [start.sh 7.56] dropbear on :22
-[start.sh 7.71] rec: монтирую /dev/mmcblk0p2 на /mnt/rec в фоне
+[start.sh 7.71] rec: mounting /dev/mmcblk0p2 on /mnt/rec in the background
 [start.sh 7.76] done
 ```
 
-Итоговое состояние камеры:
+Resulting state of the camera:
 
 | | |
 |---|---|
-| Доступ | SSH :22 (dropbear 2022.82, `admin` uid 0) — **по ключу и по паролю**, веб :80; вендорский telnet :2360 **закрыт** |
-| Бэкдор | `system_wapper` убит хуком, `/proc/net/udp` пуст — UDP 6789 закрыт |
-| Разделы | `p1` → `/mnt/sdcard` (1 ГиБ, система), `p2` → `/mnt/rec` (115.4G, записи), `rec.ready` отдан |
-| Железо | `bgm.ko` загружен (`/dev/bgm` 10,43), MAC заводской `<заводской MAC>`, `TZ` EET |
-| API | `/cgi-bin/api/status` → 200 OK с верными путями и данными |
+| Access | SSH :22 (dropbear 2022.82, `admin` uid 0) — **by key and by password**, web :80; vendor telnet :2360 **closed** |
+| Backdoor | `system_wapper` killed by the hook, `/proc/net/udp` is empty — UDP 6789 is closed |
+| Partitions | `p1` → `/mnt/sdcard` (1 GiB, system), `p2` → `/mnt/rec` (115.4G, recordings), `rec.ready` provided |
+| Hardware | `bgm.ko` loaded (`/dev/bgm` 10,43), factory MAC `<factory MAC>`, `TZ` EET |
+| API | `/cgi-bin/api/status` → 200 OK with correct paths and data |
 
-Время осталось UTC 1970: NTP без `svc/timesync.sh` не работает — это 3.3. Сеть при этом есть,
-её поднимает стоковый `run.sh` (DHCP) до хука, поэтому камера доступна.
+The time stayed at UTC 1970: NTP does not work without `svc/timesync.sh` — that is 3.3. The network is there all the same:
+the stock `run.sh` brings it up (DHCP) before the hook, so the camera is reachable.
 
-**Приложения `vrec` ещё нет** (`[app.run] not found`) — это этап 4; `run.sh` отрабатывает
-его отсутствие штатно и загрузку не ломает.
+**There is no `vrec` application yet** (`[app.run] not found`) — that is stage 4; `run.sh` handles
+its absence normally and it does not break the boot.
 
-Замечание на будущее: в логе первого запуска было `cp: '/etc/passwd' and '/tmp/etc/passwd'
-are the same file` — на этой камере стоковый rcS уже связывает `/etc` с `/tmp/etc`
-(inode совпадают), поэтому копирование идёт файла в себя. На результат не влияет
-(`users: root:0 admin:0`), но при правке блока пользователей в общем `start.sh` учитывать.
+A note for the future: the log of the first run had `cp: '/etc/passwd' and '/tmp/etc/passwd'
+are the same file` — on this camera the stock rcS already links `/etc` to `/tmp/etc`
+(the inodes match), so a file is being copied onto itself. It does not affect the result
+(`users: root:0 admin:0`), but keep it in mind when editing the users block in the common `start.sh`.
 
-### 3.3 Службы ◑ — сеть, Wi-Fi, время и логи работают; остались сетевые службы
+### 3.3 Services ◑ — network, Wi-Fi, time and logs work; network services remain
 
-Что уже известно к началу этапа (выяснено при 3.2 на живой камере):
+What was already known at the start of the stage (found out during 3.2 on a live camera):
 
-- **Сеть есть и без `svc/eth.sh`** — её поднимает стоковый `run.sh` (DHCP) ещё до хука,
-  поэтому камера доступна. Своя `eth.sh` нужна ради MAC, статики и `HOSTNAME`, но срочности
-  в ней нет; MAC уже ставится верный (задан в `net.conf`, проверено: `<заводской MAC>`).
-- **Время — UTC 1970**, `TZ` задан (`EET`), но часы никто не ставит: нужен `svc/timesync.sh`.
-  Это первый кандидат на вынос. Имена файлов записей без него уедут на часовой пояс.
-- **`svc/` на карте нет вовсе**, и `start.sh` это переживает штатно — службы просто
-  пропускаются (та же дисциплина, что у `api.d`).
-- Общий `cgi-bin/api` берёт службы из `svc/`, а если каталога нет — из корня `custom/`
-  (для совместимости с V851SE); так что класть их надо именно в `custom/sd/svc/`.
+- **There is a network even without `svc/eth.sh`** — the stock `run.sh` brings it up (DHCP) before the hook,
+  so the camera is reachable. Our own `eth.sh` is needed for the MAC, static addressing and `HOSTNAME`, but there is no
+  urgency; the MAC set is already the right one (given in `net.conf`, checked: `<factory MAC>`).
+- **The time is UTC 1970**, `TZ` is set (`EET`), but nobody sets the clock: `svc/timesync.sh` is needed.
+  This is the first candidate to move out. Without it the recording file names will be off by the time zone.
+- **There is no `svc/` on the card at all**, and `start.sh` copes with that normally — the services are simply
+  skipped (the same discipline as with `api.d`).
+- The common `cgi-bin/api` takes services from `svc/`, and if there is no such directory, from the root of `custom/`
+  (for compatibility with the V851SE); so they must be put specifically into `custom/sd/svc/`.
 
-- [x] Сеть, время, логи: `eth.sh`, `timesync.sh`, `logsd.sh` (+ `udhcpc.script`) взяты из
-  `openipc_v851se` копией в `custom/sd/svc/` и переделаны под эту плату (каталог-источник карты
-  закреплён в 3.1, см. `custom/tools/deploy.sh`). `deploy.sh --local` раскладывает `svc/` на карту
-  без правок — проверено сухим прогоном. **Все три проверены на живой камере** (2026-12-20),
-  результаты ниже.
-  В общий репозиторий они уедут, когда заработают здесь —
-  выносить до этого значит зафиксировать в общем коде допущения одной платы.
+- [x] Network, time, logs: `eth.sh`, `timesync.sh`, `logsd.sh` (+ `udhcpc.script`) were copied from
+  `openipc_v851se` into `custom/sd/svc/` and adapted to this board (the card source directory is
+  fixed in 3.1, see `custom/tools/deploy.sh`). `deploy.sh --local` lays `svc/` out onto the card
+  without changes — checked with a dry run. **All three have been verified on a live camera** (2026-12-20),
+  results below.
+  They will go into the common repository once they work here —
+  moving them out before that would mean baking one board's assumptions into the common code.
 
-  Что пришлось изменить против варианта V851SE:
+  What had to be changed compared with the V851SE variant:
 
-  - **`CUSTOM` больше не зашит.** Был `CUSTOM=/media/custom`, здесь карта на `/mnt/sdcard/custom`.
-    Во всех трёх службах он берётся из окружения (его экспортирует `start.sh`), а если переменной
-    нет — вычисляется от пути скрипта (`svc/` лежит внутри `CUSTOM`). Тот же приём, что уже
-    применён в `cgi-bin/api`. Проверено запуском с незаданным `CUSTOM`: `timesync.sh status`
-    отдаёт верный JSON с `TZ`, `NTP` и `HTTP_TIME` из нашего `etc/net.conf`.
-  - **`cut`, `tr`, `head` убраны оттуда, где служба может работать до своего busybox**
-    (`log`, `up`, `udhcpc.script`) — в стоковом busybox их нет, это та же ошибка, что ловилась
-    в 3.2 на точке входа. Отметка времени — через builtin `read`.
-  - **RTC есть, но неработоспособен**, поэтому `hwclock -w` из `mark()` убран, а источник
-    времени `rtc` заменён на `preset`. Драйвер и устройство на месте (`fh_rtc`, `/dev/rtc`
-    253,0, `/sys/class/rtc/rtc0`), но аппаратный блок не отвечает: ядро при загрузке пишет
-    `rtc powerfailed !`, `rtc GET CORE REG TIMEOUT`, `rtc get time:rtc core busy`, дальше
-    `fh rtc get time error ffffffff`. Часы стоят — три чтения `hwclock -r` с паузами дают одно
-    и то же (2059 год, мусор), а `hwclock -w` возвращает `rc=0`, но записанное в RTC не
-    попадает (проверено на камере). Похоже, у домена RTC нет своего питания — батарейки на
-    плате нет. Следствие, важное для записей: **часы идут с 1970 после каждой перезагрузки**,
-    не только при снятии питания. У V851SE был рабочий `sunxi-rtc`, переживавший `reboot`.
-    (Первоначально я заключил, что RTC нет вовсе — по тому, что вендорский `ipcam` его не
-    открывает; проверка на камере это опровергла.)
-  - **`fw_printenv ethaddr` заменён чтением `config/mac.conf`.** У этой платы MAC в env U-Boot
-    не лежит (сток берёт его из jffs2 через `setmac.sh`), а самой утилиты на карте нет. Теперь
-    `eth.sh` берёт MAC из `etc/net.conf`, а запасной источник — заводской `mac=...` из
-    `/tmp/etc/config/mac.conf` (этот раздел монтирует стоковый `run.sh` до нашего хука —
-    проверено по `appfs/run.sh`: `mount -t jffs2 /dev/mtdblock3 /tmp/etc/config`). Чтение
-    проверено на подставном файле, включая CRLF, отсутствие файла и мусор в значении: негодное
-    значение отсеивается проверкой формата, и тогда остаётся случайный MAC от ядра — с записью
-    в лог.
-  - **Ссылки на службы, которых ещё нет** (`mdns.sh`, `onvif.sh`, `https.sh`), переведены на
-    `svc/` и закрыты проверкой `[ -f ... ]`: без файла служба просто пропускается, как и
-    задумано дисциплиной `svc/`.
-  - `etc/log.conf` заведён с одним отличием от умолчаний: `LOG_KEEP_MB=1024` — раздел записей
-    здесь 115 ГиБ, а на этапах 3.3–4 камера перезагружается помногу раз, и логи нужны все.
-    Логи лягут в `/mnt/rec/log/bNNNNN/` (корень берётся из `/tmp/rec.ready`, его отдаёт
+  - **`CUSTOM` is no longer hardcoded.** It was `CUSTOM=/media/custom`; here the card is at `/mnt/sdcard/custom`.
+    All three services take it from the environment (`start.sh` exports it), and if the variable
+    is absent, it is derived from the script path (`svc/` lies inside `CUSTOM`). The same technique
+    already used in `cgi-bin/api`. Checked by running with `CUSTOM` unset: `timesync.sh status`
+    returns correct JSON with `TZ`, `NTP` and `HTTP_TIME` from our `etc/net.conf`.
+  - **`cut`, `tr`, `head` removed wherever a service may run before its own busybox**
+    (`log`, `up`, `udhcpc.script`) — the stock busybox does not have them; this is the same bug that was caught
+    in 3.2 at the entry point. The timestamp comes from the builtin `read`.
+  - **There is an RTC, but it does not work**, so `hwclock -w` was removed from `mark()`, and the time
+    source `rtc` replaced with `preset`. The driver and device are present (`fh_rtc`, `/dev/rtc`
+    253,0, `/sys/class/rtc/rtc0`), but the hardware block does not respond: at boot the kernel prints
+    `rtc powerfailed !`, `rtc GET CORE REG TIMEOUT`, `rtc get time:rtc core busy`, then
+    `fh rtc get time error ffffffff`. The clock stands still — three `hwclock -r` reads with pauses give the same
+    thing (year 2059, garbage), and `hwclock -w` returns `rc=0`, but what is written does not reach
+    the RTC (checked on the camera). It looks like the RTC domain has no power of its own — there is no battery on
+    the board. The consequence, important for recordings: **the clock starts from 1970 after every reboot**,
+    not only when power is removed. The V851SE had a working `sunxi-rtc` that survived `reboot`.
+    (At first I concluded that there is no RTC at all — because the vendor `ipcam` does not
+    open it; checking on the camera disproved that.)
+  - **`fw_printenv ethaddr` replaced with reading `config/mac.conf`.** On this board the MAC is not in the
+    U-Boot env (stock takes it from jffs2 via `setmac.sh`), and the utility itself is not on the card. Now
+    `eth.sh` takes the MAC from `etc/net.conf`, with the factory `mac=...` from
+    `/tmp/etc/config/mac.conf` as the fallback (the stock `run.sh` mounts this partition before our hook —
+    checked in `appfs/run.sh`: `mount -t jffs2 /dev/mtdblock3 /tmp/etc/config`). The reading was
+    tested on a fake file, including CRLF, a missing file and garbage in the value: an unusable
+    value is rejected by the format check, and then the random MAC from the kernel stays — with a note
+    in the log.
+  - **References to services that do not exist yet** (`mdns.sh`, `onvif.sh`, `https.sh`) were moved to
+    `svc/` and guarded with a `[ -f ... ]` check: without the file the service is simply skipped, as
+    the `svc/` discipline intends.
+  - `etc/log.conf` was created with one difference from the defaults: `LOG_KEEP_MB=1024` — the recordings partition
+    here is 115 GiB, and at stages 3.3–4 the camera is rebooted many times over, and all the logs are needed.
+    Logs will go to `/mnt/rec/log/bNNNNN/` (the root is taken from `/tmp/rec.ready`, which is provided by
     `start.local.sh`).
 
-  **Что показала проверка на камере** (службы залиты в `/mnt/sdcard/custom/svc/`, карта
-  монтируется с `fmask=0022`, поэтому файлы на ней исполняемы — прямой вызов `ntpd -S "$SELF"`
-  работает):
+  **What the check on the camera showed** (services uploaded to `/mnt/sdcard/custom/svc/`, the card
+  is mounted with `fmask=0022`, so files on it are executable — the direct call `ntpd -S "$SELF"`
+  works):
 
-  - `timesync.sh`: часы выставились **через ~5 с после старта** — из заголовка `Date` ответа
-    шлюза (`clock set from http://192.168.0.1/, was off by 31600255 s`), а ещё через ~2 мин
-    ntpd догнал и взял точность на себя (`stratum 3`, источник `ntp`). То есть оба пути
-    отработали и ровно в задуманном порядке. Внешний NTP в этой сети **не закрыт** (сервер
-    pool.ntp.org отвечает: `strat:2`, offset +0.5 с) — HTTP просто быстрее, ntpd сначала
-    набирает согласные замеры. `CUSTOM` вычисляется сам, без переменной окружения; `TZ` из
-    `net.conf` даёт верное EET.
-  - `logsd.sh`: каталог `/mnt/rec/log/b00001` создан, вся загрузка ушла на карту кусками
-    (`sys-00001.log` … `sys-00003.log`), контрольная строка через `logger` дошла, `lost: 0`.
-  - `eth.sh`: `config` и `status` отдают верный JSON, `mac_default` читается из `config/mac.conf`
-    (новая функция подтверждена на железе). После `start` адрес тот же `<адрес камеры>`,
-    **связь пропадала примерно на 5 с**; MAC и MTU менять не пришлось, поэтому интерфейс не
-    опускался. `udhcpc` остался в фоне с арендой 86400 с и продлением, в системе ровно один
-    `udhcpc` — наш. `udhcpc.script` записал `bound` в syslog, заполнил `/tmp/resolv.conf`
-    и `.info`; в `status` появились `dns` и `dhcp_server`, которые до этого были пусты.
+  - `timesync.sh`: the clock was set **about 5 s after start** — from the `Date` header of the gateway's
+    reply (`clock set from http://192.168.0.1/, was off by 31600255 s`), and about 2 min later
+    ntpd caught up and took over accuracy (`stratum 3`, source `ntp`). So both paths
+    worked, and exactly in the intended order. External NTP is **not blocked** on this network (the
+    pool.ntp.org server answers: `strat:2`, offset +0.5 s) — HTTP is just faster, ntpd first
+    collects consistent measurements. `CUSTOM` is derived by itself, without the environment variable; `TZ` from
+    `net.conf` gives correct EET.
+  - `logsd.sh`: the directory `/mnt/rec/log/b00001` was created, the whole boot went to the card in chunks
+    (`sys-00001.log` … `sys-00003.log`), a test line sent via `logger` arrived, `lost: 0`.
+  - `eth.sh`: `config` and `status` return correct JSON, `mac_default` is read from `config/mac.conf`
+    (the new function is confirmed on hardware). After `start` the address is the same `<camera address>`,
+    **the connection dropped for about 5 s**; the MAC and MTU did not need changing, so the interface was not
+    brought down. `udhcpc` stayed in the background with an 86400 s lease and renewal; there is exactly one
+    `udhcpc` in the system — ours. `udhcpc.script` wrote `bound` to syslog, filled in `/tmp/resolv.conf`
+    and `.info`; `dns` and `dhcp_server`, previously empty, appeared in `status`.
 
-  Отдельно стоит знать про сеть: стоковый `run.sh` запускает `udhcpc` с `-q`, то есть тот
-  получает адрес и выходит — **аренду никто не продлевает**; наш `eth.sh` это чинит. MTU сток
-  ставит 1200 не всегда (на проверке интерфейс уже был 1500), но если значения разойдутся,
-  `eth.sh` опустит интерфейс на время правки: менять MTU на поднятом драйвер обычно не даёт
-  (`EBUSY`). Какой именно драйвер Ethernet у этой платы, пока не выяснено.
-- [x] Wi-Fi `atbm603x`: `svc/wifi.sh` перенесён из V851SE и переписан под этот модуль.
-  **Проверено на живой камере** (2026-12-20): режим клиента, точка доступа, поиск сетей и
-  резервный режим — всё работает.
+  Something else worth knowing about the network: the stock `run.sh` starts `udhcpc` with `-q`, i.e. it
+  gets an address and exits — **nobody renews the lease**; our `eth.sh` fixes this. Stock does not always set
+  the MTU to 1200 (during the check the interface was already at 1500), but if the values differ,
+  `eth.sh` will bring the interface down while changing it: a driver usually does not allow changing the MTU while up
+  (`EBUSY`). Which Ethernet driver this board uses has not been determined yet.
+- [x] Wi-Fi `atbm603x`: `svc/wifi.sh` was brought over from the V851SE and rewritten for this module.
+  **Verified on a live camera** (2026-12-20): client mode, access point, network scan and
+  fallback mode — everything works.
 
-  Чип оказался удобнее, чем ожидалось: драйвер `atbm603x_comb_wifi` — полный стек в одном
-  модуле (`mac80211.ko` грузить не надо, у стока эта строка закомментирована), `nl80211`
-  работает (`phy0` зарегистрирован), двухдиапазонный (скан видит и 2412, и 5180 МГц).
-  Программы — стоковые из `/usr/app/wifi`: `wpa_supplicant` 2.0, `wpa_cli`, `hostapd` 2.6
-  (ключи `ssid2`, `utf8_ssid`, `ieee80211n`, `rsn_pairwise` поддерживает — конфиг AP не менялся).
+  The chip turned out to be more convenient than expected: the `atbm603x_comb_wifi` driver is a full stack in one
+  module (no need to load `mac80211.ko`, stock has that line commented out), `nl80211`
+  works (`phy0` is registered), dual-band (a scan sees both 2412 and 5180 MHz).
+  The programs are the stock ones from `/usr/app/wifi`: `wpa_supplicant` 2.0, `wpa_cli`, `hostapd` 2.6
+  (it supports the keys `ssid2`, `utf8_ssid`, `ieee80211n`, `rsn_pairwise` — the AP config did not change).
 
-  Что изменено против V851SE:
+  What was changed compared with the V851SE:
 
-  - **Модуль не выгружается.** У V851SE `radio_off` делал `rmmod 8188fu` и снимал питание по
-    GPIO139 ради ~0,8 МБ. Здесь `radio_on`/`radio_off` только поднимают и опускают интерфейс:
-    драйвер комбинированный (Wi-Fi+BLE, стоковый `run.sh` грузит его с `wifi_bt_comb=1` ещё до
-    нашего хука), GPIO питания у этой платы неизвестен, а обратную загрузку можно проверить
-    только на живой камере — при неудаче Wi-Fi пропал бы до перезагрузки. ~0,65 МБ памяти
-    драйвера заняты всегда; если понадобится экономия, `insmod`/`rmmod` проверять вручную.
-  - **Второй интерфейс — `p2p0`, а не `wlan1`** (оба на `phy0`, проверено). Через него идёт
-    поиск сетей, когда `wlan0` занят точкой доступа; проверено при поднятой AP — скан отработал,
-    и сама AP при этом не упала.
-  - `CUSTOM` и `udhcpc.script` — как у остальных служб (из `svc/`, путь не зашит), `up()` без
-    `cut`, имя AP по умолчанию `st426-<4 цифры MAC>`.
+  - **The module is not unloaded.** On the V851SE `radio_off` did `rmmod 8188fu` and cut power via
+    GPIO139 to save about 0.8 MB. Here `radio_on`/`radio_off` only bring the interface up and down:
+    the driver is combined (Wi-Fi+BLE, the stock `run.sh` loads it with `wifi_bt_comb=1` before
+    our hook), the power GPIO of this board is unknown, and reloading could only be tested
+    on a live camera — had it failed, Wi-Fi would be gone until reboot. About 0.65 MB of the driver's
+    memory is always occupied; if savings are ever needed, try `insmod`/`rmmod` by hand.
+  - **The second interface is `p2p0`, not `wlan1`** (both on `phy0`, checked). Network scanning goes through it
+    while `wlan0` is busy as an access point; checked with the AP up — the scan worked,
+    and the AP itself did not go down.
+  - `CUSTOM` and `udhcpc.script` are as in the other services (from `svc/`, the path is not hardcoded), `up()` without
+    `cut`, the default AP name is `st426-<4 MAC digits>`.
 
-  **Три ошибки, которые нашлись только на камере:**
+  **Three bugs that showed up only on the camera:**
 
-  1. **Ключ `-s` (вывод в syslog) стоковый `wpa_supplicant` 2.0 не принимает**, хотя и печатает
-     его в своём usage: с ним он выводит usage и молча выходит, Wi-Fi не поднимается. Диагностики
-     нет вовсе — сборка с `CONFIG_NO_STDOUT_DEBUG=y`, в лог не попадает ничего. Убран (и у
-     `hostapd` тоже, ради единообразия); свой лог пишется в `/tmp/wifi/wpa.log`.
-  2. **`event.sh` задавал `PATH` без `/usr/app/wifi`**, где лежит единственный `wpa_cli`. Из-за
-     этого SSID не читался: в логе было `connected to ''`, а при смене сети не сбрасывалась
-     аренда DHCP. Исправлено.
-  3. **`status` у `wpa_cli` 2.0 не отдаёт частоту.** Берём её из `signal_poll` (там же `RSSI` и
-     `LINKSPEED`); в JSON добавилось поле `linkspeed`, Мбит/с.
+  1. **The stock `wpa_supplicant` 2.0 does not accept the `-s` switch (output to syslog)**, although it lists
+     it in its own usage: with it, it prints the usage and exits silently, and Wi-Fi does not come up. There are no
+     diagnostics at all — it is built with `CONFIG_NO_STDOUT_DEBUG=y`, nothing gets into the log. Removed (from
+     `hostapd` too, for consistency); our own log is written to `/tmp/wifi/wpa.log`.
+  2. **`event.sh` set `PATH` without `/usr/app/wifi`**, where the only `wpa_cli` is. Because of
+     this the SSID could not be read: the log had `connected to ''`, and on a network change the
+     DHCP lease was not reset. Fixed.
+  3. **`status` of `wpa_cli` 2.0 does not report the frequency.** We take it from `signal_poll` (which also has `RSSI` and
+     `LINKSPEED`); a `linkspeed` field, Mbit/s, was added to the JSON.
 
-  Ещё одна ловушка, закрытая заранее: **SSID длиннее 32 байт `wpa_supplicant` отвергает целиком**
-  и снова молча (проверено: 32 байта принимается, 33 — нет). Для кириллицы это всего 16 букв.
-  Теперь `net_block` такую сеть пропускает с записью в лог, а остальные поднимает; у AP
-  проверяются и SSID, и длина пароля (8..63).
+  One more trap, closed in advance: **`wpa_supplicant` rejects an SSID longer than 32 bytes altogether**,
+  again silently (checked: 32 bytes is accepted, 33 is not). For Cyrillic that is only 16 letters.
+  Now `net_block` skips such a network with a note in the log and brings up the others; for the AP
+  both the SSID and the password length (8..63) are checked.
 
-  Как проверялось (кабель не трогали): `WIFI_MODE=sta` с реальной сетью — `state COMPLETED`,
-  адрес по DHCP, по этому адресу зашли на камеру по SSH; резервный режим — через подмену
-  `/tmp/udhcpc.eth0.ip`: Wi-Fi поднялся через `WIFI_WAIT` с «без кабеля» и сам выключился через
-  `UP_HOLD`=60 с после его «возврата»; `WIFI_MODE=ap` — `hostapd` и `udhcpd` работают, сокет
-  `/tmp/wifi/hctl/wlan0` создан, адрес `192.168.4.1`. Сигнал в этом месте слабый (RSSI -79,
-  linkspeed 65 Мбит/с), задержки скачут до 350 мс. Эфир с рабочей машины проверить нельзя —
-  на ней нет Wi-Fi-адаптера, так что «видна ли `st426-...` с телефона» ещё не проверено.
+  How it was tested (the cable was not touched): `WIFI_MODE=sta` with a real network — `state COMPLETED`,
+  an address via DHCP, logged into the camera over SSH at that address; fallback mode — by substituting
+  `/tmp/udhcpc.eth0.ip`: Wi-Fi came up after `WIFI_WAIT` with "no cable" and turned itself off
+  `UP_HOLD`=60 s after the cable "returned"; `WIFI_MODE=ap` — `hostapd` and `udhcpd` work, the socket
+  `/tmp/wifi/hctl/wlan0` is created, address `192.168.4.1`. The signal at this spot is weak (RSSI -79,
+  linkspeed 65 Mbit/s), latency jumps up to 350 ms. The airwaves cannot be checked from the work machine —
+  it has no Wi-Fi adapter, so "is `st426-...` visible from a phone" has not been verified yet.
 
-  На карте после проверок восстановлен чистый `net.conf` (`WIFI_MODE=off`, паролей нет).
-- [x] **Wi-Fi после перехода на загрузку с карты** (2026-12-27). Модуль и программы лежат в `custom/wifi/`
-      (`get_drivers.sh`, сверка по `wifi.sha256`), грузит `load_drivers` с `wifi_bt_comb=1`. Прошивка чипа вшита
-      в модуль (`fw_sram`, `fw_data`), отдельного файла нет. Модуль занимает ~1,4 МБ памяти.
-      Перезагрузка показала гонку: чип определяется на USB через ~0,7 с после `insmod`, и `wifi.sh` не находил
-      `wlan0`. Теперь `drv_on` ждёт интерфейс до 10 с, а резервный режим стартует, не дожидаясь его.
-      Проверено на камере: поиск сетей, клиент (адрес по DHCP, ping через `wlan0`), резервный режим
-      (включение через 30 с без `eth0`), точка доступа и поиск при ней; запись видео при этом не прерывалась.
-- [x] **Есть ли Bluetooth** (2026-12-27): есть, BLE 5.0 в том же чипе. Сток им и настраивался: в `ipcam` вшит
-      стек NimBLE, приём имени и пароля сети — `ble_recv_wifi_ssid_passwd`. BlueZ и `hci0` нет, HCI идёт через
-      `/dev/atbm_ioctl`. Пробник `bleprobe` на камере: контроллер отвечает, поиск видит соседние устройства.
-- [x] **Первая настройка с телефона через точку доступа** (2026-12-27, `WIFI_SETUP=1` по умолчанию). Нет кабеля, а
-      сеть не задана или не подключается 120 с, — камера включает `st426-<4 цифры MAC>`; на странице — вкладка
-      «Сеть». Пустой пароль точки создаётся случайным, памятка с ним — `WIFI-SETUP.txt` в корне карты. Сеть не
-      подошла — точка возвращается, на странице видна причина. Сохранённую сеть камера пробует снова каждые
-      180 с, если к точке никто не подключён. Страница — в `ipcam-core`.
-      Проверено на камере (пропажа кабеля имитирована): неверный пароль — откат за 15 с, верный — подключение за
-      9 с, повтор сети, возврат кабеля. Попутно: неверный пароль раньше не распознавался (искали в syslog, куда
-      `wpa_supplicant` не пишет), а прерванный запуск оставлял процесс, занимавший `wlan0`.
-- [x] Страница настройки открывается с телефона через точку доступа, кабель вынут (2026-12-27). Мешали два места:
-      порт был 8080 вместо 80, и точка не выдавала шлюз и DNS — телефон подключался, но камеру по Wi-Fi не открывал.
-- [x] Сеть, введённая на странице, подходит: без кабеля камера подключилась за 6 с после включения Wi-Fi
-      (2026-12-27; настройки применены уже при кабеле, его пропажа имитирована). Точка с телефоном не гаснет — проверено.
-- [ ] По желанию: страница настройки всплывает на телефоне сама (нужны DNS-сервер на камере и вход без пароля).
-- [ ] **Первоначальная настройка по BLE.** Нужен свой стек (NimBLE) поверх `/dev/atbm_ioctl` и страница или
-      приложение на телефоне (Web Bluetooth есть в Chrome на Android, в Safari на iOS нет). Не проверены: реклама
-      от камеры и BLE одновременно с Wi-Fi. Не срочно: есть настройка через точку доступа.
-- [x] Видна ли точка доступа `st426-...` с телефона — да, телефон подключается (2026-12-27).
-- [x] `HTTP_PORT` — 80 и в репозитории, и на карте (2026-12-27).
-- [x] **mDNS** (2026-12-27): камера открывается по `http://st426.local`, имя — `HOSTNAME` из `net.conf`. `svc/mdns.sh` и
-      `mdnsd` 1.2 с тремя правками — из V851SE; сборка `custom/tools/build_mdnsd.sh`, 108 КБ. Объявляет страницу, RTSP и
-      SSH. Проверено прямыми запросами к камере: после перезагрузки имя отвечает, на `eth0` и `wlan0` — свой адрес.
-- [x] `http://st426.local` открывается в домашней сети (2026-12-27). С ПК разработки имя не найти: это виртуалка за NAT,
-      групповые запросы mDNS с неё наружу не выходят.
-- [ ] HTTPS, ONVIF, MQTT — httpd и потоки уже есть (4.7), можно начинать.
+  After the checks a clean `net.conf` was restored on the card (`WIFI_MODE=off`, no passwords).
+- [x] **Wi-Fi after the move to booting from the card** (2026-12-27). The module and programs are in `custom/wifi/`
+      (`get_drivers.sh`, checked against `wifi.sha256`), `load_drivers` loads it with `wifi_bt_comb=1`. The chip firmware is embedded
+      in the module (`fw_sram`, `fw_data`), there is no separate file. The module takes about 1.4 MB of memory.
+      A reboot revealed a race: the chip is enumerated on USB about 0.7 s after `insmod`, and `wifi.sh` did not find
+      `wlan0`. Now `drv_on` waits for the interface for up to 10 s, and fallback mode starts without waiting for it.
+      Verified on the camera: network scan, client (address via DHCP, ping through `wlan0`), fallback mode
+      (turns on after 30 s without `eth0`), access point and scanning while it is up; video recording was not interrupted throughout.
+- [x] **Is there Bluetooth** (2026-12-27): yes, BLE 5.0 in the same chip. Stock was even set up through it: `ipcam` has the
+      NimBLE stack built in, receiving the network name and password is `ble_recv_wifi_ssid_passwd`. There is no BlueZ and no `hci0`, HCI goes through
+      `/dev/atbm_ioctl`. The `bleprobe` probe on the camera: the controller responds, a scan sees neighbouring devices.
+- [x] **First-time setup from a phone through the access point** (2026-12-27, `WIFI_SETUP=1` by default). If there is no cable and
+      no network is set or it fails to connect for 120 s, the camera turns on `st426-<4 MAC digits>`; the page has a
+      "Network" tab. An empty access point password is replaced with a random one, noted in `WIFI-SETUP.txt` in the card root. If the network
+      did not work, the access point comes back and the page shows the reason. The camera retries a saved network every
+      180 s if nobody is connected to the access point. The page is in `ipcam-core`.
+      Verified on the camera (cable loss simulated): wrong password — rollback after 15 s, correct one — connected in
+      9 s, network retry, cable return. Along the way: a wrong password was previously not recognized (it was looked for in syslog, where
+      `wpa_supplicant` does not write), and an interrupted start left a process holding `wlan0`.
+- [x] The setup page opens from a phone through the access point, cable unplugged (2026-12-27). Two things were in the way:
+      the port was 8080 instead of 80, and the access point did not hand out a gateway and DNS — the phone connected but did not open the camera over Wi-Fi.
+- [x] A network entered on the page works: without the cable the camera connected 6 s after Wi-Fi was turned on
+      (2026-12-27; the settings were applied with the cable still in, its loss simulated). The access point does not go away while a phone is on it — checked.
+- [ ] Optional: the setup page pops up on the phone by itself (needs a DNS server on the camera and login without a password).
+- [ ] **Initial setup over BLE.** Needs our own stack (NimBLE) on top of `/dev/atbm_ioctl` and a page or
+      app on the phone (Web Bluetooth exists in Chrome on Android, not in Safari on iOS). Not verified: advertising
+      from the camera, and BLE at the same time as Wi-Fi. Not urgent: there is setup through the access point.
+- [x] Is the `st426-...` access point visible from a phone — yes, the phone connects (2026-12-27).
+- [x] `HTTP_PORT` is 80 both in the repository and on the card (2026-12-27).
+- [x] **mDNS** (2026-12-27): the camera opens at `http://st426.local`, the name is `HOSTNAME` from `net.conf`. `svc/mdns.sh` and
+      `mdnsd` 1.2 with three patches are from the V851SE; built by `custom/tools/build_mdnsd.sh`, 108 KB. It advertises the page, RTSP and
+      SSH. Verified with direct queries to the camera: after a reboot the name resolves, on `eth0` and `wlan0` to the respective address.
+- [x] `http://st426.local` opens on the home network (2026-12-27). The name cannot be found from the development PC: it is a VM behind NAT,
+      mDNS multicast queries from it do not get out.
+- [ ] HTTPS, ONVIF, MQTT — httpd and the streams are already there (4.7), work can start.
 
-## Этап 4 — Своё приложение (видео) ◑
+## Stage 4 — Our own application (video) ◑
 
-> ⚠️ **Безопасность.** С картой стоковый `run.sh` не выполняется, поэтому вендорских
-> `system_wapper` (UDP 6789, команды от root без аутентификации; разбор — в [doc/stock-firmware.md](doc/stock-firmware.md)) и
-> `telnetd -p 2360` нет. **Без карты грузится чистый сток, и оба снова открыты** — см. 4.4.
+> ⚠️ **Security.** With the card in, the stock `run.sh` is not executed, so there is no vendor
+> `system_wapper` (UDP 6789, commands as root without authentication; analysis in [doc/stock-firmware.md](doc/stock-firmware.md)) and no
+> `telnetd -p 2360`. **Without the card, pure stock boots and both are open again** — see 4.4.
 
-Приложение строится не с нуля: общая часть вынесена в отдельный репозиторий **`ipcam-core`**
-(выделена из `vrec` проекта `openipc_v851se`), а этот проект держит у себя только
-платформенное. Что собирать, решает [`custom/app/board.mk`](custom/app/board.mk) — для этой
-камеры один сенсор, без зума и второй оптики, с поворотной платформой:
+The application is not built from scratch: the common part has been moved into a separate repository, **`ipcam-core`**
+(split out of `vrec` of the `openipc_v851se` project), and this project keeps only the
+platform-specific code. What gets built is decided by [`custom/app/board.mk`](custom/app/board.mk) — for this
+camera: one sensor, no zoom and no second lens, with a pan-tilt platform:
 
 ```
-ipcam-core/            общее: запись, зоны, PTZ-логика, хранилище, страница, HTTP API
-  include/hal/         контракт с железом: видео, PTZ, движение, NPU, звук, наложение
-  runtime/             запуск на камере: start.sh, app/run.sh, образцы настроек
-  tools/               заливка по SSH, сборка jsonfilter
+ipcam-core/            common: recording, zones, PTZ logic, storage, web page, HTTP API
+  include/hal/         contract with the hardware: video, PTZ, motion, NPU, audio, overlay
+  runtime/             startup on the camera: start.sh, app/run.sh, settings templates
+  tools/               upload over SSH, building jsonfilter
 custom/
-  config-init.sh       точка входа: хук config/init (платформенная, общей не бывает)
-  app/board.mk         FEAT_* этой платы → -DFEAT_* и список модулей
-  app/src/hal/         реализация HAL под Fullhan
-  app/doc/fullhan-api.md   что известно про API и где искать SDK
-  boot/                загрузка с карты: boot.cmd, rcS своего initramfs, запись env
-  sd/                  что лежит на карте: start.local.sh, svc/, etc/, app/app.conf
+  config-init.sh       entry point: the config/init hook (platform-specific, never common)
+  app/board.mk         FEAT_* of this board → -DFEAT_* and the module list
+  app/src/hal/         HAL implementation for Fullhan
+  app/doc/fullhan-api.md   what is known about the API and where to look for the SDK
+  boot/                booting from the card: boot.cmd, rcS of our own initramfs, writing the env
+  sd/                  what is on the card: start.local.sh, svc/, etc/, app/app.conf
 ```
 
-**Ближайшее по порядку** (2026-12-28): `vrec` стартует сам, пишет H.264 1080p25 на карту, отдаёт
-RTSP, страницу с живым видео и архивом, снимки JPEG; работают поворот, свет, динамик, надписи на
-кадре и детекция людей с записью по ним. Микрофон и движение с записью по зонам тоже
-работают. Дальше — суточный прогон (4.8), проверка картинки днём и в темноте (4.3).
-Камера стоит вверх ногами: `rotate=1` поворачивает кадр и направления PTZ.
+**Next in line** (2026-12-28): `vrec` starts by itself, writes H.264 1080p25 to the card, serves
+RTSP, a page with live video and the archive, and JPEG snapshots; pan-tilt, light, speaker, text overlays on the
+frame and person detection with recording triggered by it all work. The microphone and motion with zone-based recording
+work too. Next are the 24-hour run (4.8) and checking the picture in daylight and in the dark (4.3).
+The camera is mounted upside down: `rotate=1` turns the frame and the PTZ directions.
 
-### 4.1 Каркас ✅
+### 4.1 Skeleton ✅
 
-- [x] Выделить общую часть в `ipcam-core`, развести платформу через HAL, сборку — по `board.mk`.
-      Проверено: 17 объектов собираются под конфигурацию ST426, при линковке не разрешается
-      только `main`; те же исходники собираются и под конфигурацию V851SE.
-- [x] PTZ: разобран `motor.ko`, написан [`src/hal/hal_ptz.c`](custom/app/src/hal/hal_ptz.c)
-      (doc/stock-firmware.md → «PTZ: драйвер `motor.ko`»); работает с 2026-12-26, см. 4.6.
-- [x] Снять параметры железа из стокового `config`: ход PTZ (8000 / 1200 шагов), исходное
-      положение (4849,1003), разрешение (**2560×1440**, не 1080p), переворот картинки
-      (`img_mirror=1`, `img_flip=1`), наличие звука, ИК, белого света и фоторезистора
-      (doc/stock-firmware.md → «Параметры железа из стокового `config`»). Числа внесены в `board.mk`.
+- [x] Move the common part into `ipcam-core`, separate the platform through the HAL, build according to `board.mk`.
+      Checked: 17 objects build for the ST426 configuration, only `main` is unresolved
+      at link time; the same sources also build for the V851SE configuration.
+- [x] PTZ: `motor.ko` reverse engineered, [`src/hal/hal_ptz.c`](custom/app/src/hal/hal_ptz.c) written
+      (doc/stock-firmware.md → "PTZ: the `motor.ko` driver"); works since 2026-12-26, see 4.6.
+- [x] Take the hardware parameters from the stock `config`: PTZ travel (8000 / 1200 steps), home
+      position (4849,1003), resolution (**2560×1440**, not 1080p), image flipping
+      (`img_mirror=1`, `img_flip=1`), presence of audio, IR, white light and a photoresistor
+      (doc/stock-firmware.md → "Hardware parameters from the stock `config`"). The numbers are entered in `board.mk`.
 
-### 4.2 Инструменты и SDK ✅ — API NPU перенесён в 4.6
+### 4.2 Tools and SDK ✅ — the NPU API moved to 4.6
 
-- [x] **Найдено в OpenIPC** (2026-12-20, по наводке на [github.com/OpenIPC](https://github.com/OpenIPC)):
-      вендорского тарболла публично нет, но `OpenIPC/firmware` держит **готовые бинарники прямо
-      в репозитории** — `general/package/fullhan-osdrv-fh8852v200/files/`: 19 `.so`, 9 `.ko`,
-      прошивка ARC. Покрытие нашего списка — **243 имени из 282**: VPSS 79/81, VENC 50/57,
-      **BGM 33/33**, AC 37/43, SYS 34/40. Библиотеки **не стриплены**, часть с `debug_info`.
-- [x] **Заголовки SDK забраны** из `OpenIPC/openfullhan` в [`custom/app/sdk/include`](custom/app/sdk/include):
-      базовые типы (`FH_SIZE`, `FH_AREA`, `FH_MEM_INFO`, `FH_ROTATE_OPS`, `FH_VPU_VO_MODE`),
-      коды ошибок всего API, пределы (`MAX_ENC_CHANNO` 8, `MAX_MASK_AREA` 8, `MAX_OSD_LINE` 8),
-      полный ISP (`isp_api.h`, `isp_common.h` — включая **`ISP_VI_ATTR_S`** с диапазонами полей)
-      и `isp_sensor_if.h` — таблицу методов драйвера сенсора, которую реализует наш
-      `cv2003_mipi_sensor_if`. Проверено: компилируются, типы доступны.
-- [x] **Тулчейн найден — блокера больше нет** (2026-12-20). OpenIPC публикует готовый
-      кросс-компилятор ровно под эту платформу, **gcc 13.3.0 + musl**, 97 МБ:
+- [x] **Found in OpenIPC** (2026-12-20, following a pointer to [github.com/OpenIPC](https://github.com/OpenIPC)):
+      there is no public vendor tarball, but `OpenIPC/firmware` keeps **ready-made binaries right
+      in the repository** — `general/package/fullhan-osdrv-fh8852v200/files/`: 19 `.so`, 9 `.ko`,
+      ARC firmware. Coverage of our list is **243 names out of 282**: VPSS 79/81, VENC 50/57,
+      **BGM 33/33**, AC 37/43, SYS 34/40. The libraries are **not stripped**, some have `debug_info`.
+- [x] **SDK headers taken** from `OpenIPC/openfullhan` into [`custom/app/sdk/include`](custom/app/sdk/include):
+      basic types (`FH_SIZE`, `FH_AREA`, `FH_MEM_INFO`, `FH_ROTATE_OPS`, `FH_VPU_VO_MODE`),
+      error codes of the whole API, limits (`MAX_ENC_CHANNO` 8, `MAX_MASK_AREA` 8, `MAX_OSD_LINE` 8),
+      the complete ISP (`isp_api.h`, `isp_common.h` — including **`ISP_VI_ATTR_S`** with field ranges)
+      and `isp_sensor_if.h` — the method table of a sensor driver, which our
+      `cv2003_mipi_sensor_if` implements. Checked: they compile, the types are available.
+- [x] **Toolchain found — no more blocker** (2026-12-20). OpenIPC publishes a ready-made
+      cross-compiler for exactly this platform, **gcc 13.3.0 + musl**, 97 MB:
 
       https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz
-      → `arm-openipc-linux-musleabi_sdk-buildroot/` (префикс `arm-openipc-linux-musleabi-`)
+      → `arm-openipc-linux-musleabi_sdk-buildroot/` (prefix `arm-openipc-linux-musleabi-`)
 
-      Это тот же тулчейн, которым OpenIPC собирает плату:
+      This is the same toolchain OpenIPC uses to build the board:
       [`fh8852v200_lite_defconfig`](https://github.com/pollstar/openipc_v851se/blob/v851se/br-ext-chip-fullhan/configs/fh8852v200_lite_defconfig)
-      задаёт `BR2_arm1176jzf_s` (ARMv6), `BR2_ARM_EABI`, prefix `arm-openipc-linux-musleabi`
-      (**без `hf`** — soft-float), заголовки ядра 4.9. Вендорский
-      `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` нужен теперь **только** для сборки модулей
-      ядра (vermagic): линковаться со стоковой uClibc незачем, библиотеки берём из OpenIPC.
-      На x86_64-хосте суффикса в имени нет; на aarch64 ожидается `...-aarch64.tgz`.
-- [x] **Тулчейн скачан и проверен в деле** (2026-12-20). Ставится
-      [`custom/tools/get_toolchain.sh`](custom/tools/get_toolchain.sh) (sha256 сверяется,
-      `relocate-sdk.sh` обязателен — внутри SDK остаются пути сборочной машины
-      `/home/runner/work/...`), собирается
-      [`custom/tools/build.sh`](custom/tools/build.sh) в контейнере `openipc-build:24.04`:
-      на хосте gcc падает с `GLIBC_2.34 not found` (нужен 2.38, есть 2.31).
-      В контейнере: `gcc 13.3.0`, `__ARM_ARCH 6`, `__ARM_PCS 1` (без `__ARM_PCS_VFP`).
+      it sets `BR2_arm1176jzf_s` (ARMv6), `BR2_ARM_EABI`, prefix `arm-openipc-linux-musleabi`
+      (**without `hf`** — soft-float), kernel 4.9 headers. The vendor
+      `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` is now needed **only** for building kernel
+      modules (vermagic): there is no point linking against the stock uClibc, we take the libraries from OpenIPC.
+      On an x86_64 host the name has no suffix; on aarch64 `...-aarch64.tgz` is expected.
+- [x] **Toolchain downloaded and tried in practice** (2026-12-20). Installed by
+      [`custom/tools/get_toolchain.sh`](custom/tools/get_toolchain.sh) (sha256 is verified,
+      `relocate-sdk.sh` is mandatory — paths of the build machine remain inside the SDK,
+      `/home/runner/work/...`), built by
+      [`custom/tools/build.sh`](custom/tools/build.sh) in the `openipc-build:24.04` container:
+      on the host gcc fails with `GLIBC_2.34 not found` (2.38 needed, 2.31 available).
+      In the container: `gcc 13.3.0`, `__ARM_ARCH 6`, `__ARM_PCS 1` (without `__ARM_PCS_VFP`).
 
-      **Собраны все 17 объектов** нашей конфигурации (10 общих + 7 HAL) настоящим
-      кросс-компилятором, не хостовой проверкой; на линковке не разрешается только `main`
-      (он в `vrec.c`, пункт 4.5). Со штатным `board.mk` сборка упирается в `rtsp.cpp` —
-      нет live555 (пункт 4.7), это ожидаемо. С 2026-12-26 закрыто: `vrec` собирается целиком.
+      **All 17 objects** of our configuration (10 common + 7 HAL) **were built** with the real
+      cross-compiler, not a host check; only `main` is unresolved at link time
+      (it is in `vrec.c`, item 4.5). With the standard `board.mk` the build stops at `rtsp.cpp` —
+      no live555 (item 4.7), which is expected. Closed since 2026-12-26: `vrec` builds completely.
 
-      **Линковка с библиотеками SDK проверена отдельно** и прошла: пробный вызов
-      `FH_SYS_Init` слинкован с `libdsp.so` + `libvmm.so` в рабочий ARM-бинарник
-      (`soft-float ABI`, `Tag_CPU_name "7-A"`, интерпретатор `/lib/ld-musl-arm.so.1`).
-      Ошибки `uses VFP register arguments` **не возникло** — soft-float выбран верно.
-      Попутно выяснено:
-      - символы разложены не по смыслу имён: `FH_SYS_Init` — в `libdsp.so`, а `libvmm.so`
-        даёт только `FH_SYS_Vmm*`/`Mmap`; `buffer_malloc_withname*` — в `libvmm.so`.
-        Искать символ по всем `.so`, порядок `-l` задавать вручную: `libdsp.so` свои
-        зависимости в `NEEDED` не объявляет;
-      - библиотеки требуют `libc.so.0` (uClibc), а musl ставит `libc.so`. Закрывается
-        симлинком `libc.so.0 → libc.so` — ровно так OpenIPC делает для Goke
+      **Linking against the SDK libraries was checked separately** and succeeded: a test call of
+      `FH_SYS_Init` linked with `libdsp.so` + `libvmm.so` into a working ARM binary
+      (`soft-float ABI`, `Tag_CPU_name "7-A"`, interpreter `/lib/ld-musl-arm.so.1`).
+      The `uses VFP register arguments` error **did not occur** — soft-float was the right choice.
+      Found out along the way:
+      - symbols are not distributed according to what their names suggest: `FH_SYS_Init` is in `libdsp.so`, while `libvmm.so`
+        provides only `FH_SYS_Vmm*`/`Mmap`; `buffer_malloc_withname*` is in `libvmm.so`.
+        Search all `.so` files for a symbol and set the `-l` order by hand: `libdsp.so` does not declare
+        its dependencies in `NEEDED`;
+      - the libraries require `libc.so.0` (uClibc), while musl provides `libc.so`. This is solved by
+        a symlink `libc.so.0 → libc.so` — exactly what OpenIPC does for Goke
         (`goke-osdrv-gk7206v100.mk`: `ln -sf libc.so $(TARGET_DIR)/lib/libc.so.0`);
-      - пакет `uclibc-compat` (обёртки ABI поверх musl, issue 1992) Fullhan **не нужен** —
-        в `fh8852v200_lite_defconfig` его нет, он только для Goke и старых HiSilicon.
-        Если на живой камере полезут странности со `stat`/`mmap` — смотреть туда.
-- [x] **Вопрос float ABI фактически решён** — выбора между «soft» и «hard» нет (2026-12-20):
+      - the `uclibc-compat` package (ABI wrappers on top of musl, issue 1992) is **not needed** for Fullhan —
+        it is not in `fh8852v200_lite_defconfig`, it is only for Goke and old HiSilicon.
+        If oddities with `stat`/`mmap` show up on a live camera, look there.
+- [x] **The float ABI question is effectively settled** — there is no choice between "soft" and "hard" (2026-12-20):
 
-      Проверено `readelf` на самих файлах. Все 19 библиотек OpenIPC — `soft-float ABI`,
-      `Tag_CPU_name: "ARM v4T"`. Стоковый `ipcam` (распакован из `bin/ipcam.lzma`) —
-      `hard-float ABI`, `Tag_FP_arch: VFPv4`, `Tag_ABI_VFP_args: VFP registers`, и в его
-      `NEEDED` **нет ни одной библиотеки MPP**: SDK влинкован статически, так что стоковые
-      `.so` нам всё равно не отдадут API.
+      Checked with `readelf` on the files themselves. All 19 OpenIPC libraries are `soft-float ABI`,
+      `Tag_CPU_name: "ARM v4T"`. The stock `ipcam` (unpacked from `bin/ipcam.lzma`) is
+      `hard-float ABI`, `Tag_FP_arch: VFPv4`, `Tag_ABI_VFP_args: VFP registers`, and its
+      `NEEDED` has **not a single MPP library**: the SDK is linked in statically, so the stock
+      `.so` files would not give us the API anyway.
 
-      Смешение проверено экспериментом на имеющемся hard-float тулчейне:
-      `ld: error: uses VFP register arguments, <obj> does not` — линковка падает.
-      `-print-multi-lib` → `.;`, то есть multilib нет, одним компилятором не обойтись.
+      Mixing was tested experimentally with the available hard-float toolchain:
+      `ld: error: uses VFP register arguments, <obj> does not` — linking fails.
+      `-print-multi-lib` → `.;`, i.e. there is no multilib, one compiler cannot cover both.
 
-      Остаётся одно работающее решение: **всё приложение soft-float** тулчейном OpenIPC.
-      Следствие, которое надо принять осознанно: стоковые `libstdc++`/`libc` камеры не
-      годятся, libc идёт своя (musl из тулчейна), приложение перестаёт зависеть от стокового
-      rootfs. Отсюда закономерный вопрос — не ставить ли на эту плату OpenIPC целиком; это
-      за рамками текущего плана, но решать стоит до того, как написан весь видеотракт.
-- [x] **Структуры `FH_VENC_*` разобраны по коду `libdsp.so`** (2026-12-20) — в заголовках
-      OpenIPC их нет (`openfullhan` — про сенсоры и ISP), собраны сведением трёх источников:
-      имена из `fh_fields.txt`, размеры из `fh_ioctl.txt`, порядок полей из дизассемблера.
-      Написан [`custom/tools/fh_strings.py`](custom/tools/fh_strings.py): разворачивает
-      PC-relative строки и расшифровывает ioctl прямо в листинге.
+      One working solution remains: **the whole application soft-float** with the OpenIPC toolchain.
+      A consequence to be accepted knowingly: the camera's stock `libstdc++`/`libc` are not
+      suitable, we bring our own libc (musl from the toolchain), and the application stops depending on the stock
+      rootfs. Hence the natural question — whether to put OpenIPC on this board as a whole; that is
+      outside the current plan, but it should be decided before the whole video pipeline is written.
+- [x] **The `FH_VENC_*` structures were worked out from the `libdsp.so` code** (2026-12-20) — they are not in the
+      OpenIPC headers (`openfullhan` is about sensors and the ISP); assembled by combining three sources:
+      names from `fh_fields.txt`, sizes from `fh_ioctl.txt`, field order from the disassembler.
+      Wrote [`custom/tools/fh_strings.py`](custom/tools/fh_strings.py): it expands
+      PC-relative strings and decodes ioctls right in the listing.
 
-      Главное, что выяснилось: публичные `FH_*` — **тонкие**, они лишь берут указатель на
-      функцию из контекста канала (шаг 220 байт, указатель по +48) и прыгают туда; раскладка
-      полей — во внутренних `_VENC_*`. **`_VENC_SetRCAttr` раскрыт полностью**: `rc_mode`
-      в первом слове, `switch` по 3…14, все ветки сходятся на `_IORW('T',12,108)` — размер
-      **сошёлся с таблицей ioctl независимо**, и число копируемых слов совпало с числом имён
-      по **каждому** режиму битрейта. Попутно сняты заводские умолчания (`ImaxQP`=34,
+      The main finding: the public `FH_*` functions are **thin**, they only take a function
+      pointer from the channel context (stride 220 bytes, pointer at +48) and jump there; the field
+      layout is in the internal `_VENC_*`. **`_VENC_SetRCAttr` is fully worked out**: `rc_mode`
+      in the first word, a `switch` over 3…14, all branches converge on `_IORW('T',12,108)` — the size
+      **matched the ioctl table independently**, and the number of copied words matched the number of names
+      for **every** rate control mode. The factory defaults were picked up along the way (`ImaxQP`=34,
       `IminQP`=30, `PmaxQP`=32, `PminQP`=30, `IFrmMaxBits`=2000/4000, `I_BitProp`=10,
-      `P_BitProp`=50, `IP_QPDelta`=8) — для первого запуска подбирать не нужно.
-      Разобран и `enc_type` в `FH_VENC_CreateChn`: проверяется **битовыми масками**
-      (`0x14` h264/s264, `0x28` h265/s265, `0x02` mjpeg, `0x01` jpeg), а память канала
-      считается заранее через `*_QueryChnMem` — этим же меряется, влезает ли 1440p в `mmz`.
+      `P_BitProp`=50, `IP_QPDelta`=8) — no need to tune them for the first run.
+      `enc_type` in `FH_VENC_CreateChn` is also worked out: it is checked with **bit masks**
+      (`0x14` h264/s264, `0x28` h265/s265, `0x02` mjpeg, `0x01` jpeg), and the channel memory
+      is computed in advance via `*_QueryChnMem` — the same call measures whether 1440p fits into `mmz`.
 
-      Чего подход не даёт: соответствие «имя → смещение» внутри режима **не однозначно**
-      (имена в `ipcam` лежат по алфавиту — это пул строк компилятора, не порядок объявления).
-      Поэтому следующий шаг — не реверс, а пробник на камере: выставить поле и прочитать
-      `Get*` обратно. Подробности — [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md).
-- [x] **`FH_VPSS_*` и привязка — закрыто иначе, чем планировали.** Разбирать обёртки `libdsp.so` не
-      пришлось: её номера `ioctl` драйвер не понимает (4.3). VPSS, кодер и привязка написаны
-      напрямую поверх `/dev/isp`, `/dev/enc`, `/dev/media_process` (`plat/vpss_core.c`,
-      `venc_core.c`), `libdsp` и `libisp` приложению не нужны — из SDK осталась `libvmm.so`.
-- API NPU (`FH_NNA_*`, 15 имён) в библиотеках и заголовках нет — пункт перенесён в 4.6.
+      What the approach does not give: the "name → offset" mapping within a mode is **not unambiguous**
+      (the names in `ipcam` are in alphabetical order — that is the compiler's string pool, not declaration order).
+      So the next step is not reversing but a probe on the camera: set a field and read it
+      back with `Get*`. Details are in [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md).
+- [x] **`FH_VPSS_*` and binding — closed differently from the plan.** The `libdsp.so` wrappers did not have
+      to be analyzed: the driver does not understand its `ioctl` numbers (4.3). VPSS, encoder and binding are written
+      directly on top of `/dev/isp`, `/dev/enc`, `/dev/media_process` (`plat/vpss_core.c`,
+      `venc_core.c`); the application does not need `libdsp` or `libisp` — only `libvmm.so` is left of the SDK.
+- The NPU API (`FH_NNA_*`, 15 names) is in neither the libraries nor the headers — the item moved to 4.6.
 
-> `.ko` из OpenIPC **не подойдут**: у них `4.9.129 mod_unload ARMv6 p2v8`, у нас
-> `4.9.129 preempt mod_unload ARMv7 p2v8` — vermagic должен совпадать байт в байт.
-> Это не беда, рабочие модули у нас свои, из стокового `appfs`. Ценность находки —
-> в сигнатурах, а не в линковке. Подробности — [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md).
+> The `.ko` files from OpenIPC **will not fit**: theirs are `4.9.129 mod_unload ARMv6 p2v8`, ours are
+> `4.9.129 preempt mod_unload ARMv7 p2v8` — vermagic must match byte for byte.
+> That is no problem, we have our own working modules, from the stock `appfs`. The value of the find
+> is in the signatures, not in linking. Details are in [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md).
 
-### 4.3 Первый кадр ✅ — H.264 на карте, осталась доводка картинки
+### 4.3 First frame ✅ — H.264 on the card, picture tuning remains
 
-- [x] **Драйверы с карты** (2026-12-26). При загрузке «карта → своё» `/usr/app` пуст, и модулей
-      не было вовсе. Теперь `.ko` и `rtthread_arc.bin` лежат в `custom/driver/`
-      (`custom/tools/get_drivers.sh`, сверка sha256), грузит их `load_drivers` в `local_early`:
-      порядок стокового `load_driver.sh`, сброс сенсора (GPIO 13) и Wi-Fi (GPIO 47) вокруг
-      `xbus_rpc`, последним `bgm`. Уже загруженные модули пропускаются, GPIO тогда не трогаются.
-      Проверено перезагрузкой: все девять в `lsmod` на 2.53 с, ARC отвечает (`Xbus: fwver=b0aa1dfd`),
-      Chip ID сенсора читается по I2C, чип Wi-Fi виден на USB.
-- [x] **Кадр без стока, цветной** (2026-12-26, `344ec4d`, `2ec14ad`). `ispown` поднимает свой
-      тракт сенсор → MIPI → ISP → VPSS на драйверах с карты: 8659 кадров ISPP с загрузки,
-      переполнений 0. Кадр был серым и белёсым из-за нашей настройки ISP, исправлено:
-      - ч/б режим включал бит 0 регистра `0x0e0c`;
-      - уровень чёрного `0x30` в `0x13c`/`0x140`, DRC выключен;
-      - байеровский шаблон 0 вместо 2 (красный и синий были переставлены);
-      - автоэкспозиция (`--ae`) читает всю сетку статистики, сходится за 2 вмешательства
-        вместо 27–28, выдержка ступенями по 10 мс;
-      - автобаланс белого (`--awb`) и своя матрица цветокоррекции.
+- [x] **Drivers from the card** (2026-12-26). On a "card → own" boot `/usr/app` is empty, and there were no modules
+      at all. Now the `.ko` files and `rtthread_arc.bin` live in `custom/driver/`
+      (`custom/tools/get_drivers.sh`, sha256 check), and `load_drivers` in `local_early` loads them:
+      the order of the stock `load_driver.sh`, sensor (GPIO 13) and Wi-Fi (GPIO 47) reset around
+      `xbus_rpc`, `bgm` last. Already loaded modules are skipped, and the GPIOs are then left alone.
+      Checked with a reboot: all nine in `lsmod` at 2.53 s, ARC responds (`Xbus: fwver=b0aa1dfd`),
+      the sensor Chip ID reads over I2C, the Wi-Fi chip is visible on USB.
+- [x] **A frame without stock, in color** (2026-12-26, `344ec4d`, `2ec14ad`). `ispown` brings up our own
+      pipeline sensor → MIPI → ISP → VPSS on drivers from the card: 8659 ISPP frames since boot,
+      0 overflows. The frame was gray and washed out because of our ISP setup, now fixed:
+      - black-and-white mode was enabled by bit 0 of register `0x0e0c`;
+      - black level `0x30` in `0x13c`/`0x140`, DRC off;
+      - Bayer pattern 0 instead of 2 (red and blue were swapped);
+      - auto exposure (`--ae`) reads the whole statistics grid, converges in 2 adjustments
+        instead of 27–28, exposure time in 10 ms steps;
+      - auto white balance (`--awb`) and our own color correction matrix.
 
-      Замеры — [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md), последние разделы.
-- [x] **Цвет и экспозиция сверены с фото предметов** (2026-12-26). Прежняя матрица давала
-      бирюзовый вместо сине-зелёного и оранжевый вместо красного:
-      - `0x0e08` — насыщенность: младшее поле усиление, старшее потолок. YGAMMA поднимает
-        яркость вдвое, не трогая U и V, а потолок `0xcc` срезал красный;
-      - матрица цвета подобрана заново, вместе с насыщенностью;
-      - RGB→YUV приведена к BT.709: кодер пишет в поток эту метку, а в таблице была BT.601;
-      - выдержка не короче 337 строк (10 мс, без полос), пока кадр не ярче трёх целей. Ярче —
-        укорачивается до двух целей: на 337 строках лампа в кадре давала белый кадр.
-- [x] Ориентация кадра (`rotate=1`, регистр сенсора 0x3028) и мягкость (мылило шумоподавление,
-      `isp_core_nr_by_gain` в `isp_core.c`) — закрыты 2026-12-26.
-- [ ] Доводка картинки, что осталось: дневной свет, порог трёх целей на промежуточной яркости,
-      шумоподавление при усилении от 4x (режим для темноты на камере не проверен).
-- [ ] Второй поток и 1440p. Сток отдаёт 2560×1440 (апскейл) и 640×480; у нас один поток 1080p.
-      Памяти хватает (замер ниже). Решить, нужен ли субпоток для страницы и записи; апскейл до
-      1440p смысла не имеет.
+      Measurements are in [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md), the last sections.
+- [x] **Color and exposure checked against photos of objects** (2026-12-26). The previous matrix gave
+      turquoise instead of blue-green and orange instead of red:
+      - `0x0e08` is saturation: the low field is gain, the high one a ceiling. YGAMMA doubles
+        the brightness without touching U and V, and the ceiling `0xcc` was clipping red;
+      - the color matrix was fitted anew, together with saturation;
+      - RGB→YUV brought to BT.709: the encoder writes this tag into the stream, while the table was BT.601;
+      - exposure time no shorter than 337 lines (10 ms, no banding) while the frame is no brighter than three targets. If brighter,
+        it is shortened down to two targets: at 337 lines a lamp in the frame gave a white frame.
+- [x] Frame orientation (`rotate=1`, sensor register 0x3028) and softness (noise reduction was smearing,
+      `isp_core_nr_by_gain` in `isp_core.c`) — closed on 2026-12-26.
+- [ ] Remaining picture tuning: daylight, the three-target threshold at intermediate brightness,
+      noise reduction at gain from 4x (the dark mode has not been verified on the camera).
+- [ ] A second stream and 1440p. Stock serves 2560×1440 (upscaled) and 640×480; we have a single 1080p stream.
+      There is enough memory (measurement below). Decide whether a substream is needed for the page and recording; upscaling to
+      1440p makes no sense.
 
-- [x] **Пробник на камере: библиотеки OpenIPC здесь работают** (2026-12-20). Это снимало
-      главный риск этапа — что чужой SDK вообще не заведётся на стоковом железе.
-      [`src/plat/firstframe.c`](custom/app/src/plat/firstframe.c), запуск одной командой
-      [`custom/tools/probe_run.sh`](custom/tools/probe_run.sh); библиотеки раскладывает
-      [`get_sdk_libs.sh`](custom/tools/get_sdk_libs.sh) (закреплены коммитом + sha256,
-      в git не идут, как и тулчейн).
+- [x] **Probe on the camera: the OpenIPC libraries work here** (2026-12-20). This removed
+      the main risk of the stage — that a foreign SDK would not start at all on stock hardware.
+      [`src/plat/firstframe.c`](custom/app/src/plat/firstframe.c), run with a single command,
+      [`custom/tools/probe_run.sh`](custom/tools/probe_run.sh); the libraries are laid out by
+      [`get_sdk_libs.sh`](custom/tools/get_sdk_libs.sh) (pinned by commit + sha256,
+      not kept in git, like the toolchain).
 
-      Проверено вызовом на живой камере:
-      - `FH_SYS_Init_Pre` и `FH_SYS_Init` — **отвечают `0`**; наш soft-float + musl бинарник
-        поднимает MPP, не завися от стокового rootfs (uClibc). Запуск — через musl-загрузчик
-        с карты (`./lib/libc.so --library-path ... ./firstframe`), `/lib` камеры не трогаем;
-      - **видеопамять выделяется**: `buffer_malloc_withname` отдаёт `paddr=0xa2580000` —
-        ровно начало `mmz`, и рабочий `vaddr`; ядро подтверждает `remap_pfn_range`.
-        Освобождается на выходе процесса, пробник можно гонять сколько угодно;
-      - **системная память кодера принимается**: `_IORW('T',0,12)` отвечает `0`,
-        раскладка буфера — `[size, paddr, vaddr]`.
+      Verified by calls on a live camera:
+      - `FH_SYS_Init_Pre` and `FH_SYS_Init` **return `0`**; our soft-float + musl binary
+        brings up MPP without depending on the stock rootfs (uClibc). Launched via the musl loader
+        from the card (`./lib/libc.so --library-path ... ./firstframe`), the camera's `/lib` is not touched;
+      - **video memory is allocated**: `buffer_malloc_withname` returns `paddr=0xa2580000` —
+        exactly the start of `mmz`, and a working `vaddr`; the kernel confirms `remap_pfn_range`.
+        It is freed on process exit, the probe can be run as often as you like;
+      - **the encoder system memory is accepted**: `_IORW('T',0,12)` answers `0`,
+        the buffer layout is `[size, paddr, vaddr]`.
 
-      Попутно: угадывать сигнатуры нельзя — три из четырёх при первой попытке дали segfault.
-      `FH_SYS_VmmAllocEx` принимает **два** имени, а не одно. Коды ошибок — не из
-      `fh_common.h` (там помечены «устарели»), а упакованные: байт «кто ответил»
-      (`0x81` драйвер / `0xa0` библиотека), байт модуля, код. **`ioctl` может вернуть `0`,
-      а ошибку положить в выходное слово** — проверять оба. Разбор — в
-      [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md) → «Что выяснено пробником».
-- [x] **Блокиратор VENC снят — дело было НЕ в версиях** (2026-12-21). Вчерашний вывод про
-      «расхождение версий библиотеки (2021) и драйвера (2022)» **оказался неверным**:
-      наш драйвер принимает ровно тот же протокол, а отказы шли из-за двух наших ошибок.
+      Along the way: signatures must not be guessed — three out of four segfaulted on the first attempt.
+      `FH_SYS_VmmAllocEx` takes **two** names, not one. The error codes are not from
+      `fh_common.h` (they are marked "obsolete" there) but packed ones: a "who answered" byte
+      (`0x81` driver / `0xa0` library), a module byte, the code. **`ioctl` may return `0`
+      and put the error into the output word** — check both. The analysis is in
+      [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md) → "What the probe established".
+- [x] **VENC blocker removed — it was NOT the versions** (2026-12-21). Yesterday's conclusion about a
+      "version mismatch between the library (2021) and the driver (2022)" **turned out to be wrong**:
+      our driver accepts exactly the same protocol, and the failures came from two mistakes of ours.
 
-      Помог сторонний разбор того же SoC — [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump)
-      (камера KEVIEW H43, прошивка 2024, декомпиляция `ipcam` в Ghidra), файл
-      `VENC_PROTOCOL_V201.md`. Лицензии у репозитория нет, поэтому код оттуда не берём:
-      он служит указателем, а каждая раскладка проверена своим вызовом на своей камере.
+      A third-party analysis of the same SoC helped — [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump)
+      (a KEVIEW H43 camera, 2024 firmware, `ipcam` decompiled in Ghidra), file
+      `VENC_PROTOCOL_V201.md`. The repository has no license, so we take no code from it:
+      it serves as a pointer, and every layout was checked with our own call on our own camera.
 
-      | Делали | На самом деле |
+      | What we did | What it really is |
       |---|---|
-      | `0xc0045401`, 4 байта, «спросить размер» | **`0xc0085401`, 8 байт**, `{size, cached}` |
+      | `0xc0045401`, 4 bytes, "ask for the size" | **`0xc0085401`, 8 bytes**, `{size, cached}` |
       | `QueryChnMem`: `w`→`[0]`, `h`→`[2]`, codec→`[3]` | **`{chan, <out>, w, h, codec}`** |
 
-      Номер `0xc0045401` мы взяли из эвристической таблицы `doc/fh_ioctl.txt`, в шапке
-      которой прямо написано «возможен мусор». **Мораль: номер из таблицы сверять с кодом
-      вызывающей функции.** Заодно сторонний разбор независимо подтвердил наш вывод про
-      тонкие `FH_VENC_*` с таблицей указателей (мы читали `libdsp.so`, он — `ipcam`).
-- [x] **Канал кодера создаётся на живой камере** (2026-12-21). Проверено пробником,
-      все шаги отвечают `0`:
-      `GET_SYS_SIZE` (3.26 МиБ) → выделение → `SET_SYS_ADDR` `{phys,0,size}` →
-      `QUERY_CHN_MEM` → выделение → `CREATE_CHN` `{chan,phys,virt,size,w,h,codec}`.
-      `codec` здесь `0` = H.264, `1` = H.265 — это **не** битовая маска `enc_type`
-      (`0x14`/`0x28`), та живёт уровнем выше, в библиотеке.
-      `FH_SYS_Init_Post` по-прежнему возвращает ошибку (библиотека шлёт 4-байтовый
-      `GET_SYS_SIZE`) — кодер инициализируем сами, минуя его.
-- [x] **Тракт перенесён из `ispown` в `hal_video.c`** (2026-12-26). Порядок пуска и разборки — в шапке
-      [`src/hal/hal_video.c`](custom/app/src/hal/hal_video.c). AE и AWB ведёт отдельный поток раз в
-      кадр; забирать кадры с канала VPSS при работающем кодере не нужно. Остановка занимает около
-      5.5 с: столько `isp.ko` и `enc.ko` закрывают свои устройства, поэтому `STOP_WAIT=12` в `app.conf`.
-- [x] **Драйвер сенсора cv2003 написан и работает** (2026-12-21).
-      [`src/plat/cv2003_sensor.c`](custom/app/src/plat/cv2003_sensor.c): регистрируется,
-      заливает режим, ISP его опрашивает. Таблицы регистров и усиления генерируются из
-      [`custom/sensor/`](custom/sensor/) скриптом
-      [`gen_sensor_regs.py`](custom/tools/gen_sensor_regs.py) (цель `make sensor-regs`,
-      `--check` сторожит актуальность) — 208 пар регистров и 249 значений усиления
-      руками не переписываем.
+      We took the number `0xc0045401` from the heuristic table `doc/fh_ioctl.txt`, whose header
+      says outright "garbage is possible". **Lesson: check a number from the table against the code
+      of the calling function.** The third-party analysis also independently confirmed our conclusion about
+      the thin `FH_VENC_*` with a pointer table (we read `libdsp.so`, they read `ipcam`).
+- [x] **The encoder channel is created on a live camera** (2026-12-21). Checked with the probe,
+      all steps answer `0`:
+      `GET_SYS_SIZE` (3.26 MiB) → allocation → `SET_SYS_ADDR` `{phys,0,size}` →
+      `QUERY_CHN_MEM` → allocation → `CREATE_CHN` `{chan,phys,virt,size,w,h,codec}`.
+      `codec` here is `0` = H.264, `1` = H.265 — this is **not** the `enc_type` bit mask
+      (`0x14`/`0x28`), that one lives a level above, in the library.
+      `FH_SYS_Init_Post` still returns an error (the library sends a 4-byte
+      `GET_SYS_SIZE`) — we initialize the encoder ourselves, bypassing it.
+- [x] **The pipeline has been moved from `ispown` into `hal_video.c`** (2026-12-26). The start and teardown order is in the header of
+      [`src/hal/hal_video.c`](custom/app/src/hal/hal_video.c). AE and AWB are run by a separate thread once per
+      frame; there is no need to fetch frames from the VPSS channel while the encoder is running. Stopping takes about
+      5.5 s: that is how long `isp.ko` and `enc.ko` take to close their devices, hence `STOP_WAIT=12` in `app.conf`.
+- [x] **The cv2003 sensor driver is written and works** (2026-12-21).
+      [`src/plat/cv2003_sensor.c`](custom/app/src/plat/cv2003_sensor.c): it registers,
+      uploads the mode, the ISP polls it. The register and gain tables are generated from
+      [`custom/sensor/`](custom/sensor/) by the script
+      [`gen_sensor_regs.py`](custom/tools/gen_sensor_regs.py) (target `make sensor-regs`,
+      `--check` guards against staleness) — 208 register pairs and 249 gain values
+      are not copied by hand.
 
-      Что сняло риск: стоковая таблица методов (`cv2003_mipi_sensor_if`, 124 байта
-      @`0x5b923c`) разобрана по образу целиком и совпала **слот в слот** с
-      `isp_sensor_if.h` из `openfullhan` — 31 указатель, `data` = NULL.
+      What removed the risk: the stock method table (`cv2003_mipi_sensor_if`, 124 bytes
+      @`0x5b923c`) was analyzed in full from the image and matched **slot for slot** the
+      `isp_sensor_if.h` from `openfullhan` — 31 pointers, `data` = NULL.
 
-      **Сенсор умеет только 1080p, а стоковые 2560×1440 — апскейл в VPSS** (канал 2 при
-      ISP на 1920×1080). Три подтверждения: четыре таблицы режимов в `ipcam`, регистры
-      размера в них, статические `ISP_VI_ATTR_S`. Гнаться за 1440p на входе незачем.
-      Попутно: `u16WndWidth` шириной **не является** — это период строки в тактах.
+      **The sensor can only do 1080p, and the stock 2560×1440 is upscaling in VPSS** (channel 2 with the
+      ISP at 1920×1080). Three confirmations: the four mode tables in `ipcam`, the size
+      registers in them, the static `ISP_VI_ATTR_S`. There is no point chasing 1440p at the input.
+      Along the way: `u16WndWidth` is **not** a width — it is the line period in clocks.
 
-      Сверка со сторонним драйвером того же сенсора
-      ([`openhisilicon#283`](https://github.com/OpenIPC/openhisilicon/pull/283), платформа
-      другая — сенсор тот же) дала и подтверждение, и расхождение, которое решило живое
-      железо, а не выбор «кому верить»:
+      Comparison with a third-party driver for the same sensor
+      ([`openhisilicon#283`](https://github.com/OpenIPC/openhisilicon/pull/283), a different
+      platform — the same sensor) gave both a confirmation and a discrepancy, which was settled by live
+      hardware rather than by choosing "whom to believe":
 
-      | | у нас (из `ipcam`) | у них | чем решилось |
+      | | ours (from `ipcam`) | theirs | how it was settled |
       |---|---|---|---|
-      | усиление | таблица 249 записей | формула `256/(256-c)` | **совпало полностью**, все 249 |
-      | выдержка | инверсия `VTS*2 - 2*intt` | прямая | **наша верна**: на живом сенсоре `VMAX=2700`, `exp=6` — прямая дала бы чёрный кадр |
-      | высота кадра | ×2 (полустроки) | без ×2 | полустроки подтверждены |
-      | Chip ID | `0x307a`/`0x3138` | `0x3003/02` = `0x2004` | верны **обе** пары, проверяем обе |
+      | gain | table of 249 entries | formula `256/(256-c)` | **matched completely**, all 249 |
+      | exposure time | inversion `VTS*2 - 2*intt` | direct | **ours is right**: on the live sensor `VMAX=2700`, `exp=6` — direct would give a black frame |
+      | frame height | ×2 (half-lines) | without ×2 | half-lines confirmed |
+      | Chip ID | `0x307a`/`0x3138` | `0x3003/02` = `0x2004` | **both** pairs are right, we check both |
 
-      В [`majestic#355`](https://github.com/OpenIPC/majestic/issues/355) по тому драйверу
-      как раз жаловались на тусклую картинку и правили «инверсию регистров экспозиции» —
-      ровно тот симптом, что даёт прямая трактовка.
-- [x] **`__assert` закрыт обёрткой** (2026-12-21):
-      [`src/plat/uclibc_compat.c`](custom/app/src/plat/uclibc_compat.c). Сигнатура
-      uClibc — **четыре** аргумента `(assertion, file, line, function)`, снято по коду и
-      `.rodata`, а не угадано; переименованием в `__assert_fail` не обойтись (там три).
-      Проверено линковкой: `libisp` + `libispcore` собираются с нашим musl-бинарником,
-      неразрешённых символов не остаётся.
-- [x] **Блокер захвата снят: `libdsp` зовёт VPSS по номерам, которых драйвер не знает.**
-      Обойдено: свой VPSS в [`src/plat/vpss_core.c`](custom/app/src/plat/vpss_core.c) работает с
-      `/dev/isp` напрямую, `libdsp` не нужна. Ниже — разбор, как он был записан 2026-12-21.
+      In [`majestic#355`](https://github.com/OpenIPC/majestic/issues/355) about that driver
+      people were in fact complaining of a dim picture and fixing an "inversion of the exposure registers" —
+      exactly the symptom that the direct interpretation produces.
+- [x] **`__assert` covered by a wrapper** (2026-12-21):
+      [`src/plat/uclibc_compat.c`](custom/app/src/plat/uclibc_compat.c). The uClibc
+      signature has **four** arguments `(assertion, file, line, function)`, taken from the code and
+      `.rodata` rather than guessed; renaming to `__assert_fail` will not do (that one has three).
+      Checked by linking: `libisp` + `libispcore` build with our musl binary,
+      no unresolved symbols remain.
+- [x] **Capture blocker removed: `libdsp` calls VPSS by numbers the driver does not know.**
+      Worked around: our own VPSS in [`src/plat/vpss_core.c`](custom/app/src/plat/vpss_core.c) works with
+      `/dev/isp` directly, `libdsp` is not needed. Below is the analysis as it was written down on 2026-12-21.
 
-      Пробник захвата есть ([`src/plat/viprobe.c`](custom/app/src/plat/viprobe.c), цель
-      `viprobe`), порядок вызовов взят из декомпиляции `_media_driver_config`, но
-      `FH_VPSS_SetViAttr` и далее возвращают `ENOTTY`.
+      There is a capture probe ([`src/plat/viprobe.c`](custom/app/src/plat/viprobe.c), target
+      `viprobe`), the call order is taken from the decompiled `_media_driver_config`, but
+      `FH_VPSS_SetViAttr` and everything after it return `ENOTTY`.
 
-      Причина — та же болезнь, что была у кодера, и теперь видно, что она системная:
-      библиотеки в пакете OpenIPC собраны **2021-11-17**, модули в камере — **2022**.
-      Размер структуры входит в номер `ioctl`, поэтому структура подросла — номер разошёлся.
+      The cause is the same disease the encoder had, and now it is clear that it is systemic:
+      the libraries in the OpenIPC package were built **2021-11-17**, the modules in the camera are from **2022**.
+      The structure size is part of the `ioctl` number, so the structure grew and the number diverged.
 
-      - **ISP: восемь расхождений по размеру**, все проверены вызовом на камере.
-        Лечится перехватом `ioctl` в своём бинарнике
-        ([`src/plat/isp_ioctl_shim.c`](custom/app/src/plat/isp_ioctl_shim.c)): библиотеки
-        зовут его через PLT, символ из бинарника главнее libc — патчить `.so` и городить
-        `LD_PRELOAD` не нужно. **Работает**: `isp_core_get_chip_info` больше не падает,
-        chip info читается (`0x8503` — узнаваемый FH8852).
-      - **VPSS: расхождение не в размере, а в нумерации.** `libdsp` шлёт команды с типом
-        `'V'` в `/dev/media_process`, где такого типа нет вовсе; на деле они живут в
-        **`isp.ko`** с типом `'i'`, и `nr` смещены на **+100**. Совпало **57 из 62**.
-        Подтверждено на железе: `0xc0f45606` → `ENOTTY`, а `0xc0f4696a` → `0x80094081`,
-        то есть команда **распознана**. Различитель: `0x4087` — «нет команды», прочее —
-        «есть, но не сейчас».
+      - **ISP: eight size mismatches**, all checked by calls on the camera.
+        Cured by intercepting `ioctl` in our own binary
+        ([`src/plat/isp_ioctl_shim.c`](custom/app/src/plat/isp_ioctl_shim.c)): the libraries
+        call it through the PLT, a symbol from the binary takes precedence over libc — no need to patch the `.so` or
+        set up `LD_PRELOAD`. **It works**: `isp_core_get_chip_info` no longer crashes,
+        chip info is read (`0x8503` is a recognizable FH8852).
+      - **VPSS: the mismatch is not in size but in numbering.** `libdsp` sends commands with type
+        `'V'` to `/dev/media_process`, where there is no such type at all; in fact they live in
+        **`isp.ko`** with type `'i'`, and the `nr` values are shifted by **+100**. **57 out of 62** matched.
+        Confirmed on hardware: `0xc0f45606` → `ENOTTY`, while `0xc0f4696a` → `0x80094081`,
+        i.e. the command is **recognized**. The discriminator: `0x4087` is "no such command", anything else is
+        "it exists, but not now".
 
-      Достраивать шим для VPSS больше не нужно. Непроверенными остались пять исключений
+      There is no need to extend the shim for VPSS any more. Five exceptions remained unverified
       (`OpenChn`, `GetFramectrl`, `Set/GetChnApcAttr`, `GetChnGraphV2`).
-      **Чего не делать: перебирать `nr` подряд** — это уронило ядро на `nr=102`
-      (камера выжила, `mmz` освободилась, но приём негодный).
+      **What not to do: iterate over `nr` in sequence** — that crashed the kernel at `nr=102`
+      (the camera survived, `mmz` was freed, but the technique is unusable).
 
-      Ещё из полезного на потом: в `/proc/driver/isp` есть `colorbar_[fps]` — встроенный
-      генератор тестовой картинки. Им можно проверить тракт ISP → VPSS → VENC **без
-      сенсора** и развести «не работает захват» от «не работает кодирование».
-      Переворот: в `set_flipmirror` **бит 0 — flip, бит 1 — mirror**, стоковым
-      `img_mirror=1, img_flip=1` отвечает значение **3**.
-- [x] **Кодер настраивается целиком** (2026-12-21): `SET_CHN_CONFIG` → `SET_RC_ATTR` →
-      `START_RECV_PIC` отвечают `0`, кодер сконфигурирован и ждёт картинку. Кадров нет
-      по понятной причине — **на входе нет VPSS** (сенсор и ISP не запущены), а не из-за
-      кодера. Выяснено по ходу:
-      - **порядок открытия устройств обязателен, иначе падает ЯДРО.** Верный порядок —
-        `media_process` первым, до `/dev/isp` и `/dev/enc` (прежнее «последним» отменено
-        2026-12-23 и 2026-12-26, см. `hal_venc_get` ниже);
-      - в `SET_CHN_CONFIG` `codec` — **маска** (4 = H.264), хотя в `CREATE_CHN` он `0/1`;
-        `profile` только 66/77/100; frame time (старшие 16 бит) обязан быть ненулевым;
-      - **`SET_RC_ATTR`: раскладка у нас ДРУГАЯ, чем в разборе прошивки 2024.** Верная
-        (CBR — тип 0) — `fullhan-api.md`, «Поток H.264». Приём, которым это снято: подсунуть заведомо недопустимое
-        значение, и **драйвер сам назовёт поле** в `dmesg` — быстрее любого реверса.
-- [x] **Сенсор cv2003 жив** (2026-12-21): Chip ID по I2C читается и сходится с нашими
-      таблицами (`0x307a=0x02`, `0x3138=0x03`, `/dev/i2c-0`, адрес `0x35`). То есть
-      железо захвата на месте, не хватает софта: в `/proc/driver/isp` — `Sensor FPS: 0/1`,
-      `PIC_START Count: 0`, разрешение драйверное `1920x1080`.
-- [x] **`hal_venc_get` и первый H.264-файл на SD** (2026-12-26). Привязка, `GET_STREAM`,
-      `RELEASE_STREAM`, смена битрейта и запрос ключевого кадра — в
-      [`src/plat/venc_core.c`](custom/app/src/plat/venc_core.c); пробник пишет поток ключом
-      `--h264 файл`. `ffprobe`: H.264 Main, 1920×1080 (coded 1088), 25 к/с, 356 кадров; `ffmpeg`
-      декодирует без ошибок, картинка совпала со снимком `ispown --dump`. Мешали три вещи:
-      - `/dev/media_process` надо открыть до **первого** открытия `/dev/isp`: его первое открытие
-        обнуляет таблицу объектов, и каналы VPSS из неё пропадают (`BIND` → `0x81014102`);
-      - привязка — это и есть тракт данных, прежний вывод «только учёт» неверен;
-      - тип RC 2 — фиксированный QP, поэтому битрейт был 7.4 Мбит/с вместо 2; CBR — тип 0.
+      Something else useful for later: `/proc/driver/isp` has `colorbar_[fps]` — a built-in
+      test pattern generator. With it the ISP → VPSS → VENC pipeline can be checked **without
+      a sensor**, separating "capture does not work" from "encoding does not work".
+      Flipping: in `set_flipmirror` **bit 0 is flip, bit 1 is mirror**; the stock
+      `img_mirror=1, img_flip=1` corresponds to the value **3**.
+- [x] **The encoder is configured completely** (2026-12-21): `SET_CHN_CONFIG` → `SET_RC_ATTR` →
+      `START_RECV_PIC` answer `0`, the encoder is configured and waiting for a picture. There are no frames
+      for an obvious reason — **there is no VPSS at the input** (sensor and ISP are not running), not because of
+      the encoder. Found out along the way:
+      - **the device open order is mandatory, otherwise the KERNEL crashes.** The right order is
+        `media_process` first, before `/dev/isp` and `/dev/enc` (the earlier "last" was cancelled on
+        2026-12-23 and 2026-12-26, see `hal_venc_get` below);
+      - in `SET_CHN_CONFIG` `codec` is a **mask** (4 = H.264), although in `CREATE_CHN` it is `0/1`;
+        `profile` only 66/77/100; frame time (upper 16 bits) must be non-zero;
+      - **`SET_RC_ATTR`: our layout is DIFFERENT from the one in the analysis of the 2024 firmware.** The correct one
+        (CBR is type 0) is in `fullhan-api.md`, "H.264 stream". The technique used to get it: slip in a deliberately invalid
+        value, and **the driver itself will name the field** in `dmesg` — faster than any reversing.
+- [x] **The cv2003 sensor is alive** (2026-12-21): the Chip ID reads over I2C and agrees with our
+      tables (`0x307a=0x02`, `0x3138=0x03`, `/dev/i2c-0`, address `0x35`). So the
+      capture hardware is in place, what is missing is software: `/proc/driver/isp` shows `Sensor FPS: 0/1`,
+      `PIC_START Count: 0`, driver resolution `1920x1080`.
+- [x] **`hal_venc_get` and the first H.264 file on SD** (2026-12-26). Binding, `GET_STREAM`,
+      `RELEASE_STREAM`, bitrate change and keyframe request are in
+      [`src/plat/venc_core.c`](custom/app/src/plat/venc_core.c); the probe writes the stream with the switch
+      `--h264 file`. `ffprobe`: H.264 Main, 1920×1080 (coded 1088), 25 fps, 356 frames; `ffmpeg`
+      decodes without errors, the picture matched the `ispown --dump` snapshot. Three things got in the way:
+      - `/dev/media_process` must be opened before the **first** open of `/dev/isp`: its first open
+        zeroes the object table, and the VPSS channels disappear from it (`BIND` → `0x81014102`);
+      - the binding is the data pipeline itself, the earlier conclusion "bookkeeping only" is wrong;
+      - RC type 2 is fixed QP, which is why the bitrate was 7.4 Mbit/s instead of 2; CBR is type 0.
 
-      Раскладки — [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md), «Поток H.264: привязка и выборка кадров».
-- [x] **1440p влезает с запасом** (2026-12-21) — измерено `QUERY_CHN_MEM` на железе,
-      а не прикинуто:
+      Layouts are in [`doc/fullhan-api.md`](custom/app/doc/fullhan-api.md), "H.264 stream: binding and frame retrieval".
+- [x] **1440p fits with room to spare** (2026-12-21) — measured with `QUERY_CHN_MEM` on hardware,
+      not estimated:
 
-      | канал | H.264 | H.265 |
+      | channel | H.264 | H.265 |
       |---|---|---|
-      | 2560×1440 | **6.48 МиБ** | 11.76 МиБ |
-      | 1920×1080 | 3.77 МиБ | 6.76 МиБ |
-      | 640×480 | 0.63 МиБ | 1.07 МиБ |
+      | 2560×1440 | **6.48 MiB** | 11.76 MiB |
+      | 1920×1080 | 3.77 MiB | 6.76 MiB |
+      | 640×480 | 0.63 MiB | 1.07 MiB |
 
-      Плюс системная память кодера 3.26 МиБ, одна на все каналы. Два потока как у стока
-      (1440p + 480p, H.264) — **10.37 из 26 МиБ, остаток 15.63 МиБ**; даже H.265 на 1440p
-      помещается (16.09 МиБ). Понижать разрешение и пересчитывать `mem=`/`mmz=` **не нужно**;
-      остаток ещё примет буферы VPSS, OSD и NPU.
+      Plus 3.26 MiB of encoder system memory, one for all channels. Two streams as on stock
+      (1440p + 480p, H.264) take **10.37 of 26 MiB, leaving 15.63 MiB**; even H.265 at 1440p
+      fits (16.09 MiB). **No need** to lower the resolution or recalculate `mem=`/`mmz=`;
+      the remainder will still hold the VPSS, OSD and NPU buffers.
 
-> **Tuya IPC SDK проверен и для видеотракта бесполезен** (2026-12-21): в
+> **The Tuya IPC SDK was checked and is useless for the video pipeline** (2026-12-21): in
 > [`tuya/tuya-iotos-embeded-sdk-multimedia`](https://github.com/tuya/tuya-iotos-embeded-sdk-multimedia)
-> нет ни MPP, ни FH8852 — только FH8626/8636/8632/8812, а сам SDK лежит **над** кодером
-> (`TUYA_APP_Put_Frame` принимает уже готовый H.264; ни одного упоминания VENC/VPSS/ISP
-> в 140 функциях его API). Косвенное подтверждение: SDK умеет лишь 720p/1080p 16:9,
-> а наш сток пишет 2560×1440 — значит вендорское приложение дергало MPP напрямую.
-> Разбор — `doc/fullhan-api.md` → «Tuya IPC SDK». Повторно не проверять.
+> there is neither MPP nor FH8852 — only FH8626/8636/8632/8812, and the SDK itself sits **above** the encoder
+> (`TUYA_APP_Put_Frame` takes ready-made H.264; not a single mention of VENC/VPSS/ISP
+> in the 140 functions of its API). Indirect confirmation: the SDK can only do 720p/1080p 16:9,
+> while our stock writes 2560×1440 — so the vendor application called MPP directly.
+> The analysis is in `doc/fullhan-api.md` → "Tuya IPC SDK". Do not check again.
 >
-> **Ещё из [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump), пригодится дальше:**
-> `ISP_BUF_ADDR_PROTOCOL_V201.md` и `ISP_REGISTER_TABLE_V201.md` — протокол буферов ISP
-> и регистровые таблицы именно V201 (для `hal_vi_start`); `sdk/lib/cv2003_driver.c` плюс
-> `sdk/tests/test_cv2003_bus.c` с записанной последовательностью из 77 операций I2C — есть
-> с чем сверить наши `custom/sensor/cv2003_regs.txt`; `firmware/` — дамп прошивки **2024**
-> года (V1.14.48-20240903) с теми же `.ko`, можно сравнить таблицы ioctl с нашими 2022-го.
-> Порядок инициализации из декомпиляции `p_platform_sdk_init`: `_media_driver_config` →
+> **More from [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump), useful later:**
+> `ISP_BUF_ADDR_PROTOCOL_V201.md` and `ISP_REGISTER_TABLE_V201.md` — the ISP buffer protocol
+> and register tables for V201 specifically (for `hal_vi_start`); `sdk/lib/cv2003_driver.c` plus
+> `sdk/tests/test_cv2003_bus.c` with a recorded sequence of 77 I2C operations — something
+> to check our `custom/sensor/cv2003_regs.txt` against; `firmware/` — a dump of **2024**
+> firmware (V1.14.48-20240903) with the same `.ko`, its ioctl tables can be compared with our 2022 ones.
+> Initialization order from the decompiled `p_platform_sdk_init`: `_media_driver_config` →
 > `FH_SYS_Init` → `FH_VPSS_SetViAttr` → `SetChnAttr` → `OpenChn` → `SetVOMode` →
 > `API_ISP_MemInit` → `API_ISP_SensorRegCb` → `API_ISP_SensorInit` →
-> `API_ISP_SetSensorFmt(0x203)` → `API_ISP_Init` → `API_ISP_SensorKick` — это прямо
-> порядок для `hal_video_init` + `hal_vi_start`.
+> `API_ISP_SetSensorFmt(0x203)` → `API_ISP_Init` → `API_ISP_SensorKick` — this is directly
+> the order for `hal_video_init` + `hal_vi_start`.
 >
-> Отладка этих драйверов идёт через `/proc/driver/*`, и это сильно быстрее реверса:
-> `echo help > /proc/driver/enc` печатает список команд, `echo prt` — текущие параметры
-> кодера, а **ошибки драйвер пишет в `dmesg` открытым текстом**
-> (`[VENC]hhe_sys_init(1820): [INVALID_PARAM]sys-mem=null.` — именно так и нашлось,
-> чего кодеру не хватало). Состояние железа: `/proc/driver/{enc,vpu,media_process,vmm}`.
+> These drivers are debugged through `/proc/driver/*`, which is much faster than reversing:
+> `echo help > /proc/driver/enc` prints the list of commands, `echo prt` the current encoder
+> parameters, and **the driver writes errors to `dmesg` in plain text**
+> (`[VENC]hhe_sys_init(1820): [INVALID_PARAM]sys-mem=null.` — that is exactly how it was found
+> what the encoder was missing). Hardware state: `/proc/driver/{enc,vpu,media_process,vmm}`.
 
-### 4.4 Безопасность ◑ — с картой закрыто, без карты открыт сток
+### 4.4 Security ◑ — closed with the card, stock is open without it
 
-- [x] **Отключить тестовый доступ `system_wapper` (UDP 6789) и небезопасный `telnetd:2360`** — сделано
-      через автозагрузку с карты (2026-12-26): наш `bootcmd` в env грузит `boot.scr` → `uRamdisk_prod`
-      → наш `rcS` вместо стокового `run.sh`. Стоковый userspace **не стартует вообще** — `ipcam`,
-      `system_wapper`, `telnetd:2360` отсутствуют (проверено по SSH: не запущены, `appfs` не смонтирован).
-      Окна между стартом стока и хуком больше нет: сток не доходит до `run.sh`. Без карты — чистый сток.
-      Механизм — `custom/boot/`, doc/stock-firmware.md → «Развилка `bootcmd`». Прежняя временная мера (хук `config/init`
-      убивал `system_wapper` уже запущенным) больше не нужна для ветки «карта→своё».
-- [ ] **Закрыть и загрузку без карты.** Хук `config/init` удалён 2026-12-26, и без карты сток
-      поднимается целиком, с `system_wapper` и `telnetd:2360`. Вариант — пересобрать `appfs`
-      без них; решить, нужен ли тогда нетронутый сток.
-- [x] **Свой доступ с нормальной аутентификацией**: dropbear на 22, вход по ключу и паролю;
-      отвечает сразу после загрузки (seed энтропии на карте, `c314e05`).
-- [x] **Пользователи вместо подмены хеша root**: `start.sh` добавляет их из `etc/*.add` и
-      монтирует `passwd`/`shadow`/`group` поверх `/etc`; вход под `admin` проверен.
-- [ ] **Ключ хоста dropbear — в раздел config**, не на карту (`DROPBEAR_KEYDIR`): переживёт
-      замену карты, у клиента не будет предупреждения о смене ключа. В config 512 К, занято
-      268 К — ed25519-ключ помещается.
-- [x] `telnetd` — только по файлу-флагу `etc/telnet` на карте (как в `start.sh`), не постоянно.
+- [x] **Disable the `system_wapper` test access (UDP 6789) and the insecure `telnetd:2360`** — done
+      through autoboot from the card (2026-12-26): our `bootcmd` in the env loads `boot.scr` → `uRamdisk_prod`
+      → our `rcS` instead of the stock `run.sh`. The stock userspace **does not start at all** — `ipcam`,
+      `system_wapper`, `telnetd:2360` are absent (checked over SSH: not running, `appfs` not mounted).
+      The window between stock starting and the hook is gone: stock never reaches `run.sh`. Without the card it is pure stock.
+      The mechanism is in `custom/boot/`, doc/stock-firmware.md → "The `bootcmd` fork". The earlier temporary measure (the `config/init` hook
+      killed `system_wapper` once it was already running) is no longer needed for the "card→own" branch.
+- [ ] **Close the cardless boot too.** The `config/init` hook was removed on 2026-12-26, and without the card stock
+      comes up in full, with `system_wapper` and `telnetd:2360`. One option is to rebuild `appfs`
+      without them; decide whether an untouched stock is needed then.
+- [x] **Our own access with proper authentication**: dropbear on 22, login by key and password;
+      responds right after boot (entropy seed on the card, `c314e05`).
+- [x] **Users instead of replacing the root hash**: `start.sh` adds them from `etc/*.add` and
+      mounts `passwd`/`shadow`/`group` over `/etc`; login as `admin` checked.
+- [ ] **Put the dropbear host key into the config partition**, not onto the card (`DROPBEAR_KEYDIR`): it will survive
+      a card replacement, and the client will get no key change warning. config is 512 K, with
+      268 K used — an ed25519 key fits.
+- [x] `telnetd` only when the flag file `etc/telnet` is on the card (as in `start.sh`), not permanently.
 
-### 4.5 Разделить оставшееся общее ◑
+### 4.5 Split what common code remains ◑
 
-Сейчас лежит в `ipcam-core/src/plat-pending/` с разбором причин в его `README.md`.
+It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed in its `README.md`.
 
-`plat-pending/` теперь пуст: `conf.c`, `osd.c`, `vrec.c`, `pipe.c`, `record.c`, `light.c`, `ptz.c`,
-`photo.c`, `npu.c` лежат в `ipcam-core/src/core`. В проекте V851SE остался `zoom.c`.
+`plat-pending/` is now empty: `conf.c`, `osd.c`, `vrec.c`, `pipe.c`, `record.c`, `light.c`, `ptz.c`,
+`photo.c`, `npu.c` are in `ipcam-core/src/core`. `zoom.c` stayed in the V851SE project.
 
-- [x] `conf.c` — в `ipcam-core/src/core`, умолчания платы в
+- [x] `conf.c` — into `ipcam-core/src/core`, board defaults in
       [`src/plat/defaults.c`](custom/app/src/plat/defaults.c).
-- [x] `osd.c` — общий код отделён от MPP Allwinner и ходит через `hal_overlay`. На этой плате
-      работает с 2026-12-27, см. `FEAT_OSD` ниже.
-- [x] `vrec.c`, `pipe.c`, `record.c` (2026-12-26) — в `ipcam-core/src/core`, железо через `hal_video.h`
-      (в контракт добавлены `hal_venc_start`/`_stop` и `hal_video_json`). Проверено на камере:
-      1080p25 — 1122 кадра за 45 с, 2045 кбит/с при цели 2048; 720p15 с нарезкой по 10 с; TS и
-      сырой H.264 декодируются без ошибок; остановка и перезапуск через `run.sh`. Прогон
-      30 минут: 45 061 кадр, 25 к/с, 2046 кбит/с, 7 файлов без ошибок и потерь на стыках, память
-      не растёт. Разрывы ~165 мс — только на старте и при записи экспозиции в сенсор. Не
-      проверено: запись по событию, ночь.
-- [x] `FEAT_OSD` (2026-12-27): `hal_overlay.c` — время и надписи на кадре через графический слой VPU
-      (`vpss_set_chn_gosd`, команда `0xc04869af`). Выписанное раньше соответствие
-      (`FH_VPSS_SetOsd` / `SetOsdAddr`) оказалось ложным: эти функции — пустышки и в `libdsp`, и в стоке;
-      сток кладёт надписи через `FH_VPSS_SetChnGraphV2`. Проверено на камере: надпись в H.264 и в полном
-      JPEG, две строки, кириллица, смена на ходу, 25 к/с без потерь, два перезапуска. Подробности —
-      `doc/fullhan-api.md`, «Наложение на кадр».
-- [ ] Маски приватности: `hal_mask_set` отвечает -1. Команда в драйвере есть (`vpu_set_chn_mask`), но
-      сток её не зовёт и на камере она не вызывалась. Она лишь проверяет
-      числа и в регистры ничего не пишет: маски рисовать тем же слоем, что рамки (`hal_box_set`).
-- [x] `FEAT_MOTION := 1` (2026-12-28), HAL — в 4.6.
-- [x] `audio.c` (микрофон в запись и потоки) в `ipcam-core` (2026-12-28), железо через `hal_ai_*`; на камере
-      работает (4.6). `speaker.c` играет через `hal_ao_*`.
-- [x] `photo.c` (2026-12-26) — в `ipcam-core/src/core`, железо через `hal_snap_get` / `hal_snap_release`
-      (`plat/jpeg_core.c`, `doc/fullhan-api.md`, раздел «Снимки JPEG»). На камере проверены снимок по
-      запросу 1920x1080 и 640x360, фото в архив с миниатюрой, миниатюра видеосегмента, MJPEG 5 к/с
-      25 с без потерь видео.
-- [x] Полный кадр при `photo_quality=99` (1,27 МБ) не помещался в буфер 1 МиБ — буфер увеличен, проверено на
-      камере. Повтор с качеством ниже при переполнении добавлен, но на камере не срабатывал.
-- [x] **Остановка `vrec` роняла ядро** (2026-12-27): мы закрывали `/dev/media_process` раньше `/dev/isp`. Его
-      закрытие освобождает таблицу объектов, а VPU в прерывании зовёт по ней функцию. Прежний порядок падал
-      на 2-й остановке, метки показали именно это окно. Теперь сначала сенсор, `media_process` последним.
-- [x] Аварийная смерть `vrec` (2026-12-27): `kill -9` ронял ядро раз из четырёх. Теперь дескрипторы держит
-      процесс-сторож (`plat/video_guard.c`): останавливает сенсор за убитым `vrec` и закрывает устройства, новый
-      `vrec` его ждёт. На камере 17 смертей под видео (SIGKILL и SIGSEGV) и 8 в начале запуска без падений.
-      Не проверены настоящая нехватка памяти и смерть обоих процессов сразу; на них страховка — перезагрузка
-      через 5 с после паники.
-- [x] `npu.c` (2026-12-28) — в `ipcam-core/src/core`, железо через `hal_npu.h`; `FEAT_NPU := 1` (4.6).
+- [x] `osd.c` — the common code is separated from Allwinner MPP and goes through `hal_overlay`. On this board
+      it works since 2026-12-27, see `FEAT_OSD` below.
+- [x] `vrec.c`, `pipe.c`, `record.c` (2026-12-26) — into `ipcam-core/src/core`, hardware via `hal_video.h`
+      (`hal_venc_start`/`_stop` and `hal_video_json` added to the contract). Verified on the camera:
+      1080p25 — 1122 frames in 45 s, 2045 kbit/s with a target of 2048; 720p15 with 10 s segments; TS and
+      raw H.264 decode without errors; stop and restart via `run.sh`. A 30-minute
+      run: 45,061 frames, 25 fps, 2046 kbit/s, 7 files without errors or losses at the joins, memory
+      does not grow. Gaps of about 165 ms only at start and when writing the exposure to the sensor. Not
+      verified: event recording, night.
+- [x] `FEAT_OSD` (2026-12-27): `hal_overlay.c` — time and text overlays on the frame via the VPU graphics layer
+      (`vpss_set_chn_gosd`, command `0xc04869af`). The mapping written out earlier
+      (`FH_VPSS_SetOsd` / `SetOsdAddr`) proved false: these functions are stubs both in `libdsp` and in stock;
+      stock puts its text overlays on via `FH_VPSS_SetChnGraphV2`. Verified on the camera: overlay in H.264 and in full
+      JPEG, two lines, Cyrillic, changing on the fly, 25 fps without losses, two restarts. Details are in
+      `doc/fullhan-api.md`, "Overlay on the frame".
+- [ ] Privacy masks: `hal_mask_set` returns -1. The driver has a command (`vpu_set_chn_mask`), but
+      stock does not call it and it has never been called on the camera. It only checks
+      the numbers and writes nothing to registers: draw masks with the same layer as the boxes (`hal_box_set`).
+- [x] `FEAT_MOTION := 1` (2026-12-28), the HAL is in 4.6.
+- [x] `audio.c` (microphone into recording and streams) in `ipcam-core` (2026-12-28), hardware via `hal_ai_*`; works on the
+      camera (4.6). `speaker.c` plays via `hal_ao_*`.
+- [x] `photo.c` (2026-12-26) — into `ipcam-core/src/core`, hardware via `hal_snap_get` / `hal_snap_release`
+      (`plat/jpeg_core.c`, `doc/fullhan-api.md`, section "JPEG snapshots"). Verified on the camera: snapshot on
+      request at 1920x1080 and 640x360, a photo into the archive with a thumbnail, a video segment thumbnail, MJPEG at 5 fps for
+      25 s without video losses.
+- [x] A full frame at `photo_quality=99` (1.27 MB) did not fit into the 1 MiB buffer — the buffer was enlarged, verified on the
+      camera. A retry at lower quality on overflow was added, but it has not triggered on the camera.
+- [x] **Stopping `vrec` crashed the kernel** (2026-12-27): we were closing `/dev/media_process` before `/dev/isp`. Closing
+      it frees the object table, and the VPU calls a function through that table from an interrupt. The old order crashed
+      on the 2nd stop, and markers showed exactly that window. Now the sensor first, `media_process` last.
+- [x] Abnormal death of `vrec` (2026-12-27): `kill -9` crashed the kernel one time in four. Now the descriptors are held by
+      a guard process (`plat/video_guard.c`): it stops the sensor after a killed `vrec` and closes the devices, and a new
+      `vrec` waits for it. On the camera: 17 deaths under video (SIGKILL and SIGSEGV) and 8 early in startup without crashes.
+      Real memory exhaustion and the death of both processes at once are not verified; the safety net for them is a reboot
+      5 s after a panic.
+- [x] `npu.c` (2026-12-28) — into `ipcam-core/src/core`, hardware via `hal_npu.h`; `FEAT_NPU := 1` (4.6).
 
-### 4.6 Функции по железу ◑ — моторы, свет, детекция людей, микрофон и движение работают; остались подпункты
+### 4.6 Hardware features ◑ — motors, light, person detection, microphone and motion work; sub-items remain
 
-- [x] **Моторы** (2026-12-26): GPIO сняты из `p_ptz_init` стока (pan 38,37,42,41; tilt 0,1,2,3), `hal_ptz.c`
-      переписан на ioctl, `ptz.c` в `ipcam-core` отделён от TMI8150. На камере проверены хоминг (26 с),
-      шаг, ход до отпускания, стоп, разворот на ходу, пределы, пресеты, перезапуск без хоминга и возврат
-      в последнее положение после перезагрузки.
-- [x] Реальный ход сверен со стоком по кадрам: pan ~8200 шагов от упора до упора (сток 8000), tilt принят 1200 (позже уточнён: ~1115, предел 1100).
-- [ ] Потеря кадров на ходу моторов (до 40 %): выяснить, помеха ли это на MIPI и бывает ли она у стока.
-- [x] Миниатюры пресетов (2026-12-26): снимок при сохранении и пересъёмка по `thumb=<слот>` проверены на
-      камере. Показ на странице в браузере не проверен.
-- [ ] Градусы хода моторов (350 и 92) — оценка, не замер.
-- [x] Предел tilt снижен с заводских 1200 до 1100 (2026-12-29): голова упирается на ~1115–1120 шагах, и заезд до края
-      сбивал счёт на 40–50 шагов до следующего хоминга, а с ним пресеты и зоны.
-- [x] Движение на `bgm.ko` (2026-12-28): `hal_motion.c` отдаёт карту 16x9 уровней 0..5 пять раз в секунду.
-      Моделирования фона в этом чипе нет, есть сравнение с опорным кадром; библиотека `FH_BGM_*` к модулю не
-      подходит, протокол свой (`plat/bgm_core.c`, `doc/fullhan-api.md`, «Движение»). На камере проверены
-      синтетические кадры, пустая карта в неподвижной сцене, срабатывание при качании камеры, `kill -9`.
-      - [x] Человек в комнате (2026-12-28): карта идёт за ним по кадру, уровни до 5, после ухода сразу ноль.
-      - [x] Ночь с ИК без человека (2026-12-29): неподвижная сцена 145 с пустая, сдвиг камеры виден. Переключение
-            день/ночь меняет почти весь кадр, но зоны в это время заглушены.
-      - [x] Человек ночью с ИК (2026-12-29): карта идёт за ним, уровни до 5, после ухода ноль; NPU узнаёт его
-            (0.91–0.94), запись по людям началась и закончилась.
-      - [ ] Проверить человека вдали (комната мала) и долгий прогон.
-- [x] NPU на `nna.ko` (2026-12-28): детекция людей работает в `vrec` без вендорских библиотек, запись по людям
-      проверена. API снят из стокового `ipcam` и `nna.ko`. Открыты только подпункты ниже.
-      - [x] Модель и её разбор в стоке (2026-12-27, по коду и файлу, без запуска на камере). Ускоритель —
-            свой, Fullhan, а не VeriSilicon: модели с V851SE не взаимозаменяемы. Класс один — человек,
-            вход 512×288 RGB888 (канал VPSS 2, 5 к/с). Не YOLO: 4 пары тензоров uint8 «класс, рамка»,
-            12240 квадратных якорей (24/48/96/192 px), NMS 0.35, порог сети 0.2, затем
-            100 − чувствительность (%). `src/core/yolo.c` не подходит.
-      - [x] Контракт `hal_npu.h` (2026-12-27): HAL отдаёт готовые рамки в долях кадра, имена классов и
-            время прогона; разбор тензоров и NMS — за платформой.
-      - [x] Контракт дополнен при переносе `npu.c` (2026-12-28): `hal_npu_open` / `hal_npu_close` — вход конвейера,
-            в том числе на ходу; `hal_npu_frame` / `hal_npu_release` — кадр прогона.
-      - [x] Запуск через `/dev/nna` (2026-12-27): `src/plat/nna_core.c`, пробник `nnaprobe`, кадры из файла,
-            `vrec` при этом работал. 25 прогонов без ошибок, 84–89 мс на прогон вместе с ioctl. На двух
-            картинках найдены 4 человека (0.85–0.97), на сером поле рамок нет. Разбор пока на ПК:
+- [x] **Motors** (2026-12-26): GPIOs taken from stock's `p_ptz_init` (pan 38,37,42,41; tilt 0,1,2,3), `hal_ptz.c`
+      rewritten to use ioctl, `ptz.c` in `ipcam-core` separated from the TMI8150. Verified on the camera: homing (26 s),
+      step, travel until release, stop, reversal on the move, limits, presets, restart without homing and return
+      to the last position after a reboot.
+- [x] Real travel checked against stock by frames: pan ~8200 steps from end stop to end stop (stock 8000), tilt taken as 1200 (refined later: ~1115, limit 1100).
+- [ ] Frame loss while the motors move (up to 40 %): find out whether it is interference on MIPI and whether stock has it.
+- [x] Preset thumbnails (2026-12-26): snapshot on saving and re-shooting via `thumb=<slot>` verified on the
+      camera. Display on the page in a browser is not verified.
+- [ ] Motor travel in degrees (350 and 92) is an estimate, not a measurement.
+- [x] Tilt limit lowered from the factory 1200 to 1100 (2026-12-29): the head hits the stop at ~1115–1120 steps, and driving to the edge
+      threw the count off by 40–50 steps until the next homing, and the presets and zones with it.
+- [x] Motion on `bgm.ko` (2026-12-28): `hal_motion.c` delivers a 16x9 map of levels 0..5 five times a second.
+      There is no background modelling in this chip, there is comparison with a reference frame; the `FH_BGM_*` library does not fit the
+      module, the protocol is our own (`plat/bgm_core.c`, `doc/fullhan-api.md`, "Motion"). Verified on the camera:
+      synthetic frames, an empty map for a static scene, triggering when the camera is rocked, `kill -9`.
+      - [x] A person in the room (2026-12-28): the map follows them across the frame, levels up to 5, zero right after they leave.
+      - [x] Night with IR without a person (2026-12-29): a static scene stayed empty for 145 s, a camera shift is visible. Day/night
+            switching changes almost the whole frame, but zones are muted during that time.
+      - [x] A person at night with IR (2026-12-29): the map follows them, levels up to 5, zero after they leave; the NPU recognizes them
+            (0.91–0.94), recording on persons started and ended.
+      - [ ] Check a person far away (the room is small) and a long run.
+- [x] NPU on `nna.ko` (2026-12-28): person detection works in `vrec` without vendor libraries, recording on persons
+      verified. The API was taken from the stock `ipcam` and `nna.ko`. Only the sub-items below are open.
+      - [x] The model and how stock processes it (2026-12-27, from code and file, without running on the camera). The accelerator is
+            Fullhan's own, not VeriSilicon: models from the V851SE are not interchangeable. There is one class, person,
+            input 512×288 RGB888 (VPSS channel 2, 5 fps). Not YOLO: 4 pairs of uint8 tensors "class, box",
+            12240 square anchors (24/48/96/192 px), NMS 0.35, network threshold 0.2, then
+            100 − sensitivity (%). `src/core/yolo.c` does not fit.
+      - [x] The `hal_npu.h` contract (2026-12-27): the HAL returns ready boxes as fractions of the frame, class names and
+            inference time; tensor decoding and NMS are the platform's job.
+      - [x] Contract extended when `npu.c` was moved (2026-12-28): `hal_npu_open` / `hal_npu_close` — the pipeline input,
+            also on the fly; `hal_npu_frame` / `hal_npu_release` — the inference frame.
+      - [x] Running through `/dev/nna` (2026-12-27): `src/plat/nna_core.c`, probe `nnaprobe`, frames from a file,
+            with `vrec` running. 25 inferences without errors, 84–89 ms per inference including ioctl. On two
+            pictures 4 people were found (0.85–0.97), no boxes on a gray field. Decoding still on the PC:
             `custom/tools/nna_post.py`.
-      - [x] Живой кадр и декодер на Си (2026-12-28): `hal_npu.c`, `plat/nna_post.c`. Кадр берётся из канала VPSS 2
-            (`vpss_get_frame`) и отдаётся сети по физическому адресу, без копии и без привязки. Проверено на
-            камере пробником `npuprobe` (`vrec` остановлен): 151 прогон без сбоев, 8.3 в секунду, сеть 85 мс,
-            разбор 5 мс, кодер держит 25 к/с; сидящий перед камерой человек — 0.97–0.99. Повторный запуск сети и
-            `kill -9` посреди прогона (дважды) ядро переживает: `/dev/nna` добавлен в `video_guard.c`. Разбор
-            совпадает с `nna_post.py` при порогах от 0.15. Порядок цветов в канале — RGBA, а не BGRA.
-      - [ ] Порог на живых сценах: люди вдали, в темноте с ИК, пустая комната (ложные срабатывания).
-            Первое наблюдение (2026-12-28): человек ушёл, и за 85 с сеть 4 раза дала 0.50–0.61 в одном месте,
-            где стоит кресло, — похоже на ложные. Сидящий человек — 0.97–0.99, входящий сбоку — 0.78–0.87.
-            На камере порог поднят до 65 (`npu_thr` в `vrec.conf`), в `defaults.c` остался 50; кадром пустой
-            комнаты не подтверждено.
-      - [x] Включено в `vrec` (2026-12-28): `npu.c` перенесён в `ipcam-core`, `FEAT_NPU := 1`. На камере: человек
-            найден через 0.3 с после загрузки сети (0.97–0.98), фото при появлении снято, `GET /npu/frame` отдаёт
-            верный кадр с рамкой, остановка и повторный запуск чистые. 3 прогона в секунду, 85 + 5 мс.
-            Видеопамяти остаётся 0.65 МБ.
-      - [x] Запись по людям (`rec_mode=1`) проверена на камере 28.12.2026: файл открывается при появлении
-        человека, закрывается через 15 с после последней детекции, без людей не создаётся; второе событие
-        началось с 7 с предзаписи (`event_pre`=5, округление до ключевого кадра). Кольцо кадров 2816 КиБ,
-        свободно ~14,5 МБ ОЗУ. Разрывы ~0,16 с — в начале после запуска и во время поворота головы.
-        Долгая (часы) работа в этом режиме не проверена.
-      - [ ] Не проверена вкладка «ИИ» в браузере.
-      - [x] Рамки на самом видео (`osd_items=boxes`, 2026-12-28): слой 1 VPU на весь кадр, 1 бит на точку, 253 КиБ
-            (`hal_box_set` в `hal_overlay.c`). Рамка видна в H.264 и на полном снимке. Мешала ошибка пуска ISP:
-            в `0xf8` шёл адрес буфера статистики вместо таблицы с палитрой (`isp_core.c`).
-      - [ ] Неподвижные люди: сток засчитывает рамку только при перекрытии ≥ 0.3 с движением за последние
-            3 с. Решить, повторять ли этот фильтр.
-      - [x] Модель на карту (2026-12-28): `custom/tools/get_model.sh`, `custom/app/models`; в git не идёт.
-      - Другие классы: в коде стока есть ветка `c2det.nbg` (тип сети 3), файла на флеше нет. Это «человек и
-        машина»: в открытом коде того же семейства `FN_DET_TYPE_C2 = 3 // 人车检测`, вход 512×288
-        (`anmthu008/pupanvr`, `fy_comm_nna.h`). Подходящий файл не найден (2026-12-27): в дампе KEVIEW H43 только
-        `persondet.nbg`, та же байт в байт; в прошивке EZVIZ `DS-2CD2443G2-IW-W` файл есть, но зашифрован и 3.4 МБ.
-        Инструмент сборки моделей Fullhan не найден.
-- [x] Звук, динамик (2026-12-27): работает в `vrec` и со страницы, открыт только последний подпункт. Сток разобран (stock-architecture.md, 3.8): кодек встроенный, ведёт его ядро
-      ARC, `FH_AC_*` — запросы через `/dev/rtxbus`; усилитель — GPIO 26, включён нулём; подсказки —
-      сырой A-law 8 кГц. Вывод — `hal_audio.c` (`hal_ao_*`), пробник `aoprobe`.
-      - [x] `aoprobe` на камере при работающем `vrec` (2026-12-27): `init`, `tone`, `alaw` без ошибок, память
-            0xbfff5000/0x9000 как у стока, вывод идёт в темпе звука, видео кадров не теряет.
-      - [x] На слух (2026-12-27): тон 1000 Гц и стоковая подсказка `online` на громкости 80 звучат чисто.
-      - [x] `speaker.c` в `ipcam-core` переведён с ALSA на `hal_ao_*`, `FEAT_SPEAKER := 1` (2026-12-27).
-            В составе `vrec` на камере: звонок, сирена, файл `online.g711a` из `custom/sounds`, остановка
-            командой, `GET /speaker` — без ошибок, видео 25 к/с. Работает на 16 кГц.
-      - [x] На слух через `vrec` (2026-12-27, 16 кГц, громкость 70): звонок, сирена и фраза звучат чисто.
-      - [x] Воспроизведение через веб-интерфейс, как на V851SE (2026-12-27). Страница и `api.d/speaker.sh`
-            общие и уже лежали на карте; не хватало стоковых подсказок: `appfs` в новой загрузке не
-            монтируется. `custom/tools/get_voices.sh` кладёт их из дампа в `custom/voice` на карте
-            (12 штук, в git не идут), `SPK_VOICE_DIRS` и `STOCK_VOICES` в `cgi-bin/api` указывают туда.
-            Через API на камере: список, `play=doorbell`, загрузка своего WAV, проигрывание, удаление.
-      - [x] Страница в браузере (2026-12-27): карточка «Динамик» работает, звук чистый.
-      - [ ] Не проверены: голос из браузера (WebRTC) на динамик, долгая игра.
-- [ ] Звук, микрофон. Захват — `hal_audio.c` (`hal_ai_*`), пробник `aiprobe`; `audio.c` перенесён в `ipcam-core`
-      и кодирует AAC сам (`vo-aacenc`, `custom/tools/build_aacenc.sh`), `FEAT_AUDIO := 1`.
-      - [x] `aiprobe` на камере при работающем `vrec` (2026-12-28): 8 и 16 кГц, темп ровный, пропусков нет, усиление
-            меняется; часы меток — те же, что у видео.
-      - [x] `audio.c` на ПК с подставным микрофоном (`make check-audio`): метки звука сходятся с входом до 4 мс, глушение,
-            A-law, пакеты для файла. Кодер на камере — около 2 % процессора.
-      - [x] В составе `vrec` на камере (2026-12-28, AAC 16 кГц): запись `.ts` 59 с без разрывов звука, RTSP по TCP,
-            пакеты в WebRTC без потерь, включение и выключение через API, усиление и АРУ на ходу; 25 к/с.
-            По умолчанию `audio=off`.
-      - [ ] Голос на слух и подбор уровня: на стоковой ступени 18 тихая комната — около −86 dBFS, на 31 с АРУ звуки
-            видны (пик −7). Долгая работа, `g711a` и запись по событию со звуком не проверены.
-      - [ ] Эхоподавление ARC (`aec`): проверить с динамиком. Пока выключено, разговор полудуплексный.
-- [ ] Подсветка: ИК, белый свет, IR-cut, фоторезистор — все четыре есть в стоке. Выводы и
-      логика сняты из `ipcam` (stock-architecture.md, 3.7); IR-cut, ИК и
-      белый свет на камере подтверждены. `hal_light.c` написан и проверен
-      пробником `lightprobe`. `light.c` перенесён в `ipcam-core`, с `FEAT_LIGHT=1`
-      работает в `vrec` на камере (2026-12-26): ночь с ИК в ч/б, возврат цвета, белый свет с таймером —
-      всё по командам. Режим по умолчанию — off. Застревание в ночи (свет, изменившийся в первые 4 с
-      после включения ИК, засчитывался своей лампе) исправлено: ИК гаснет на 1.5 с и датчик меряется
-      без него; проверено только моделью на ПК. Осталось: датчик в темноте и автомат день/ночь вживую.
-      Ползунок порога и сброс на странице берут числа платы из `vrec` (`def_*`, `sensor_max` в `light`).
-- [x] Wi-Fi `atbm603x` своими средствами — сделано в 3.3 (`svc/wifi.sh`), модуль и программы с карты.
+      - [x] Live frame and a decoder in C (2026-12-28): `hal_npu.c`, `plat/nna_post.c`. The frame is taken from VPSS channel 2
+            (`vpss_get_frame`) and handed to the network by physical address, without a copy and without binding. Verified on the
+            camera with the `npuprobe` probe (`vrec` stopped): 151 inferences without failures, 8.3 per second, network 85 ms,
+            decoding 5 ms, the encoder holds 25 fps; a person sitting in front of the camera scored 0.97–0.99. The kernel survives restarting the network and
+            `kill -9` in the middle of an inference (twice): `/dev/nna` was added to `video_guard.c`. The decoding
+            matches `nna_post.py` at thresholds from 0.15. The color order in the channel is RGBA, not BGRA.
+      - [ ] Threshold on live scenes: people far away, in the dark with IR, an empty room (false positives).
+            First observation (2026-12-28): the person left, and over 85 s the network gave 0.50–0.61 four times in one spot,
+            where an armchair stands — these look false. A sitting person scores 0.97–0.99, one entering from the side 0.78–0.87.
+            On the camera the threshold was raised to 65 (`npu_thr` in `vrec.conf`), `defaults.c` still has 50; not
+            confirmed with a frame of an empty room.
+      - [x] Enabled in `vrec` (2026-12-28): `npu.c` moved into `ipcam-core`, `FEAT_NPU := 1`. On the camera: a person
+            was found 0.3 s after the network loaded (0.97–0.98), a photo was taken on appearance, `GET /npu/frame` returns
+            the correct frame with a box, stopping and restarting are clean. 3 inferences per second, 85 + 5 ms.
+            0.65 MB of video memory remains.
+      - [x] Recording on persons (`rec_mode=1`) verified on the camera on 28.12.2026: a file is opened when
+        a person appears, closed 15 s after the last detection, and not created without people; the second event
+        started with 7 s of pre-recording (`event_pre`=5, rounded to a keyframe). The frame ring is 2816 KiB,
+        about 14.5 MB of RAM free. Gaps of about 0.16 s occur early after startup and while the head turns.
+        Long (hours) operation in this mode is not verified.
+      - [ ] The "AI" tab has not been checked in a browser.
+      - [x] Boxes on the video itself (`osd_items=boxes`, 2026-12-28): VPU layer 1 over the whole frame, 1 bit per pixel, 253 KiB
+            (`hal_box_set` in `hal_overlay.c`). The box is visible in H.264 and in the full snapshot. An ISP startup bug was in the way:
+            `0xf8` was given the address of the statistics buffer instead of the table with the palette (`isp_core.c`).
+      - [ ] Motionless people: stock counts a box only if it overlaps motion from the last 3 s
+            by ≥ 0.3. Decide whether to replicate this filter.
+      - [x] Model on the card (2026-12-28): `custom/tools/get_model.sh`, `custom/app/models`; not kept in git.
+      - Other classes: the stock code has a `c2det.nbg` branch (network type 3), the file is not on the flash. This is "person and
+        vehicle": in the open code of the same family `FN_DET_TYPE_C2 = 3 // 人车检测`, input 512×288
+        (`anmthu008/pupanvr`, `fy_comm_nna.h`). No suitable file has been found (2026-12-27): the KEVIEW H43 dump only has
+        `persondet.nbg`, byte for byte the same; the EZVIZ `DS-2CD2443G2-IW-W` firmware has a file, but it is encrypted and 3.4 MB.
+        No tool for building Fullhan models has been found.
+- [x] Audio, speaker (2026-12-27): works in `vrec` and from the page, only the last sub-item is open. Stock analyzed (stock-architecture.md, 3.8): the codec is built in, driven by the ARC
+      core, `FH_AC_*` are requests through `/dev/rtxbus`; the amplifier is GPIO 26, enabled by zero; the voice prompts are
+      raw 8 kHz A-law. Output is `hal_audio.c` (`hal_ao_*`), probe `aoprobe`.
+      - [x] `aoprobe` on the camera with `vrec` running (2026-12-27): `init`, `tone`, `alaw` without errors, memory
+            0xbfff5000/0x9000 as on stock, output proceeds at the pace of the audio, video loses no frames.
+      - [x] By ear (2026-12-27): a 1000 Hz tone and the stock `online` prompt at volume 80 sound clean.
+      - [x] `speaker.c` in `ipcam-core` switched from ALSA to `hal_ao_*`, `FEAT_SPEAKER := 1` (2026-12-27).
+            As part of `vrec` on the camera: doorbell, siren, the file `online.g711a` from `custom/sounds`, stop by
+            command, `GET /speaker` — no errors, video 25 fps. Works at 16 kHz.
+      - [x] By ear through `vrec` (2026-12-27, 16 kHz, volume 70): the doorbell, siren and phrase sound clean.
+      - [x] Playback through the web interface, as on the V851SE (2026-12-27). The page and `api.d/speaker.sh`
+            are common and were already on the card; the stock voice prompts were missing: `appfs` is not
+            mounted in the new boot. `custom/tools/get_voices.sh` puts them from the dump into `custom/voice` on the card
+            (12 of them, not kept in git), `SPK_VOICE_DIRS` and `STOCK_VOICES` in `cgi-bin/api` point there.
+            Via the API on the camera: list, `play=doorbell`, uploading our own WAV, playing, deleting.
+      - [x] The page in a browser (2026-12-27): the "Speaker" card works, the sound is clean.
+      - [ ] Not verified: voice from the browser (WebRTC) to the speaker, long playback.
+- [ ] Audio, microphone. Capture is `hal_audio.c` (`hal_ai_*`), probe `aiprobe`; `audio.c` moved into `ipcam-core`
+      and encodes AAC itself (`vo-aacenc`, `custom/tools/build_aacenc.sh`), `FEAT_AUDIO := 1`.
+      - [x] `aiprobe` on the camera with `vrec` running (2026-12-28): 8 and 16 kHz, steady pace, no gaps, gain
+            changes; the timestamp clock is the same as for video.
+      - [x] `audio.c` on the PC with a fake microphone (`make check-audio`): audio timestamps agree with the input within 4 ms, muting,
+            A-law, packets for the file. The encoder on the camera takes about 2 % of the CPU.
+      - [x] As part of `vrec` on the camera (2026-12-28, AAC 16 kHz): a 59 s `.ts` recording without audio breaks, RTSP over TCP,
+            packets in WebRTC without loss, enabling and disabling via the API, gain and AGC on the fly; 25 fps.
+            The default is `audio=off`.
+      - [ ] Voice by ear and level selection: at the stock step 18 a quiet room is about −86 dBFS, at 31 with AGC sounds
+            are visible (peak −7). Long operation, `g711a` and event recording with audio are not verified.
+      - [ ] ARC echo cancellation (`aec`): check with the speaker. It is off for now, conversation is half-duplex.
+- [ ] Illumination: IR, white light, IR-cut, photoresistor — stock has all four. The pins and
+      logic were taken from `ipcam` (stock-architecture.md, 3.7); IR-cut, IR and
+      white light are confirmed on the camera. `hal_light.c` is written and checked
+      with the `lightprobe` probe. `light.c` was moved into `ipcam-core`, and with `FEAT_LIGHT=1`
+      it works in `vrec` on the camera (2026-12-26): night with IR in black and white, return of color, white light with a timer —
+      all by commands. The default mode is off. Getting stuck in night mode (light that changed within the first 4 s
+      after turning on IR was attributed to the camera's own lamp) is fixed: IR goes off for 1.5 s and the sensor is measured
+      without it; checked only with a model on the PC. Remaining: the sensor in the dark and the day/night automation live.
+      The threshold slider and reset on the page take the board's numbers from `vrec` (`def_*`, `sensor_max` in `light`).
+- [x] Wi-Fi `atbm603x` by our own means — done in 3.3 (`svc/wifi.sh`), module and programs from the card.
 
-### 4.7 Сеть и интерфейс ◑ — платформы не касается
+### 4.7 Network and interface ◑ — platform-independent
 
-- [x] **RTSP работает** (2026-12-26): `rtsp://<камера>/stream`, порт 554, TCP и UDP, пароль — `rtsp_auth`.
-      Сборка: `custom/tools/build_live555.sh` один раз, затем `build.sh`; `vrec` вырос со 113 до 302 КБ.
+- [x] **RTSP works** (2026-12-26): `rtsp://<camera>/stream`, port 554, TCP and UDP, password is `rtsp_auth`.
+      Build: `custom/tools/build_live555.sh` once, then `build.sh`; `vrec` grew from 113 to 302 KB.
 
-      SPS/PPS отдельно передавать не пришлось: общий `rtsp.cpp` берёт их из `hal_venc_header`, кладёт в SDP и
-      вставляет перед каждым IDR, а IDR запрашивает на каждого нового клиента. Проверено приёмом RTP на самой
-      камере: 7 IDR за 12 с, перед каждым SPS и PPS.
+      There was no need to pass SPS/PPS separately: the common `rtsp.cpp` takes them from `hal_venc_header`, puts them into the SDP and
+      inserts them before each IDR, and requests an IDR for every new client. Checked by receiving RTP on the camera
+      itself: 7 IDRs in 12 s, SPS and PPS before each one.
 
-      Чего стоил перенос на musl 1.2, где `time_t` 64-битный и на 32 битах (у V851SE — старый musl):
-      - `%ld` под `tv_sec` в SDP сдвигал аргументы, и `vrec` падал на первом DESCRIBE с верным паролем (патч 0002;
-        сборка теперь с `-Werror=format`);
-      - очередь задержек писала время через `long&` (`-DTIME_BASE=time_t`);
-      - объекты не зависели от `board.mk`: после `FEAT_RTSP := 1` остальные модули остались бы с заглушками RTSP.
+      What the move to musl 1.2 cost, where `time_t` is 64-bit even on 32 bits (the V851SE has an old musl):
+      - `%ld` for `tv_sec` in the SDP shifted the arguments, and `vrec` crashed on the first DESCRIBE with the right password (patch 0002;
+        the build now uses `-Werror=format`);
+      - the delay queue wrote the time through a `long&` (`-DTIME_BASE=time_t`);
+      - objects did not depend on `board.mk`: after `FEAT_RTSP := 1` the other modules would have kept the RTSP stubs.
 
-      Проверено: три клиента одновременно, подключение посреди потока, сессия 80 с (таймаут — 65), клиент, не
-      читающий 25 с, рядом со здоровым, перезапуск `vrec` при подключённом клиенте. Кадры 25 к/с без ошибок
-      декодирования. При входе нового TCP-клиента метки времени у остальных один раз сдвигаются на ~0.1 с: live555
-      заново привязывает базу.
+      Verified: three clients at once, joining mid-stream, an 80 s session (the timeout is 65), a client not
+      reading for 25 s next to a healthy one, restarting `vrec` with a client connected. 25 fps frames without decoding
+      errors. When a new TCP client joins, the timestamps of the others shift once by about 0.1 s: live555
+      re-anchors the base.
 
-      Не проверено: UDP по сети (ПК разработки — виртуалка за NAT, UDP принят только на самой камере) и Wi-Fi.
-- [x] **Автозапуск `vrec` с карты** (2026-12-26): `start.sh` → `app/run.sh` → `vrec`, проверено перезагрузкой. Пароль
-      RTSP — `rtsp_auth` в `app/vrec.conf` на карте (в git не идёт, образец — `vrec.conf.sample`). Не через `ARGS`:
-      `run.sh` пишет их в syslog. `vrec` стартует на 5-й секунде, раньше сети; запись идёт с 6-й. До 2026-12-27
-      она начиналась на 15-й: live555 без адреса ждал DNS 10 с (патч 0003 в `ipcam-core`, нужен `build_live555.sh`).
-- [x] **Страница и HTTP API** (2026-12-26): `http://<камера>`, пользователь `admin`. Живое видео на странице —
-      WebRTC (`FEAT_WEBRTC`, UDP 8555): `custom/tools/build_webrtc.sh` один раз, затем `build.sh`; `vrec` вырос до 741 КБ.
-      Проверено браузером в локальной сети: 25 к/с без потерь, переподключение после перезапуска и перезагрузки.
-      По пути исправлено в `ipcam-core`: `vrec -S "" -T` отвергался проверкой умолчаний (`api/video` отвечал 500);
-      `cksum` в `api` заменён на `md5sum` — в нашем busybox первого нет.
-      `audio` отвечает 500: функции на плате нет, а `deploy.sh` кладёт все обработчики. Странице не мешает.
-      `light` с 2026-12-26 работает, `osd` — с 2026-12-27.
-- [x] Доступ к API: Basic auth пользователем `admin` с паролем из `/etc/shadow` (умолчание
-      `start.sh`, `/:admin:*`), схема пользователей из 4.4 готова. `etc/httpd.conf` на карте
-      перекрывает.
-- [x] Запись на SD и архив (2026-12-26): непрерывная запись на `/mnt/rec/video`, раздел записей
-      подключён в `www/rec`, архив и миниатюры видны на странице.
-- [ ] Хранилище при заполнении: удаление старых записей `store.c` на этой камере не проверено
-      (раздел 115 ГиБ, сам не заполнится — проверять с уменьшенным порогом).
-- [x] Зоны (`zones.c`) и запись по событию (2026-12-28): события начинаются и заканчиваются, `rec_mode=2` пишет
-      по зоне файл со звуком, он закрывается и декодируется. Движение изображалось качанием камеры при `ptz=0`.
-      - [x] Рисование зон на странице (2026-12-29, Chromium без окна, мышь и касания): рисование, отмена, правка,
-            сохранение, перезагрузка страницы, удаление.
-      - [x] Живое событие на странице (2026-12-29, движение — качанием камеры при `ptz=0`): красная зона, плашка, строка
-            зоны, список с миниатюрой, конец события, фото открывается.
-      - [x] Режимы «люди» и «движение + люди» (2026-12-29, проход человека ночью): события слева и справа по очереди.
-            Исправлено в `zones.c`: рамка, обрезанная низом кадра, не попадала в зону до самого низа.
-      - [x] «идёт 0 с» в списке, пока событие идёт (2026-12-29): длительность считает страница по часам камеры.
-      - [x] Зоны едут за сценой при повороте (2026-12-29): `ptz_pan_shift = -44`, `ptz_tilt_shift = 213` в
-            `defaults.c`, замер по кадрам. Расхождение зоны со сценой до 1 % кадра при ходе 150 шагов pan и 50 tilt.
-            Когда камера смотрит к потолку (tilt < 780), pan сдвигает меньше и повёрнуто: зона уедет дальше сцены.
-      - [x] Люфт tilt (2026-12-29): подход сверху и снизу отличался на ~8 % кадра по высоте. `ptz.c` помнит сторону
-            подхода и при смене направления добавляет шаги (`ptz_tilt_backlash = 36`). На камере разница стала до
-            0,6 % на наклонах 700, 888 и 1000, после остановки на ходу и перезапуска `vrec`.
-      - [x] Люфт pan (2026-12-29): `ptz_pan_backlash = 18`, разница была 14–18 пикселей из 1920, стала 0–3. В разных
-            местах хода люфт 16–21 шаг, замер на pan 1850, 2248 и 2650.
-- [ ] `deploy.sh` кладёт обработчики API всех функций; класть только включённые в `board.mk`,
-      чтобы выключенные не отвечали 500.
-- [ ] RTSP по UDP через сеть и любой поток через Wi-Fi не проверены.
+      Not verified: UDP over the network (the development PC is a VM behind NAT, UDP was received only on the camera itself) and Wi-Fi.
+- [x] **Autostart of `vrec` from the card** (2026-12-26): `start.sh` → `app/run.sh` → `vrec`, checked with a reboot. The
+      RTSP password is `rtsp_auth` in `app/vrec.conf` on the card (not kept in git, the template is `vrec.conf.sample`). Not via `ARGS`:
+      `run.sh` writes them to syslog. `vrec` starts at second 5, before the network; recording runs from second 6. Before 2026-12-27
+      it started at second 15: without an address live555 waited 10 s for DNS (patch 0003 in `ipcam-core`, needs `build_live555.sh`).
+- [x] **Web page and HTTP API** (2026-12-26): `http://<camera>`, user `admin`. Live video on the page is
+      WebRTC (`FEAT_WEBRTC`, UDP 8555): `custom/tools/build_webrtc.sh` once, then `build.sh`; `vrec` grew to 741 KB.
+      Checked with a browser on the local network: 25 fps without loss, reconnection after a restart and a reboot.
+      Fixed in `ipcam-core` along the way: `vrec -S "" -T` was rejected by the defaults check (`api/video` answered 500);
+      `cksum` in `api` replaced with `md5sum` — our busybox does not have the former.
+      `audio` answers 500: the board does not have the function, while `deploy.sh` installs all the handlers. It does not bother the page.
+      `light` works since 2026-12-26, `osd` since 2026-12-27.
+- [x] API access: Basic auth as user `admin` with the password from `/etc/shadow` (the default of
+      `start.sh`, `/:admin:*`), the user scheme from 4.4 is ready. `etc/httpd.conf` on the card
+      overrides it.
+- [x] Recording to SD and archive (2026-12-26): continuous recording to `/mnt/rec/video`, the recordings partition
+      is linked into `www/rec`, the archive and thumbnails are visible on the page.
+- [ ] Storage when full: deletion of old recordings by `store.c` has not been verified on this camera
+      (the partition is 115 GiB and will not fill up by itself — test with a lowered threshold).
+- [x] Zones (`zones.c`) and event recording (2026-12-28): events start and end, `rec_mode=2` writes
+      a file with audio per zone, it is closed and decodes. Motion was imitated by rocking the camera with `ptz=0`.
+      - [x] Drawing zones on the page (2026-12-29, headless Chromium, mouse and touch): drawing, cancel, editing,
+            saving, page reload, deletion.
+      - [x] A live event on the page (2026-12-29, motion by rocking the camera with `ptz=0`): red zone, badge, zone
+            row, list with a thumbnail, end of the event, the photo opens.
+      - [x] "persons" and "motion + persons" modes (2026-12-29, a person walking past at night): events on the left and right in turn.
+            Fixed in `zones.c`: a box clipped by the bottom of the frame did not count in a zone reaching the very bottom.
+      - [x] "lasting 0 s" in the list while an event is in progress (2026-12-29): the page computes the duration from the camera clock.
+      - [x] Zones follow the scene when the camera turns (2026-12-29): `ptz_pan_shift = -44`, `ptz_tilt_shift = 213` in
+            `defaults.c`, measured from frames. The mismatch between zone and scene is up to 1 % of the frame for travel of 150 pan and 50 tilt steps.
+            When the camera looks toward the ceiling (tilt < 780), pan shifts less and rotated: the zone will move further than the scene.
+      - [x] Tilt backlash (2026-12-29): approaching from above and from below differed by about 8 % of the frame in height. `ptz.c` remembers the side
+            of approach and adds steps when the direction changes (`ptz_tilt_backlash = 36`). On the camera the difference became at most
+            0.6 % at tilts 700, 888 and 1000, after stopping on the move and restarting `vrec`.
+      - [x] Pan backlash (2026-12-29): `ptz_pan_backlash = 18`, the difference was 14–18 pixels out of 1920, now 0–3. At different
+            points of the travel the backlash is 16–21 steps, measured at pan 1850, 2248 and 2650.
+- [ ] `deploy.sh` installs the API handlers of all features; install only those enabled in `board.mk`,
+      so that disabled ones do not answer 500.
+- [ ] RTSP over UDP across the network and any stream over Wi-Fi are not verified.
 
-### 4.8 Надёжность и порядок ◑ — добавлено 2026-12-27
+### 4.8 Reliability and housekeeping ◑ — added 2026-12-27
 
-- [x] **Сторожевой таймер** (2026-12-27): [`wdog.c`](custom/app/src/plat/wdog.c), отдельный процесс, запускается
-      из `start.local.sh` до загрузки модулей. Не `vguard`: зависание 2026-12-26 случилось без `vrec`.
-      Зависшая камера сбрасывается за ~35 с. Нет кадров 5 минут при работающем по замыслу приложении
-      (`/tmp/app.want`, ставит `run.sh`) — штатная перезагрузка, не больше трёх подряд (`etc/wdog.count`).
-      Проверено на камере: `kill -9` сторожу; реалтаймовый цикл, вытеснивший все процессы (сброс через ~36 с);
-      замороженный `vrec`.
-- [x] Сторожевой таймер при настоящем зависании (2026-12-27): опрос окна ISP через `/dev/mem` без паузы при
-      работающем `vrec` за ~7 с убил и пинг, и SSH; сброс через ~34 с, камера поднялась сама. Чтение
-      несуществующих адресов шину не вешает: ядро отвечает `Bus error`, страдает только сам `devmem`.
-- [ ] Зависание 2026-12-26 (камера пропала с сети и UART без запущенного `vrec`) — причина
-      неизвестна. При повторе снять UART-журнал (`custom/tools/uart_log.sh`).
-- [ ] Прогон на сутки и дольше: самый длинный проверенный — 30 минут.
-- [x] Часы (2026-12-27): RTC не работает, запись начинается раньше, чем приходит время (~14 с). Первый сегмент и
-      фото пишутся в `19700101/`; часы встали — они и миниатюры переименовываются, пустой каталог убирается.
-      Проверено перезагрузкой. `run.sh` сам берёт `TZ` из `etc/net.conf`: перезапуск по SSH больше не пишет имена в UTC.
-- [ ] Без сети и после пропажи питания до установки часов файлы остаются в `1970...`, и при нехватке места
-      архив удаляет их первыми, даже если они самые свежие.
-- [x] Разрывы ~165 мс при записи экспозиции (2026-12-28, `198a187`): сенсор больше не останавливается на шаге
-      автоэкспозиции. Ночью под ИК, с поворотом: разрывов 28–31 → 0. Днём не проверено.
-- [ ] Потеря кадров на ходу моторов (4.6): перемерить после `198a187` — возможно, это были те же разрывы.
-- [ ] Смерть `vrec` и сторожа разом, настоящая нехватка памяти — не проверены (4.5).
-- [ ] Устаревшие комментарии: про `RMMOD` в [`custom/sd/app/app.conf`](custom/sd/app/app.conf), в `board.mk`
-      (2560×1440, «проверить 1440p»). README, BUILD.md и `custom/README.md` переписаны под загрузку с карты.
-- [ ] Перевести V851SE на общие `vrec.c`, `light.c`, `ptz.c`, `photo.c` (список — в
-      `ipcam-core/src/plat-pending/README.md`), иначе общий код проверяется только на одной плате.
+- [x] **Watchdog** (2026-12-27): [`wdog.c`](custom/app/src/plat/wdog.c), a separate process, started
+      from `start.local.sh` before the modules are loaded. Not `vguard`: the hang of 2026-12-26 happened without `vrec`.
+      A hung camera is reset after about 35 s. No frames for 5 minutes while the application is meant to be running
+      (`/tmp/app.want`, set by `run.sh`) means a normal reboot, no more than three in a row (`etc/wdog.count`).
+      Verified on the camera: `kill -9` of the watchdog; a real-time loop that starved all processes (reset after about 36 s);
+      a frozen `vrec`.
+- [x] Watchdog on a real hang (2026-12-27): polling the ISP window through `/dev/mem` without a pause while
+      `vrec` was running killed both ping and SSH in about 7 s; reset after about 34 s, the camera came back by itself. Reading
+      nonexistent addresses does not hang the bus: the kernel answers `Bus error`, only `devmem` itself suffers.
+- [ ] The hang of 2026-12-26 (the camera vanished from the network and UART without `vrec` running) — cause
+      unknown. If it recurs, capture the UART log (`custom/tools/uart_log.sh`).
+- [ ] A run of a day or longer: the longest verified one is 30 minutes.
+- [x] Clock (2026-12-27): the RTC does not work, recording starts before the time arrives (about 14 s). The first segment and
+      photos are written to `19700101/`; once the clock is set, they and the thumbnails are renamed and the empty directory is removed.
+      Checked with a reboot. `run.sh` takes `TZ` from `etc/net.conf` itself: a restart over SSH no longer writes names in UTC.
+- [ ] Without a network, and after a power loss until the clock is set, files stay in `1970...`, and when space runs short
+      the archive deletes them first, even if they are the newest.
+- [x] Gaps of about 165 ms when writing the exposure (2026-12-28, `198a187`): the sensor is no longer stopped on an
+      auto exposure step. At night under IR, with rotation: gaps 28–31 → 0. Not verified in daytime.
+- [ ] Frame loss while the motors move (4.6): re-measure after `198a187` — possibly these were the same gaps.
+- [ ] Death of `vrec` and the guard at once, real memory exhaustion — not verified (4.5).
+- [ ] Outdated comments: about `RMMOD` in [`custom/sd/app/app.conf`](custom/sd/app/app.conf), in `board.mk`
+      (2560×1440, "check 1440p"). README, BUILD.md and `custom/README.md` have been rewritten for booting from the card.
+- [ ] Move the V851SE to the common `vrec.c`, `light.c`, `ptz.c`, `photo.c` (the list is in
+      `ipcam-core/src/plat-pending/README.md`), otherwise the common code is tested on only one board.
 
 ---
 
-## Журнал
+## Log
 
-- **2026-12-20** — Этап 0 завершён; этап 1 начат. Выяснено, что SoC — Fullhan FH8852V201
-  (а не Hi3516CV610), получен root через `rdinit=/bin/sh`, разобраны appfs/config/run.sh.
-  README переписан под Fullhan (коммит `ac23bab`).
-- **2026-12-20** — В live-shell: libc uClibc 0.9.33.2 (armhf), цепочка init → rcS → run.sh,
-  appfs монтируется с `mtdblock2` напрямую, watchdog взводит только `ipcam`. Найдено: без
-  `mtdparts=` в bootargs ядро использует свою разметку — для работы с разделами её передавать.
-- **2026-12-20** — Проверена загрузка rdinit-shell с `mtdparts=`: `/proc/mtd` показывает
+- **2026-12-20** — Stage 0 completed; stage 1 started. Found that the SoC is a Fullhan FH8852V201
+  (not a Hi3516CV610), got root via `rdinit=/bin/sh`, analyzed appfs/config/run.sh.
+  README rewritten for Fullhan (commit `ac23bab`).
+- **2026-12-20** — In the live shell: libc uClibc 0.9.33.2 (armhf), the init → rcS → run.sh chain,
+  appfs is mounted from `mtdblock2` directly, only `ipcam` arms the watchdog. Found: without
+  `mtdparts=` in bootargs the kernel uses its own layout — pass it when working with partitions.
+- **2026-12-20** — Booting an rdinit shell with `mtdparts=` checked: `/proc/mtd` shows
   uboot/kernel/appfs/config/data, `mtdblock2` = appfs (squashfs), `mtdblock3` = config (jffs2).
-  devtmpfs в ядре нет — узлы `/dev/mtd*` создаются `mknod`. Autoboot прерывается только
-  Ctrl+C/пробелом после строки `Hit any key` (раньше FIFO, видимо, очищается).
-- **2026-12-20** — Этап 2: записан `debug` в config. Распакован initramfs из Image (XZ-поток
-  со смещения 4385200): на консоли `ttyS0::respawn:/bin/login`, askfirst-shell закомментирован —
-  при штатной загрузке без пароля не войти. Обход: из rdinit-shell поправить inittab в RAM и
-  `exec /sbin/init`. `import_custom` хуком не является, `system_wapper` reboot/watchdog не трогает.
-- **2026-12-20** — Этап 1: разобраны стоковые модули. vermagic у всех — `4.9.129 preempt
-  mod_unload ARMv7 p2v8`; `media_process` — корень зависимостей (от него isp/enc/jpeg/nna/bgm),
-  `xbus_rpc` поднимает второе ядро ARC с RT-Thread (`rtthread_arc.bin`, `fa=0xbff80000`).
-  Адрес `mmz=0xA2580000` оказался ровно границей `mem=38400K` — при смене `mem=` пересчитывать.
-  Обнаружен `bgm.ko` (аппаратная детекция движения): лежит в appfs, но `load_driver.sh` его не
-  грузит, хотя `ipcam` его ищет. Сенсор cv2003 статически влинкован в `ipcam`, MIPI 1 lane.
-- **2026-12-20** — Этап 3 завершён: пересобран appfs (squashfs xz/64K) с хуком в `run.sh`
-  (`[ -x config/init ] && config/init &` перед `debug`-exit), записан в раздел appfs @ 0x280000
-  из U-Boot (`sf erase/write`, CRC32 сверен). Закрепляемый `config/init` подменяет хеш root в
-  `/etc/shadow` на свой `$6$` и перезапускает telnetd. Проверено на штатной загрузке (передёрнуто
-  питание): вход `telnet <адрес камеры> 2360` под `root` с заданным паролем работает, ipcam не
-  стартует, система стабильна. Исходники — `custom/` (пароль в git не хранится).
-- **2026-12-20** — Этап 2: ключевой пункт закрыт на железе. Штатная загрузка, вход по telnet:
-  `ipcam` не стартует (нет в `ps`, `/tmp/ipcam` отсутствует), драйверы все девять в `lsmod`,
-  `eth0` поднят с адресом/шлюзом, `/dev/watchdog` никем не открыт, uptime ~34 мин без
-  перезагрузок — то есть `debug`-exit работает ровно как задумано. `netstat -lnp`: единственный
-  слушающий сокет — `telnetd :::2360`, UDP 6789 закрыт (хук убивает `system_wapper`); снаружи
-  `nmap`-ом это не проверить — камера дропает массовый скан. Два уточнения на будущее: telnetd
-  слушает на IPv6, поэтому `/proc/net/tcp` пуст и смотреть надо `tcp6`; busybox v1.26.2 урезан —
-  нет `uptime`, `head`, `ps` не принимает опций. Wi-Fi остался DOWN: драйвер и `wlan0`/`p2p0`
-  есть, но ассоциацию поднимал `ipcam` — это задача своего рантайма.
-- **2026-12-20** — Этап 1: распакован `ipcam.lzma` (5.9 МБ ARM ELF, символы не вырезаны) и
-  разобран тракт сенсора. Подтверждено: обычный `i2c-dev` (`I2C_SLAVE`/`I2C_RDWR`), cv2003 на
-  7-битном адресе 0x35 (альтернатива 0x36 — в прошивке 8-битные 0x6a/0x6c), 16-битный регистр
-  и 8-битные данные (`mode=2` в `SensorDevice_Init`). Детекция `FHAdv_MS_sensor_ProbeAndCreate`
-  перебирает CV2003→GC2083→GC2063→GC2053 и сверяет 0x307a/0x3138. Извлечены все четыре
-  таблицы инициализации (`Sensor_Cfg_CV2003_MIPI_*`, по 52 пары reg/val) и таблица режимов
-  `@0x5b8fb0`; VTS в регистрах вдвое больше поля геометрии (полустроки) — сходится.
-- **2026-12-20** — Этап 4 начат со структуры. Общая часть приложения выделена в отдельный
-  репозиторий `ipcam-core` (из `vrec` проекта openipc_v851se): платформа разведена через HAL
-  (`include/hal/` — видео, PTZ, подсветка, движение, NPU, звук, наложение), сборка — по
-  `board.mk` платы. Выключенная функция исчезает из бинарника, а не висит мёртвым кодом:
-  у ST426 `NPIPES=1` и `sizeof(cfg)=1944`, у V851SE — 2 и 3040. Проверено хостовым `cc`:
-  17 объектов (10 общих + 7 HAL) собираются, не разрешается только `main`.
-  `zones.c` (994 строки) отвязан от SDK Allwinner — вместо `VencMotionSearchRegion` принимает
-  карту уровней 0..5 от `hal_motion`, градуирует её платформа.
-  Находка по PTZ: `motor.ko` принимает команды обычным `write()` в `/dev/motor-N`, формат
-  описан строками в самом модуле (`cmd, enable, reverse, num of step, time of pulse(ns)`) —
-  ioctl'ы реверсить не нужно, `hal_ptz.c` написан. Не хватает номеров GPIO моторов: сток
-  назначает их из `ipcam`, а без назначения драйвер работать отказывается.
-  Главный блокер этапа — SDK: в `appfs` нет ни одной `.so`, весь MPP влинкован в `ipcam`
-  статически. Состав API снят из строк (282 имени: VPSS 81, VENC 57, AC 43, SYS 40, BGM 33,
-  NNA 15), сигнатур нет. Нужная версия названа OpenIPC — `FH885XV200_IPC_V1.1.0_20210716`
-  + FP13, ядро 4.9.129 (совпадает с нашим vermagic); публичной ссылки найти не удалось,
-  `git.openipc.ru` не отвечал.
-- **2026-12-20** — Этап 4, разбор стокового `config`: оттуда снялись готовые параметры железа,
-  которые иначе пришлось бы мерить. PTZ — ход 8000 (pan) и 1200 (tilt) шагов, исходное
-  положение 4849,1003, направления не инвертированы. Видео — сенсор даёт **2560×1440**
-  (а не 1080p, как предполагалось), второй поток 640×480, и картинка перевёрнута по обеим
-  осям (`img_mirror=1`, `img_flip=1`). Подтверждено наличие звука (8 кГц, микрофон и динамик),
-  ИК, белого света, механики IR-cut и фоторезистора. Числа внесены в `board.mk`, факты — в
-  doc/stock-firmware.md → «Параметры железа из стокового `config`».
-  Ещё одна находка: `ipcam` работает с GPIO через `sysfs` (`/sys/class/gpio/GPIO<N>/value`),
-  а не через `/dev/mem` — значит номера моторов и подсветки можно подобрать прямо из shell
-  на живой камере, не реверсируя бинарник.
-  Этап 4 разбит на подэтапы 4.1–4.7: видно, что блокер один (тулчейн и SDK, 4.2), а работы
-  в обход него — две независимые ветки (GPIO подбором и разделение оставшегося общего кода).
-- **2026-12-20** — Этап 4.2: SDK перестал быть блокером. В `OpenIPC/firmware` пакет
-  `fullhan-osdrv-fh8852v200` не скачивает тарболл, а **держит бинарники прямо в репозитории**:
-  19 `.so` (не стриплены, часть с `debug_info`), 9 `.ko` и прошивку ARC. Покрытие нашего
-  списка имён — 243 из 282: VPSS 79/81, VENC 50/57, BGM 33/33, AC 37/43, SYS 34/40; NNA (NPU)
-  нет совсем. Заголовки SDK нашлись в `OpenIPC/openfullhan` и забраны в `custom/app/sdk/include`:
-  базовые типы, коды ошибок, пределы каналов и масок, полный ISP с `ISP_VI_ATTR_S` и
-  `isp_sensor_if.h` — та самая таблица методов, которую реализует наш `cv2003_mipi_sensor_if`.
-  Две оговорки, из-за которых слинковаться «как есть» не выйдет: их `.so` **soft-float**
-  против нашего **hard-float**, а `.ko` собраны под **ARMv6 без preempt** против наших
-  **ARMv7 preempt** (vermagic должен совпадать байт в байт). Модули нам и не нужны — свои
-  рабочие есть; ценность находки в сигнатурах. Блокерами остались тулчейн, решение по float ABI
-  и структуры VPSS/VENC, которых в заголовках `openfullhan` нет (он про сенсоры и ISP).
-- **2026-12-20** — Сверка с `openipc_v851se` по запуску кастомного приложения: там цепочка
-  «минимальная зацепка во флеше → `start.sh` на карте → `app/run.sh` → приложение», плюс
-  dropbear, httpd с API, mDNS, HTTPS, ONVIF, MQTT, syslogd, копия логов на карту и заливка
-  по SSH. Обнаружен разрыв в границе `ipcam-core`: `www` и `api.d` там уже лежали, а
-  `jsonfilter` (без него `api` отвечает 500), httpd и порядок запуска — нет. Вынесено в
-  `ipcam-core`: `runtime/start.sh` (каркас порядка; служба поднимается, если её скрипт есть
-  на носителе; платформенное — через `local_early`/`local_late`), `runtime/app/run.sh`
-  (надзиратель, `oom_score_adj`, `RMMOD`), образцы настроек, `tools/deploy.sh` и
-  `tools/build_jsonfilter.sh` с патчами. Не выносились точка входа (у каждой камеры своя),
-  `wifi.sh` (жёстко завязан на `8188fu`) и сборки утилит (зависят от тулчейна и float ABI) —
-  причины и очередь в `ipcam-core/doc/runtime.md`. В план добавлены 3.1–3.3, схема
-  пользователей через bind-mount `/etc` и ключ хоста dropbear в разделе config (4.4).
-- **2026-12-20** — Тулчейн: блокер закрыт. OpenIPC публикует готовый кросс-компилятор ровно
-  под эту плату — `toolchain.fullhan-fh8852v200.tgz` (97 МБ, gcc 13.3.0 + musl, префикс
-  `arm-openipc-linux-musleabi-`); наличие и имя файла подтверждены HEAD-запросом и листингом
-  первых байт архива. Вендорский `arm-fullhanv3-...-gcc 6.5.0` нужен теперь только для модулей
-  ядра. Вопрос float ABI оказался не вопросом выбора: `readelf` показал, что все 19 библиотек
-  SDK — soft-float, `Tag_CPU_name "ARM v4T"`, а стоковый `ipcam` хоть и hard-float (VFPv4/NEON),
-  но MPP в нём влинкован статически и API не отдаёт. Смешение проверено на живом тулчейне:
-  `ld: uses VFP register arguments, <obj> does not`, multilib нет (`-print-multi-lib` → `.;`).
-  Значит приложение собирается soft-float целиком, с musl из тулчейна, и от стокового rootfs
-  не зависит — отсюда открытый вопрос, не ставить ли на плату OpenIPC целиком. `Makefile`
-  переведён на `arm-openipc-linux-musleabi-` и `-mfloat-abi=soft` (`-march` остался armv7-a:
-  SoC у нас Cortex-A7/V201, тогда как OpenIPC собирает ревизию V200 на ARM1176 как ARMv6;
-  библиотекам это безразлично — они ARMv4T). Для утилит этапа 3.1 тулчейн уже есть на диске
-  (`musleabihf` из openipc_v851se), качать ничего не нужно; оба тулчейна OpenIPC требуют
-  GLIBC 2.38, поэтому только в контейнере `openipc-build:24.04`.
-- **2026-12-20** — Тулчейн скачан, настроен и проверен сборкой. `custom/tools/get_toolchain.sh`
-  (sha256 `660c33bd…`, обязательный `relocate-sdk.sh`: внутри SDK прописаны пути сборочной
-  машины GitHub Actions) и `custom/tools/build.sh` (контейнер `openipc-build:24.04` — на хосте
-  gcc падает с `GLIBC_2.34 not found`). Собраны **все 17 объектов** конфигурации ST426 настоящим
-  кросс-компилятором; на линковке не разрешается только `main` из ещё не отделённого `vrec.c`.
-  Линковка с библиотеками SDK проверена отдельно и проходит: `FH_SYS_Init` + `libdsp.so`
-  + `libvmm.so` → рабочий ARM-бинарник, soft-float, `ld-musl-arm.so.1`; ошибки
-  `uses VFP register arguments` нет. Попутно: символы разложены не по смыслу имён
-  (`FH_SYS_Init` в `libdsp.so`, `buffer_malloc_withname*` в `libvmm.so`), `libdsp.so` не
-  объявляет зависимости в `NEEDED` — порядок `-l` задавать вручную; `libc.so.0` (uClibc)
-  закрывается симлинком на musl `libc.so`, как OpenIPC делает для Goke; пакет `uclibc-compat`
-  для Fullhan не нужен. В `mk/common.mk` общего репозитория добавлен `.DEFAULT_GOAL := all`:
-  проект платы объявляет `all` после `include`, и без этого `make` без аргументов молча
-  создавал каталог сборки вместо сборки.
-- **2026-12-21** — Этап 4.3, захват: оба вчерашних блокера закрыты, но вскрылся третий,
-  зато понятный. Написан **драйвер сенсора cv2003** и **обёртка над `__assert`**;
-  `libisp`+`libispcore` линкуются с нашим musl-бинарником, драйвер регистрируется в ISP,
-  заливает режим, ISP его опрашивает. Риск с драйвером снят тем, что стоковая таблица
-  методов (124 байта @`0x5b923c`) совпала **слот в слот** с `isp_sensor_if.h` — 31
-  указатель, `data` = NULL: заголовок вендора описывает ровно нашу сборку ISP.
-  Выяснилось важное для плана: **сенсор умеет только 1080p**, а стоковые 2560×1440 —
-  апскейл на канале 2 VPSS (ISP и вход настраиваются на 1920×1080 зашитыми константами).
-  Гнаться за 1440p на входе незачем, его физически нет.
-  Полезный приём этого захода — **сверка с чужой реализацией того же сенсора**
-  ([`openhisilicon#283`](https://github.com/OpenIPC/openhisilicon/pull/283), платформа
-  Hisilicon). Она дала и подтверждение (их формула усиления `256/(256-c)` воспроизводит
-  **все 249** записей нашей таблицы, снятой из `ipcam` — два независимых источника
-  сошлись), и расхождение: у них выдержка пишется прямо, у нас инверсией
-  `VTS*2 - 2*intt`. Решил не спор о доверии, а **замер на живом сенсоре**: после стоковой
-  таблицы в регистрах `VMAX=2700`, `exp=6` — прямая трактовка дала бы выдержку 6 строк из
-  1350, то есть чёрный кадр, инверсия даёт 1347. В связанном `majestic#355` по тому
-  драйверу как раз жаловались на тусклую картинку и правили инверсию — ровно тот симптом.
-  Мораль, которую стоит унести: чужую реализацию берём как **указатель, а не как истину**,
-  и каждое расхождение закрываем своим измерением.
-  Главная находка — **расхождение номеров `ioctl` между библиотеками 2021 года и модулями
-  2022-го оказалось системным**, а не разовым: это та же болезнь, что год назад была
-  принята за «несовместимость версий MPP» у кодера. Размер структуры входит в номер
-  команды, структура подросла — номер разошёлся. По ISP нашлось **восемь** таких
-  расхождений, все проверены вызовом на камере, и все лечатся **перехватом `ioctl` в своём
-  бинарнике**: библиотеки зовут его через PLT, а символ из основного бинарника главнее
-  libc — ни патчить `.so`, ни ставить `LD_PRELOAD` не нужно. Работает: chip info читается
-  (`0x8503`). По VPSS расхождение глубже — не в размере, а в нумерации: `libdsp` шлёт
-  команды с типом `'V'` в `/dev/media_process`, где такого типа нет вовсе, а живут они в
-  `isp.ko` с типом `'i'` и `nr` больше на **100** (совпало 57 из 62; на железе
-  `0xc0f4696a` отвечает `0x80094081` — «команда распознана», против `ENOTTY` у
-  библиотечного номера). Это и есть единственный оставшийся блокер первого кадра.
-  Отдельно записано, **чего делать не надо**: перебор `nr` подряд уронил ядро на `nr=102`.
-  Номера брать из разбора `.ko`, проверять точечно. И про запас: в `/proc/driver/isp` есть
-  `colorbar_[fps]` — тестовая картинка без сенсора, которой можно развести «не работает
-  захват» и «не работает кодирование».
-- **2026-12-24** — Этап 4.3: **картинка есть, цветности нет.** *(Выводы о цвете отменены
-  2026-12-26, см. последнюю запись.)* Кадр доходит до буфера канала,
-  яркость живая (187..230, 42 градации), автоэкспозиция сходится (46 → 106 при цели 108).
-  Закрытая причина (`9e6c83e`): маску модулей затирал `ioctl ARM_VI`, поэтому её теперь
-  переставляют непосредственно перед пуском конвейера. Попутно: R и B баланса белого были
-  переставлены местами — генератор таблиц взял значения из `.rodata`, не применив
-  байеровскую раскладку.
+  there is no devtmpfs in the kernel — `/dev/mtd*` nodes are created with `mknod`. Autoboot is interrupted only by
+  Ctrl+C/space after the `Hit any key` line (the FIFO is apparently flushed before that).
+- **2026-12-20** — Stage 2: `debug` written to config. The initramfs unpacked from the Image (XZ stream
+  at offset 4385200): the console has `ttyS0::respawn:/bin/login`, the askfirst shell is commented out —
+  on a normal boot you cannot get in without a password. Workaround: from the rdinit shell, fix inittab in RAM and
+  `exec /sbin/init`. `import_custom` is not a hook, `system_wapper` does not touch reboot/watchdog.
+- **2026-12-20** — Stage 1: stock modules analyzed. vermagic of all of them is `4.9.129 preempt
+  mod_unload ARMv7 p2v8`; `media_process` is the root of the dependencies (isp/enc/jpeg/nna/bgm come from it),
+  `xbus_rpc` brings up the second ARC core with RT-Thread (`rtthread_arc.bin`, `fa=0xbff80000`).
+  The address `mmz=0xA2580000` turned out to be exactly the `mem=38400K` boundary — recalculate it when changing `mem=`.
+  Discovered `bgm.ko` (hardware motion detection): it is in appfs, but `load_driver.sh` does not
+  load it, although `ipcam` looks for it. The cv2003 sensor is statically linked into `ipcam`, MIPI 1 lane.
+- **2026-12-20** — Stage 3 completed: appfs rebuilt (squashfs xz/64K) with a hook in `run.sh`
+  (`[ -x config/init ] && config/init &` before the `debug` exit), written to the appfs partition @ 0x280000
+  from U-Boot (`sf erase/write`, CRC32 verified). The persistent `config/init` replaces the root hash in
+  `/etc/shadow` with its own `$6$` and restarts telnetd. Verified on a normal boot (power
+  cycled): login with `telnet <camera address> 2360` as `root` with the chosen password works, ipcam does not
+  start, the system is stable. Sources are in `custom/` (the password is not stored in git).
+- **2026-12-20** — Stage 2: the key item is closed on hardware. Normal boot, login over telnet:
+  `ipcam` does not start (not in `ps`, `/tmp/ipcam` absent), all nine drivers in `lsmod`,
+  `eth0` up with address/gateway, `/dev/watchdog` not opened by anyone, uptime ~34 min without
+  reboots — so the `debug` exit works exactly as intended. `netstat -lnp`: the only
+  listening socket is `telnetd :::2360`, UDP 6789 is closed (the hook kills `system_wapper`); this cannot be checked from outside
+  with `nmap` — the camera drops mass scans. Two notes for the future: telnetd
+  listens on IPv6, so `/proc/net/tcp` is empty and you have to look at `tcp6`; busybox v1.26.2 is stripped down —
+  no `uptime`, no `head`, `ps` takes no options. Wi-Fi stayed DOWN: the driver and `wlan0`/`p2p0`
+  are there, but `ipcam` did the association — that is a task for our own runtime.
+- **2026-12-20** — Stage 1: `ipcam.lzma` unpacked (5.9 MB ARM ELF, symbols not stripped) and
+  the sensor pipeline analyzed. Confirmed: plain `i2c-dev` (`I2C_SLAVE`/`I2C_RDWR`), cv2003 at
+  7-bit address 0x35 (alternative 0x36 — 8-bit 0x6a/0x6c in the firmware), 16-bit register
+  and 8-bit data (`mode=2` in `SensorDevice_Init`). The detection `FHAdv_MS_sensor_ProbeAndCreate`
+  tries CV2003→GC2083→GC2063→GC2053 and checks 0x307a/0x3138. All four initialization
+  tables extracted (`Sensor_Cfg_CV2003_MIPI_*`, 52 reg/val pairs each) and the mode table
+  `@0x5b8fb0`; VTS in the registers is twice the geometry field (half-lines) — it agrees.
+- **2026-12-20** — Stage 4 started with the structure. The common part of the application was split into a separate
+  repository, `ipcam-core` (from `vrec` of the openipc_v851se project): the platform is separated through a HAL
+  (`include/hal/` — video, PTZ, illumination, motion, NPU, audio, overlay), the build follows
+  the board's `board.mk`. A disabled feature disappears from the binary rather than hanging around as dead code:
+  on the ST426 `NPIPES=1` and `sizeof(cfg)=1944`, on the V851SE 2 and 3040. Checked with the host `cc`:
+  17 objects (10 common + 7 HAL) build, only `main` is unresolved.
+  `zones.c` (994 lines) is untied from the Allwinner SDK — instead of `VencMotionSearchRegion` it takes
+  a map of levels 0..5 from `hal_motion`, graded by the platform.
+  A find about PTZ: `motor.ko` accepts commands via a plain `write()` to `/dev/motor-N`, the format
+  is described by strings in the module itself (`cmd, enable, reverse, num of step, time of pulse(ns)`) —
+  there is no need to reverse the ioctls, `hal_ptz.c` is written. The motor GPIO numbers are missing: stock
+  assigns them from `ipcam`, and without the assignment the driver refuses to work.
+  The main blocker of the stage is the SDK: there is not a single `.so` in `appfs`, all of MPP is linked statically into
+  `ipcam`. The API composition was taken from strings (282 names: VPSS 81, VENC 57, AC 43, SYS 40, BGM 33,
+  NNA 15), there are no signatures. OpenIPC names the required version — `FH885XV200_IPC_V1.1.0_20210716`
+  + FP13, kernel 4.9.129 (matches our vermagic); no public link could be found,
+  `git.openipc.ru` did not respond.
+- **2026-12-20** — Stage 4, analysis of the stock `config`: it yielded ready-made hardware parameters
+  that would otherwise have had to be measured. PTZ: travel of 8000 (pan) and 1200 (tilt) steps, home
+  position 4849,1003, directions not inverted. Video: the sensor gives **2560×1440**
+  (not 1080p, as had been assumed), the second stream is 640×480, and the picture is flipped on both
+  axes (`img_mirror=1`, `img_flip=1`). Confirmed the presence of audio (8 kHz, microphone and speaker),
+  IR, white light, IR-cut mechanics and a photoresistor. The numbers are entered in `board.mk`, the facts in
+  doc/stock-firmware.md → "Hardware parameters from the stock `config`".
+  One more find: `ipcam` works with GPIO through `sysfs` (`/sys/class/gpio/GPIO<N>/value`),
+  not through `/dev/mem` — so the motor and illumination numbers can be found by trial right from a shell
+  on a live camera, without reversing the binary.
+  Stage 4 is split into substages 4.1–4.7: it is clear that there is one blocker (toolchain and SDK, 4.2), and the work
+  around it consists of two independent branches (finding GPIOs by trial and splitting the remaining common code).
+- **2026-12-20** — Stage 4.2: the SDK is no longer a blocker. In `OpenIPC/firmware` the
+  `fullhan-osdrv-fh8852v200` package does not download a tarball but **keeps the binaries right in the repository**:
+  19 `.so` (not stripped, some with `debug_info`), 9 `.ko` and the ARC firmware. Coverage of our
+  name list is 243 out of 282: VPSS 79/81, VENC 50/57, BGM 33/33, AC 37/43, SYS 34/40; NNA (NPU)
+  is missing entirely. The SDK headers were found in `OpenIPC/openfullhan` and taken into `custom/app/sdk/include`:
+  basic types, error codes, channel and mask limits, the complete ISP with `ISP_VI_ATTR_S` and
+  `isp_sensor_if.h` — the very method table that our `cv2003_mipi_sensor_if` implements.
+  Two caveats mean that linking "as is" will not work: their `.so` files are **soft-float**
+  versus our **hard-float**, and the `.ko` files are built for **ARMv6 without preempt** versus our
+  **ARMv7 preempt** (vermagic must match byte for byte). We do not need the modules anyway — we have working ones
+  of our own; the value of the find is in the signatures. The remaining blockers are the toolchain, the float ABI decision
+  and the VPSS/VENC structures, which are not in the `openfullhan` headers (it is about sensors and the ISP).
+- **2026-12-20** — Comparison with `openipc_v851se` on launching a custom application: the chain there is
+  "a minimal hook in flash → `start.sh` on the card → `app/run.sh` → application", plus
+  dropbear, httpd with an API, mDNS, HTTPS, ONVIF, MQTT, syslogd, a copy of the logs to the card and upload
+  over SSH. A gap was found in the `ipcam-core` boundary: `www` and `api.d` were already there, while
+  `jsonfilter` (without it `api` answers 500), httpd and the startup order were not. Moved into
+  `ipcam-core`: `runtime/start.sh` (the skeleton of the order; a service is brought up if its script is
+  on the card; platform specifics go through `local_early`/`local_late`), `runtime/app/run.sh`
+  (supervisor, `oom_score_adj`, `RMMOD`), settings templates, `tools/deploy.sh` and
+  `tools/build_jsonfilter.sh` with patches. Not moved out: the entry point (each camera has its own),
+  `wifi.sh` (hard-wired to `8188fu`) and utility builds (depend on the toolchain and float ABI) —
+  the reasons and the order are in `ipcam-core/doc/runtime.md`. Added to the plan: 3.1–3.3, a user
+  scheme via a bind mount of `/etc` and the dropbear host key in the config partition (4.4).
+- **2026-12-20** — Toolchain: blocker closed. OpenIPC publishes a ready-made cross-compiler for exactly
+  this board — `toolchain.fullhan-fh8852v200.tgz` (97 MB, gcc 13.3.0 + musl, prefix
+  `arm-openipc-linux-musleabi-`); the file's existence and name were confirmed with a HEAD request and a listing
+  of the first bytes of the archive. The vendor `arm-fullhanv3-...-gcc 6.5.0` is now needed only for kernel
+  modules. The float ABI question turned out not to be a matter of choice: `readelf` showed that all 19 SDK
+  libraries are soft-float, `Tag_CPU_name "ARM v4T"`, and although the stock `ipcam` is hard-float (VFPv4/NEON),
+  MPP is linked into it statically and it does not expose the API. Mixing was tested on a real toolchain:
+  `ld: uses VFP register arguments, <obj> does not`, there is no multilib (`-print-multi-lib` → `.;`).
+  So the application is built soft-float as a whole, with musl from the toolchain, and does not depend on the
+  stock rootfs — hence the open question whether to put OpenIPC on the board as a whole. The `Makefile`
+  was switched to `arm-openipc-linux-musleabi-` and `-mfloat-abi=soft` (`-march` stayed armv7-a:
+  our SoC is Cortex-A7/V201, whereas OpenIPC builds the V200 revision on ARM1176 as ARMv6;
+  the libraries do not care — they are ARMv4T). For the stage 3.1 utilities the toolchain is already on disk
+  (`musleabihf` from openipc_v851se), nothing needs to be downloaded; both OpenIPC toolchains require
+  GLIBC 2.38, so only in the `openipc-build:24.04` container.
+- **2026-12-20** — Toolchain downloaded, set up and checked with a build. `custom/tools/get_toolchain.sh`
+  (sha256 `660c33bd…`, mandatory `relocate-sdk.sh`: the paths of the GitHub Actions build machine are written
+  inside the SDK) and `custom/tools/build.sh` (the `openipc-build:24.04` container — on the host
+  gcc fails with `GLIBC_2.34 not found`). **All 17 objects** of the ST426 configuration were built with the real
+  cross-compiler; only `main` from the not yet separated `vrec.c` is unresolved at link time.
+  Linking against the SDK libraries was checked separately and succeeds: `FH_SYS_Init` + `libdsp.so`
+  + `libvmm.so` → a working ARM binary, soft-float, `ld-musl-arm.so.1`; there is no
+  `uses VFP register arguments` error. Along the way: symbols are not distributed according to their names
+  (`FH_SYS_Init` is in `libdsp.so`, `buffer_malloc_withname*` in `libvmm.so`), `libdsp.so` does not
+  declare dependencies in `NEEDED` — set the `-l` order by hand; `libc.so.0` (uClibc)
+  is covered by a symlink to musl `libc.so`, as OpenIPC does for Goke; the `uclibc-compat` package
+  is not needed for Fullhan. `.DEFAULT_GOAL := all` was added to `mk/common.mk` of the common repository:
+  the board project declares `all` after `include`, and without this `make` with no arguments silently
+  created the build directory instead of building.
+- **2026-12-21** — Stage 4.3, capture: both of yesterday's blockers are closed, but a third one surfaced,
+  at least an understandable one. Wrote the **cv2003 sensor driver** and a **wrapper around `__assert`**;
+  `libisp`+`libispcore` link with our musl binary, the driver registers with the ISP,
+  uploads the mode, the ISP polls it. The risk with the driver was removed by the stock method
+  table (124 bytes @`0x5b923c`) matching **slot for slot** `isp_sensor_if.h` — 31
+  pointers, `data` = NULL: the vendor header describes exactly our ISP build.
+  Something important for the plan came out: **the sensor can only do 1080p**, and the stock 2560×1440 is
+  upscaling on VPSS channel 2 (the ISP and input are configured for 1920×1080 with hardcoded constants).
+  There is no point chasing 1440p at the input, it physically does not exist.
+  A useful technique of this round is **comparing with someone else's implementation for the same sensor**
+  ([`openhisilicon#283`](https://github.com/OpenIPC/openhisilicon/pull/283), a Hisilicon
+  platform). It gave both a confirmation (their gain formula `256/(256-c)` reproduces
+  **all 249** entries of our table taken from `ipcam` — two independent sources
+  agreed) and a discrepancy: they write the exposure time directly, we write it as the inversion
+  `VTS*2 - 2*intt`. It was settled not by arguing over trust but by **measuring on the live sensor**: after the stock
+  table the registers hold `VMAX=2700`, `exp=6` — the direct interpretation would give an exposure time of 6 lines out of
+  1350, i.e. a black frame, while inversion gives 1347. In the related `majestic#355` about that
+  driver people were in fact complaining of a dim picture and fixing the inversion — exactly that symptom.
+  The lesson worth taking away: treat someone else's implementation as a **pointer, not as the truth**,
+  and close every discrepancy with your own measurement.
+  The main find: **the mismatch of `ioctl` numbers between the 2021 libraries and the 2022
+  modules turned out to be systemic**, not a one-off: it is the same disease that a year ago was
+  taken for an "MPP version incompatibility" with the encoder. The structure size is part of the
+  command number, the structure grew — the number diverged. For the ISP **eight** such
+  mismatches were found, all checked by calls on the camera, and all are cured by **intercepting `ioctl` in our own
+  binary**: the libraries call it through the PLT, and a symbol from the main binary takes precedence over
+  libc — no need to patch the `.so` or set `LD_PRELOAD`. It works: chip info is read
+  (`0x8503`). For VPSS the mismatch goes deeper — not in size but in numbering: `libdsp` sends
+  commands with type `'V'` to `/dev/media_process`, where there is no such type at all, while they live in
+  `isp.ko` with type `'i'` and `nr` greater by **100** (57 out of 62 matched; on hardware
+  `0xc0f4696a` answers `0x80094081` — "command recognized", versus `ENOTTY` for the
+  library number). This is the only remaining blocker for the first frame.
+  Separately noted is **what not to do**: iterating over `nr` in sequence crashed the kernel at `nr=102`.
+  Take the numbers from the analysis of the `.ko` and check them one at a time. And in reserve: `/proc/driver/isp` has
+  `colorbar_[fps]` — a test pattern without a sensor, which can separate "capture does not
+  work" from "encoding does not work".
+- **2026-12-24** — Stage 4.3: **there is a picture, there is no chroma.** *(The conclusions about color were withdrawn on
+  2026-12-26, see the last entry.)* The frame reaches the channel buffer,
+  the luma is alive (187..230, 42 gradations), auto exposure converges (46 → 106 with a target of 108).
+  A cause that was closed (`9e6c83e`): the module mask was being overwritten by `ioctl ARM_VI`, so it is now
+  set again immediately before the pipeline is started. Along the way: R and B of the white balance were
+  swapped — the table generator took the values from `.rodata` without applying
+  the Bayer layout.
 
-  Цветность — U и V ровно 128 во всех 522240 отсчётах. Железо пишет Y и не пишет UV (буфер
-  яркости между снимками меняется, буфер цветности — нет). Проверено и совпадает со стоком
-  бит в бит: матрица RGB→YUV, CCM, насыщенность, баланс белого, байеровский шаблон, весь
-  выходной тракт (адрес и шаг UV, биты включения и режима каналов, масштаб), смещение
-  цветности. Из 70 стабильных расхождений **все** вне тракта цветности. Последовательность
-  `ioctl` тоже сверена: из 27 недостающих команд сток сам не зовёт `SetYCmeanMode`,
-  `SetRGBPreAttr`, `SetDefaultScalerSize`, а `GetYCmean` — чтение статистики.
+  Chroma: U and V are exactly 128 in all 522240 samples. The hardware writes Y and does not write UV (the luma
+  buffer changes between snapshots, the chroma buffer does not). Checked and matching stock
+  bit for bit: the RGB→YUV matrix, CCM, saturation, white balance, Bayer pattern, the whole
+  output pipeline (UV address and stride, channel enable and mode bits, scaling), chroma
+  offset. Of the 70 stable discrepancies **all** are outside the chroma pipeline. The `ioctl`
+  sequence was also compared: of the 27 missing commands, stock itself does not call `SetYCmeanMode`,
+  `SetRGBPreAttr`, `SetDefaultScalerSize`, and `GetYCmean` is a statistics read.
 
-  Два вывода пришлось **отозвать**, оба из-за методики замера:
-  1. «Чинить нечего, сцена серая» (`bdca1b7`) — свет в комнате был включён.
-  2. «Сток цветность формирует» — сравнивалась наша живая память с чужой статичной: у стока
-     буферы по `0x1350`/`0x1354` не меняются вовсе при растущих счётчиках, причём и яркость
-     тоже. Сток пишет кадры не по этим адресам.
+  Two conclusions had to be **withdrawn**, both because of the measurement method:
+  1. "Nothing to fix, the scene is gray" (`bdca1b7`) — the light in the room was on.
+  2. "Stock does produce chroma" — our live memory was being compared with someone else's static one: with stock
+     the buffers at `0x1350`/`0x1354` do not change at all while the counters grow, and that includes the luma
+     too. Stock does not write frames at these addresses.
 
-  Отсюда два правила, стоившие по заходу каждое. **Часть регистров ISP банковые**: при живом
-  конвейере одиночное чтение застаёт то один банк, то другой (блок `0x0690..0x06b4` дал 14
-  нулей из 20 у нас и 15 из 20 у стока — одинаково). Срез снимать на остановленном
-  конвейере: пустить обычным порядком, затем сбросить бит 0 в `0x0100`; с `--no-start`
-  нельзя — таблицы не заливаются. И **сравнивать живое с живым**: прежде чем делать вывод по
-  содержимому памяти, убедиться, что она меняется между снимками.
+  Hence two rules, each of which cost a round of work. **Some ISP registers are banked**: with a live
+  pipeline a single read catches now one bank, now the other (the block `0x0690..0x06b4` gave 14
+  zeros out of 20 for us and 15 out of 20 for stock — the same). Take the snapshot on a stopped
+  pipeline: start it in the usual way, then clear bit 0 at `0x0100`; with `--no-start`
+  it cannot be done — the tables are not uploaded. And **compare live with live**: before drawing a conclusion from
+  memory contents, make sure that it changes between snapshots.
 
-  Следующий шаг: найти, куда сток на самом деле кладёт кадр. `FH_VENC_Submit_ENC` и
-  `StartRecvPic` он не зовёт; `FH_SYS_BindVpu2Enc` шлёт `ioctl 0xc0104d00` на
-  `/dev/media_process` — этой привязки мы не делаем, но `media_object_bind` только ведёт
-  учёт, а `media_object_get_bind` не импортируют ни `isp.ko`, ни `enc.ko`.
-- **2026-12-26** — **Камера живёт на своём окружении с карты, тракт захвата работает без стока.**
-  Развилка «карта → своё, нет карты → сток» записана в env (`4116800`), SSH отвечает сразу после
-  загрузки (`c314e05`), девять модулей ядра грузятся с карты (`e46f916`). Кадр стал цветным:
-  серым его делала наша настройка ISP, а не сенсор и не режим `SCAN` (`344ec4d`), следом добавлены
-  автобаланс белого и матрица цвета (`2ec14ad`).
+  Next step: find out where stock actually puts the frame. It does not call `FH_VENC_Submit_ENC` or
+  `StartRecvPic`; `FH_SYS_BindVpu2Enc` sends `ioctl 0xc0104d00` to
+  `/dev/media_process` — we do not do this binding, but `media_object_bind` only keeps
+  records, and neither `isp.ko` nor `enc.ko` imports `media_object_get_bind`.
+- **2026-12-26** — **The camera runs on its own environment from the card, the capture pipeline works without stock.**
+  The "card → own, no card → stock" fork is written into the env (`4116800`), SSH responds right after
+  boot (`c314e05`), nine kernel modules load from the card (`e46f916`). The frame became color:
+  it was our ISP setup that made it gray, not the sensor and not the `SCAN` mode (`344ec4d`); then
+  auto white balance and a color matrix were added (`2ec14ad`).
 
-  Почему ошибка держалась так долго: образцом служили срезы стока, запущенного вручную, а он сам
-  давал серый кадр. **Совпадение с таким образцом ничего не доказывает**; решили запись регистров
-  на живом потоке и сверка с настоящими предметами.
+  Why the bug lasted so long: the reference was register snapshots of stock started by hand, and it
+  produced a gray frame itself. **A match with such a reference proves nothing**; what settled it was writing registers
+  on a live stream and checking against real objects.
 
-  Следующий шаг — первый H.264.
-- **2026-12-26** — **Первый H.264 и `vrec` на своём тракте.** Подробности — 4.3 и 4.5. Два старых
-  вывода оказались неверны и держали кодер закрытым: «`media_object_bind` только ведёт учёт» и
-  «работает только `hw_rc_type=2`». Второй дал бы рабочий на вид поток с битрейтом втрое выше
-  заданного — ошибку показало только измерение размера файла.
+  Next step: the first H.264.
+- **2026-12-26** — **The first H.264 and `vrec` on our own pipeline.** Details in 4.3 and 4.5. Two old
+  conclusions turned out to be wrong and had been keeping the encoder closed: "`media_object_bind` only keeps records" and
+  "only `hw_rc_type=2` works". The second would have given a seemingly working stream with a bitrate three times higher
+  than requested — only measuring the file size revealed the error.
 
-  Следующий шаг — RTSP.
-- **2026-12-26** — **`vrec` 30 минут без сбоев, цвет исправлен.** Подробности — 4.3 и 4.5. Вывод
-  «`0x0e08` на цветность не влияет» был снят в ч/б режиме и неверен. До прогона камера один раз
-  пропала с сети и не отвечала по UART, без запущенного `vrec`; помогло снятие питания, причина
-  неизвестна.
-- **2026-12-26** — **RTSP: камеру видно вживую.** Подробности — 4.7. Код был готов в `ipcam-core`, время ушло на
-  64-битный `time_t`: компилятор предупреждал о нём при сборке live555, но предупреждение терялось в журнале.
-- **2026-12-26** — **Приложение запускается само.** После включения камеры без участия человека идут запись на карту,
-  RTSP с паролем и живое видео на странице управления (WebRTC). Подробности — 4.7.
-- **2026-12-26** — **Чёткость картинки.** Кадр мылил не объектив, а шумоподавление: стартовые таблицы ISP задают его
-  на полную, сток потом ослабляет его каждый кадр по усилению, а у нас этого регулятора нет. YNR, NR2D и NR3D обойдены
-  (биты 3 в `0x2c`, 17 и 16 в `0x28`), при усилении от 4x возвращается NR3D. Режим для темноты на камере не проверен.
-- **2026-12-27** — **Сверка плана с кодом.** Этап 2 и пункт `FH_VPSS_*` в 4.2 закрыты как сделанные
-  иначе (загрузка с карты вместо хука; свой VPSS вместо `libdsp`). В 4.5 отмечены `conf.c` и `osd.c`,
-  в 4.7 — доступ к API и архив. Найдено: Wi-Fi после перехода на загрузку с карты не работает;
-  динамик лежит в невлитой ветке `audio-speaker`. Добавлен раздел 4.8.
-- **2026-12-27** — **Сторожевой таймер** взведён (4.8). В ядре камеры `fh_wdt` собран не в том режиме, что в исходнике
-  OpenIPC по умолчанию: таймер ядра его не кормит, а сброс приходит на втором истечении, то есть через два срока.
-- **2026-12-27** — **Надписи на кадре** (4.5): `hal_overlay.c` на графическом слое VPU. Функции `FH_VPSS_*Osd*`, на
-  которые опирался план, оказались пустышками в обеих сборках MPP; рабочая команда снята со стокового
-  `FH_VPSS_SetChnGraphV2`. Слой лежит до кодера, поэтому время видно и в записи, и на полном снимке. Маски и рамки
-  людей остались открытыми.
+  Next step: RTSP.
+- **2026-12-26** — **`vrec` ran 30 minutes without failures, color fixed.** Details in 4.3 and 4.5. The conclusion
+  "`0x0e08` does not affect chroma" was drawn in black-and-white mode and is wrong. Before the run the camera once
+  vanished from the network and did not answer over UART, without `vrec` running; a power cycle helped, the cause
+  is unknown.
+- **2026-12-26** — **RTSP: the camera can be watched live.** Details in 4.7. The code was ready in `ipcam-core`, the time went into
+  the 64-bit `time_t`: the compiler warned about it while building live555, but the warning got lost in the log.
+- **2026-12-26** — **The application starts by itself.** After the camera is switched on, with no human involvement, recording to the card,
+  RTSP with a password and live video on the control page (WebRTC) are running. Details in 4.7.
+- **2026-12-26** — **Picture sharpness.** It was not the lens that smeared the frame but noise reduction: the ISP startup tables set it
+  to full, stock then weakens it every frame according to gain, and we have no such control. YNR, NR2D and NR3D are bypassed
+  (bits 3 in `0x2c`, 17 and 16 in `0x28`), at gain from 4x NR3D comes back. The dark mode has not been verified on the camera.
+- **2026-12-27** — **Plan checked against the code.** Stage 2 and the `FH_VPSS_*` item in 4.2 were closed as done
+  differently (booting from the card instead of a hook; our own VPSS instead of `libdsp`). `conf.c` and `osd.c` are marked in 4.5,
+  API access and the archive in 4.7. Found: Wi-Fi does not work after the move to booting from the card;
+  the speaker sits in the unmerged branch `audio-speaker`. Section 4.8 added.
+- **2026-12-27** — **Watchdog** armed (4.8). In the camera's kernel `fh_wdt` is built in a different mode from the one in the
+  OpenIPC source by default: the kernel timer does not feed it, and the reset comes on the second expiry, i.e. after two periods.
+- **2026-12-27** — **Text overlays on the frame** (4.5): `hal_overlay.c` on the VPU graphics layer. The `FH_VPSS_*Osd*` functions that
+  the plan relied on turned out to be stubs in both MPP builds; the working command was taken from the stock
+  `FH_VPSS_SetChnGraphV2`. The layer sits before the encoder, so the time is visible both in recordings and in the full snapshot. Masks and
+  person boxes remained open.

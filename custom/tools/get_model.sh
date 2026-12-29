@@ -1,11 +1,11 @@
 #!/bin/sh
-# Стоковая модель детекции людей — на карту, для npu.c (hal_npu.c, /dev/nna).
+# The stock person detection model — to the SD card, for npu.c (hal_npu.c, /dev/nna).
 #
 #   custom/tools/get_model.sh
 #   custom/tools/deploy.sh admin@st426 app/models/persondet.nbg
 #
-# В стоке она лежит в appfs (/usr/app/model), а appfs в нашей загрузке не монтируется. Берётся из распакованного
-# дампа (dump/appfs, этап 1). В git не идёт: файл вендорский, результат лежит в custom/app/out/.
+# On stock it lives in appfs (/usr/app/model), and appfs is not mounted in our boot. Taken from the unpacked
+# dump (dump/appfs, stage 1). Does not go into git: the file is the vendor's, the result lives in custom/app/out/.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)

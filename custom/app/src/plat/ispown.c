@@ -1,59 +1,59 @@
 /*
- * ispown.c — пробник своего ISP: поднимает ISP через /dev/mem, без libispcore.
+ * ispown.c — probe of our own ISP: brings up the ISP via /dev/mem, without libispcore.
  *
- * Что проверяет и чем отличается от viprobe
+ * What it checks and how it differs from viprobe
  * -----------------------------------------
- * viprobe поднимает вход через вендорские libisp/libispcore и упирается в то,
- * что те требуют девять отображений с неизвестными физадресами. Здесь ISP
- * настраивается своим кодом по стоковой схеме (isp_core.c), а от вендорского
- * SDK остаётся только сенсор и VPSS.
+ * viprobe brings up the input through the vendor libisp/libispcore and runs into the fact
+ * that they require nine mappings with unknown physaddrs. Here the ISP
+ * is configured by our own code following the stock scheme (isp_core.c), and of the vendor
+ * SDK only the sensor and VPSS remain.
  *
- * Признак успеха — не «вызовы вернули 0», а движение счётчиков кадров в
- * /proc/driver/isp: IPF PIC_START/PIC_END и ISPP PIC_START/PIC_END. Поэтому
- * пробник читает их до и после и печатает разницу: если ISP считает кадры,
- * тракт входа живой.
+ * The sign of success is not "the calls returned 0" but the movement of the frame counters in
+ * /proc/driver/isp: IPF PIC_START/PIC_END and ISPP PIC_START/PIC_END. So the
+ * probe reads them before and after and prints the difference: if the ISP counts frames,
+ * the input pipeline is alive.
  *
- *   custom/tools/build.sh ispown        собрать
- *   custom/tools/probe_run.sh ispown    залить и запустить
+ *   custom/tools/build.sh ispown        build
+ *   custom/tools/probe_run.sh ispown    upload and run
  *
- * Шаги:
- *   --regs-only   только отобразить регистры и показать несколько, без записи;
- *                 безопасная проверка, что адрес верен и железо отвечает
- *   --no-sensor   настроить ISP, но сенсор не трогать: проверка, что запись
- *                 регистров сама по себе не роняет ядро
- *   --vpss-mem-only  дойти до поднятой памяти VPSS и остановиться, не касаясь
- *                 атрибутов канала: именно set_chn_attr роняет ядро, если
- *                 системная память не отдана драйверу
- *   --no-vpss     не поднимать VPSS: ISP и сенсор как раньше, без канала вывода.
- *                 Так пробник вёл себя до того, как появился vpss_core.c, —
- *                 и так кадров не было: приёмник MIPI молчал
- *   --no-grab     в удержании не вычитывать кадры (как было раньше): буфер
- *                 остаётся занятым, и видно переполнение входа.
- *   --hold N      после замера подождать N секунд, НЕ останавливая поток, чтобы
- *                 состояние можно было посмотреть снаружи (/proc/driver/mipi,
- *                 i2ctransfer). Без него deinit гасит стрим (0x3000=1) сразу
- *                 после выхода, и снаружи видно уже остановленный сенсор —
- *                 на этом легко сделать ложный вывод
- *   (по умолчанию) полный путь: сенсор -> ISP -> вооружить VI -> пуск -> счётчики
+ * Steps:
+ *   --regs-only   only map the registers and show a few, without writing;
+ *                 a safe check that the address is right and the hardware responds
+ *   --no-sensor   configure the ISP but don't touch the sensor: a check that writing
+ *                 registers by itself does not crash the kernel
+ *   --vpss-mem-only  get as far as the VPSS memory brought up and stop, without touching
+ *                 channel attributes: it is set_chn_attr that crashes the kernel if
+ *                 the system memory has not been given to the driver
+ *   --no-vpss     don't bring up VPSS: ISP and sensor as before, without an output channel.
+ *                 This is how the probe behaved before vpss_core.c appeared —
+ *                 and there were no frames that way: the MIPI receiver was silent
+ *   --no-grab     don't read frames out during the hold (as it was before): the buffer
+ *                 stays occupied, and input overflow is visible.
+ *   --hold N      after the measurement wait N seconds WITHOUT stopping the stream, so that
+ *                 the state can be looked at from outside (/proc/driver/mipi,
+ *                 i2ctransfer). Without it deinit shuts the stream off (0x3000=1) right
+ *                 after exit, and from outside an already stopped sensor is seen —
+ *                 it is easy to draw a wrong conclusion from this
+ *   (by default)  the full path: sensor -> ISP -> arm VI -> start -> counters
  *
- * Полный путь повторяет стоковый порядок (isp_core_resume, 0x354e30):
- *   сенсор: init -> сброс GPIO -> set_sns_fmt   (разрешение берётся у драйвера)
- *   ISP:    таблицы регистров -> геометрия
- *   VPSS:   память -> вход -> канал -> открытие  (vpss_core.c, мимо libdsp)
- *   ioctl 0x6919 на /dev/isp                    (вооружить VI и статистику)
- *   Isp_PkgEnable                               (пуск конвейера)
- *   сенсор: kick                                (поток пошёл)
- * и только потом замер счётчиков.
+ * The full path repeats the stock order (isp_core_resume, 0x354e30):
+ *   sensor: init -> GPIO reset -> set_sns_fmt   (the resolution is taken from the driver)
+ *   ISP:    register tables -> geometry
+ *   VPSS:   memory -> input -> channel -> open  (vpss_core.c, past libdsp)
+ *   ioctl 0x6919 on /dev/isp                    (arm VI and statistics)
+ *   Isp_PkgEnable                               (pipeline start)
+ *   sensor: kick                                (the stream is on)
+ * and only then the counters are measured.
  *
- * VPSS здесь не ради вывода картинки, а ради проверки гипотезы: сенсор исправен
- * и стримит, но приёмник MIPI не считает ни кадра. У стока вход поднимается
- * вместе с FH_VPSS_SetViAttr/OpenChn, и похоже, что приёмник включается лишь
- * когда открыт канал, куда складывать кадры.
+ * VPSS is here not to output a picture but to test a hypothesis: the sensor is fine
+ * and streaming, but the MIPI receiver does not count a single frame. In stock the input is brought up
+ * together with FH_VPSS_SetViAttr/OpenChn, and it seems the receiver is switched on only
+ * when a channel to put frames into is open.
  *
- * Осторожность не лишняя: запись в регистры ISP при неверном адресе или
- * порядке уже вешала эту камеру намертво (см. doc/fullhan-api.md, «не
- * подменять размер буфера ISP»), поэтому шаги разделены и по умолчанию
- * пробник ничего не пишет дольше, чем нужно для замера.
+ * Caution is not superfluous: writing to ISP registers with a wrong address or
+ * order has already hung this camera hard (see doc/fullhan-api.md, "don't
+ * substitute the ISP buffer size"), so the steps are separated and by default
+ * the probe writes nothing longer than needed for the measurement.
  */
 
 #include <fcntl.h>
@@ -63,7 +63,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
-#include <sys/mman.h>	/* для снимка кадра: mmap на физическую память */
+#include <sys/mman.h>	/* for a frame snapshot: mmap of physical memory */
 
 #include "isp_core.h"
 #include "isp_sensor.h"
@@ -73,31 +73,31 @@
 #include "media_consumers.h"
 #include "venc_core.h"
 
-/* Разрешение: ISP и VPSS у стока работают на 1080p, сенсор cv2003 больше не
- * умеет (четыре таблицы режимов, все 1080p). 1440p — апскейл в VPSS. */
+/* Resolution: ISP and VPSS in stock work at 1080p, the cv2003 sensor can do no
+ * more (four mode tables, all 1080p). 1440p is upscaling in VPSS. */
 #define ISP_W 1920
 #define ISP_H 1080
 
-/* Канал VPSS. Нулевой — основной тракт у стока. */
+/* VPSS channel. Zero is the main pipeline in stock. */
 #define VPSS_CHN 0
 
-/* Второй байт записи таблицы режимов, который сток отдаёт mipi_init
- * (tbl.byte13). Таблица лежит в .bss, значения в образе нет; нуль — то же,
- * что у остальных полей линейного режима. Если приёмник не заведётся, это
- * первое, что стоит перебрать (значения малые: 0..3). */
-/* Код скорости передачи MIPI для регистра 0x28. Таблица из isp.ko
- * (.rodata+0x2a9c): 9 = 800~999 Mbps — столько держит живой сток. */
+/* The second byte of the mode table record that stock gives to mipi_init
+ * (tbl.byte13). The table is in .bss, the value is not in the image; zero is the same
+ * as for the other fields of the linear mode. If the receiver does not come up, this is
+ * the first thing worth trying out (the values are small: 0..3). */
+/* MIPI data rate code for register 0x28. Table from isp.ko
+ * (.rodata+0x2a9c): 9 = 800~999 Mbps — that is what a live stock holds. */
 #define MIPI_RATE_CODE_DEFAULT 9
 
 struct isp_counters {
 	long ispp_start, ispp_end, ipf_start, ipf_end, overflow;
-	long resets;		/* ISP Soft Reset: по одному на переполнение */
-	int have_total;		/* нашли блок HISTORY TOTAL — значения надёжны */
+	long resets;		/* ISP Soft Reset: one per overflow */
+	int have_total;		/* found the HISTORY TOTAL block — the values are reliable */
 	int ok;
 };
 
-/* Счётчики кадров из /proc/driver/isp. Разбираем по подстроке, а не по номеру
- * строки: формат вывода зависит от версии драйвера. */
+/* Frame counters from /proc/driver/isp. We parse by substring, not by line
+ * number: the output format depends on the driver version. */
 static struct isp_counters read_counters(void)
 {
 	struct isp_counters c;
@@ -111,16 +111,16 @@ static struct isp_counters read_counters(void)
 
 	char line[256];
 	while (fgets(line, sizeof(line), f)) {
-		/* В файле два блока с похожими именами: текущий и HISTORY TOTAL.
+		/* The file has two blocks with similar names: the current one and HISTORY TOTAL.
 		 *
-		 * Читаем ОБА, но «Total» имеет приоритет. Причина: текущие
-		 * счётчики обнуляются при каждом сбросе ISP, а сбросов идёт по
-		 * одному на кадр (измерено 400 на 401 кадр). Поэтому текущие
-		 * почти всегда показывают нули, хотя кадры идут, — и запуски
-		 * выглядят расходящимися на пустом месте.
+		 * We read BOTH, but "Total" takes priority. The reason: the current
+		 * counters are zeroed at every ISP reset, and there is
+		 * one reset per frame (measured 400 for 401 frames). So the current ones
+		 * almost always show zeros although frames are flowing — and runs
+		 * seem to diverge for no reason.
 		 *
-		 * Строки блока Total отличаются словом «Total» перед «Count»,
-		 * по нему их и узнаём. */
+		 * Lines of the Total block differ by the word "Total" before "Count",
+		 * and that is how we recognise them. */
 		long v;
 		const char *colon = strrchr(line, ':');
 		int is_total;
@@ -146,8 +146,8 @@ static struct isp_counters read_counters(void)
 			if (is_total || !c.have_total)
 				c.overflow = v;
 		} else if (strstr(line, "ISP Soft Reset")) {
-			/* Печатается дважды: вне блока Total и внутри него.
-			 * Берём последнее встреченное. */
+			/* Printed twice: outside the Total block and inside it.
+			 * We take the last one seen. */
 			c.resets = v;
 			continue;
 		} else {
@@ -170,7 +170,7 @@ static void print_counters(const char *tag, const struct isp_counters *c)
 	       c->have_total ? "" : "  (!) только текущие, Total не найден");
 }
 
-/* Несколько показательных регистров: ID, гамма-таблица, геометрия, пуск. */
+/* A few telling registers: ID, gamma table, geometry, start. */
 static void dump_regs(void)
 {
 	static const struct {
@@ -194,16 +194,16 @@ static void dump_regs(void)
 		       isp_core_read(probe[i].off));
 }
 
-/* Выгрузить кадр из физической памяти в файл.
+/* Dump a frame from physical memory into a file.
  *
- * Плоскости лежат раздельно: Y размером ширина*высота и UV вполовину
- * меньше (NV12-подобная упаковка, по 4:2:0). Пишем их подряд, чтобы
- * файл можно было скормить обычному просмотрщику сырых кадров.
+ * The planes lie separately: Y of size width*height and UV half
+ * as large (NV12-like packing, 4:2:0). We write them one after another, so that
+ * the file can be fed to an ordinary raw frame viewer.
  *
- * Шаг строки берём равным ширине: у канала 0 он с ней совпадает, что
- * видно в отчёте драйвера (поле «шаг строки» блока 0x1350 равно 0xa00
- * при ширине 2560). Если когда-нибудь не совпадёт, картинка поедет
- * косой лесенкой — это сразу заметно глазом.
+ * We take the line stride equal to the width: for channel 0 it matches it, as
+ * is visible in the driver report (the "line stride" field of block 0x1350 equals 0xa00
+ * at width 2560). If it ever does not match, the picture will slide into a
+ * slanted staircase — that is noticed by eye at once.
  */
 static void dump_frame(const char *path, const struct vpss_frame *fr)
 {
@@ -248,53 +248,53 @@ static void dump_frame(const char *path, const struct vpss_frame *fr)
 
 int main(int argc, char **argv)
 {
-	/* Построчный вывод. Без этого stdout буферизуется целиком, stderr —
-	 * нет, и сообщения об отказах печатаются посреди чужих строк: отказ
-	 * set_ldc_cfg один раз уже был приписан соседней команде, и на его
-	 * поиск ушёл целый заход. */
+	/* Line-buffered output. Without this stdout is fully buffered, stderr is
+	 * not, and failure messages get printed in the middle of other lines: the
+	 * set_ldc_cfg failure was once already attributed to the neighbouring command, and
+	 * looking for it took a whole session. */
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	int regs_only = 0, no_sensor = 0, no_vpss = 0, hold = 0, no_grab = 0;
-	unsigned dump_every = 0;	/* --dump-every N: снимок каждого N-го кадра */
+	unsigned dump_every = 0;	/* --dump-every N: a snapshot of every N-th frame */
 	int no_run = 0, no_kick = 0, no_frm_ctrl = 0;
 	const char *dump_path = NULL;
 	unsigned exposure = 0;
-	unsigned gain = 0;	/* --gain: усиление сенсора в U.6, 64 = x1.0 */
-	int flipmirror = -1;		/* -1 = не трогать регистр */
-	/* --rearm N: переслать ARM_VI (0x6919) каждые N оборотов выборки.
-	 * Проверка версии: ARM_VI ставит [0x364] = 1, по которому первое же
-	 * прерывание зовёт init_isp, а тот ставит isp_pipeline_ok_flag = 1
-	 * (подтверждено: .LANCHOR0+8) и заново инициализирует кольца. Если
-	 * завершения кадров прекращаются потому, что флаг больше некому
-	 * поднять, переотправка должна дать новые ISPP PIC_END. */
+	unsigned gain = 0;	/* --gain: sensor gain in U.6, 64 = x1.0 */
+	int flipmirror = -1;		/* -1 = don't touch the register */
+	/* --rearm N: resend ARM_VI (0x6919) every N sampling loop turns.
+	 * A hypothesis check: ARM_VI sets [0x364] = 1, on which the very first
+	 * interrupt calls init_isp, and that sets isp_pipeline_ok_flag = 1
+	 * (confirmed: .LANCHOR0+8) and initialises the rings anew. If
+	 * frame completions stop because there is nobody left to
+	 * raise the flag, resending should give new ISPP PIC_END. */
 	int rearm = 0;
 	int vpss_up = 0, vpss_mem_only = 0, no_arm = 0, no_start = 0, no_mipi = 0;
 	int use_ae = 0;
-	int use_awb = 0;	/* --awb: автоматический баланс белого */
+	int use_awb = 0;	/* --awb: automatic white balance */
 	unsigned ae_target = 0;
-	int no_consumers = 0;	/* --no-consumers: не открывать потребителей кадра */
-	/* --venc: поднять и запустить кодер H.264 перед пуском конвейера.
-	 * Проверяет версию о замкнутой петле «ISP -> кольцевой буфер ->
-	 * кодер -> прерывание обратно в VPU»: у стока в середине каждого
-	 * кадра идут события LP_WRSET/LP_DROP, которых у нас нет ни одного. */
+	int no_consumers = 0;	/* --no-consumers: don't open frame consumers */
+	/* --venc: bring up and start the H.264 encoder before starting the pipeline.
+	 * Checks the hypothesis of a closed loop "ISP -> ring buffer ->
+	 * encoder -> interrupt back into VPU": in stock, in the middle of every
+	 * frame there are LP_WRSET/LP_DROP events, of which we have not a single one. */
 	int use_venc = 0;
-	unsigned kbps = 2048;	/* --kbps N[,M]: битрейт, и новый — с середины удержания */
+	unsigned kbps = 2048;	/* --kbps N[,M]: bitrate, and a new one from the middle of the hold */
 	unsigned kbps2 = 0;
-	const char *h264_path = NULL;	/* --h264 файл: писать поток, включает --venc */
-	/* --all-chn: настроить все три канала VPSS, а не только нулевой.
-	 * Сверка отчётов показала, что у стока инициализированы все три. */
+	const char *h264_path = NULL;	/* --h264 file: write the stream, enables --venc */
+	/* --all-chn: configure all three VPSS channels, not only the zero one.
+	 * Comparing the reports showed that stock has all three initialised. */
 	int all_chn = 0;
-	/* Размер канала 0 VPSS. Ноль = как вход ISP. Сток держит здесь
-	 * 2560x1440, то есть апскейл: сенсор cv2003 больше 1080p не умеет,
-	 * и вход ISP у стока тоже 1080p. Ключ нужен, чтобы сравнивать с
-	 * живым стоком в ОДИНАКОВОЙ геометрии выхода. */
+	/* Size of VPSS channel 0. Zero = same as the ISP input. Stock keeps
+	 * 2560x1440 here, i.e. upscaling: the cv2003 sensor can do no more than 1080p,
+	 * and stock's ISP input is 1080p too. The switch is needed to compare with a
+	 * live stock in the SAME output geometry. */
 	uint32_t chn0_w = 0, chn0_h = 0;
-	/* Действующий размер канала 0: нужен и кодеру, поэтому не локальный. */
+	/* Effective size of channel 0: the encoder needs it too, hence not local. */
 	uint32_t c0w = 0, c0h = 0;
 	unsigned rate_code = MIPI_RATE_CODE_DEFAULT;
 	int no_bufs = 0;
-	/* Сколько кадров держать в буфере ISPP: сток считает это из
-	 * полей, которых в разобранной цепочке нет, поэтому задаём ключом. */
+	/* How many frames to keep in the ISPP buffer: stock computes it from
+	 * fields that are not in the analysed chain, so we set it with a switch. */
 	unsigned frames = 2;
 
 	for (int i = 1; i < argc; i++) {
@@ -316,19 +316,19 @@ int main(int argc, char **argv)
 			sscanf(argv[++i], "%u,%u", &kbps, &kbps2);
 		else if (!strcmp(argv[i], "--all-chn"))
 			all_chn = 1;
-		/* Не включать ограничитель частоты кадров (nr=120). Проверка
-		 * версии: у стока NEXT_EXPECT_PTS равен нулю, то есть
-		 * ограничитель не взведён вовсе, а у нас после set_frm_ctrl
-		 * ожидаемая метка оказывается МЕНЬШЕ текущей — драйвер ждёт
-		 * момента, который уже прошёл. */
+		/* Don't enable the frame rate limiter (nr=120). A hypothesis
+		 * check: stock has NEXT_EXPECT_PTS equal to zero, i.e. the
+		 * limiter is not armed at all, while with us after set_frm_ctrl
+		 * the expected timestamp turns out to be LESS than the current one — the driver waits for
+		 * a moment that has already passed. */
 		else if (!strcmp(argv[i], "--no-frm-ctrl"))
 			no_frm_ctrl = 1;
-		/* Не применять регистры, найденные сверкой срезов. Нужен для
-		 * доказательства причинности: именно с ними конвейер пошёл,
-		 * и без них он обязан встать обратно. */
+		/* Don't apply the registers found by comparing snapshots. Needed to
+		 * prove causality: it was with them that the pipeline started,
+		 * and without them it must stall again. */
 		else if (!strcmp(argv[i], "--no-extra-regs"))
 			isp_core_no_extra(1);
-		/* Не писать гамма-кривую: у живого стока она нулевая. */
+		/* Don't write the gamma curve: in a live stock it is zero. */
 		else if (!strcmp(argv[i], "--no-gamma"))
 			isp_core_no_gamma(1);
 		else if (!strcmp(argv[i], "--no-curve3"))
@@ -348,21 +348,21 @@ int main(int argc, char **argv)
 			uint32_t hi = (uint32_t)strtoul(argv[++i], NULL, 0);
 			isp_core_skip_range(lo, hi);
 		}
-		/* Куда выгрузить первый пойманный кадр. */
+		/* Where to dump the first captured frame. */
 		else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
 			dump_path = argv[++i];
-		/* Выдержка в строках. Автоэкспозиции нет: после инициализации
-		 * сенсор стоит на почти полном кадре (1347 строк из 1350), и
-		 * при свете кадр пересвечен. */
+		/* Exposure time in lines. There is no auto exposure: after initialisation
+		 * the sensor stands at an almost full frame (1347 lines out of 1350), and
+		 * in light the frame is overexposed. */
 		else if (!strcmp(argv[i], "--exposure") && i + 1 < argc)
 			exposure = (unsigned)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--gain") && i + 1 < argc)
 			gain = (unsigned)strtoul(argv[++i], NULL, 0);
-		/* Зеркало и переворот: бит 0 flip, бит 1 mirror. У стока 3. */
+		/* Mirror and flip: bit 0 flip, bit 1 mirror. Stock has 3. */
 		else if (!strcmp(argv[i], "--flipmirror") && i + 1 < argc) {
 			flipmirror = (int)strtoul(argv[++i], NULL, 0);
 		}
-		/* Формат ШxВ, например --chn0 2560x1440 */
+		/* Format WxH, for example --chn0 2560x1440 */
 		else if (!strcmp(argv[i], "--chn0") && i + 1 < argc) {
 			if (sscanf(argv[++i], "%ux%u", &chn0_w, &chn0_h) != 2) {
 				fprintf(stderr, "ispown: --chn0 ждёт ШxВ, "
@@ -395,7 +395,7 @@ int main(int argc, char **argv)
 
 		else if (!strcmp(argv[i], "--ae")) {
 			use_ae = 1;
-			/* Необязательное число следом — целевая яркость. */
+			/* An optional number after it — target brightness. */
 			if (i + 1 < argc && argv[i + 1][0] >= '0'
 			    && argv[i + 1][0] <= '9')
 				ae_target = (unsigned)strtoul(argv[++i], NULL, 0);
@@ -418,11 +418,11 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* Порядок стоковый (isp_core_init, 0x355f0c): сперва ioctl 0x690a на
-	 * /dev/isp (в драйвере это isp_start), и только потом отображение
-	 * регистров. Поэтому устройство открываем здесь, а не перед пуском. */
-	/* media_process — раньше /dev/isp, иначе привязка VPSS к кодеру
-	 * невозможна: см. media_process_open. */
+	/* The order is the stock one (isp_core_init, 0x355f0c): first ioctl 0x690a on
+	 * /dev/isp (in the driver this is isp_start), and only then the register
+	 * mapping. So the device is opened here and not before the start. */
+	/* media_process before /dev/isp, otherwise binding VPSS to the encoder
+	 * is impossible: see media_process_open. */
 	if (!regs_only && !no_consumers && media_process_open() < 0)
 		return 1;
 	int ispfd = open("/dev/isp", O_RDWR);
@@ -453,9 +453,9 @@ int main(int argc, char **argv)
 	struct isp_counters before = read_counters();
 	print_counters("\nсчётчики до", &before);
 
-	/* Разрешение спрашиваем у драйвера сенсора, а не зашиваем: так делает и
-	 * стоковый API_ISP_Init (get_vi_attr перед isp_core_init). ISP_W/ISP_H
-	 * остаются только как запасной вариант для --no-sensor. */
+	/* We ask the sensor driver for the resolution rather than hardcoding it: the stock
+	 * API_ISP_Init does the same (get_vi_attr before isp_core_init). ISP_W/ISP_H
+	 * remain only as a fallback for --no-sensor. */
 	uint32_t w = ISP_W, h = ISP_H;
 
 	if (!no_sensor) {
@@ -465,8 +465,8 @@ int main(int argc, char **argv)
 			close(ispfd);
 			return 1;
 		}
-		/* Выдержка — сразу после подъёма сенсора: таблица режима уже
-		 * применена, и наше значение ляжет поверх её 1347 строк. */
+		/* Exposure time right after the sensor bring-up: the mode table is already
+		 * applied, and our value will land on top of its 1347 lines. */
 		if (flipmirror >= 0) {
 			isp_core_flipmirror((unsigned)flipmirror);
 			if (cv2003_flipmirror((unsigned)flipmirror) == 0)
@@ -493,10 +493,10 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* Приёмник MIPI. У стока это делает драйвер сенсора (cv2003 зовёт
-	 * mipi_init из своего set_sns_fmt-пути), то есть сразу после того, как
-	 * режим сенсора известен, и до настройки ISP. Число линий берём у
-	 * самого сенсора: cv2003 отдаёт его по имени "lane_num". */
+	/* MIPI receiver. In stock the sensor driver does this (cv2003 calls
+	 * mipi_init from its set_sns_fmt path), i.e. right after the
+	 * sensor mode is known, and before configuring the ISP. The number of lanes we take from
+	 * the sensor itself: cv2003 gives it under the name "lane_num". */
 	if (!no_sensor && !no_mipi) {
 		printf("\n-- приёмник MIPI --\n");
 		unsigned lanes = 1;
@@ -523,9 +523,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Полярности VI от сенсора — стоковый sensorDp_setAttribute2Isp стоит
-	 * ровно здесь, между IspInPicCfg и пуском конвейера. Для cv2003 шаг
-	 * пустой (тот на "VI_POL" отвечает -1), но порядок соблюдаем. */
+	/* VI polarities from the sensor — the stock sensorDp_setAttribute2Isp stands
+	 * exactly here, between IspInPicCfg and the pipeline start. For cv2003 the step is
+	 * empty (it answers -1 to "VI_POL"), but we keep the order. */
 	if (!no_sensor)
 		isp_set_vi_pol(isp_sensor_attr_hook());
 
@@ -533,25 +533,25 @@ int main(int argc, char **argv)
 	dump_regs();
 
 	if (no_sensor) {
-		/* Группу VPU надо создать ДО выхода, иначе ядро падает.
+		/* The VPU group must be created BEFORE exit, otherwise the kernel crashes.
 		 *
-		 * Любое закрытие /dev/isp — хоть явное, хоть при завершении
-		 * процесса — ведёт в vpu_drv_release (0xee9c), а тот
-		 * безусловно зовёт vpu_hw_reset -> vpu_loopbuf_reset ->
-		 * vpu_get_cur_frm_pts64. Последний по адресу 0xce50 читает
-		 * [vpu][0x104] + 0x1b80, а указатель группы [0x104] ставит
-		 * только vpu_create_grp (0xd470) — это наш sys_init_mem.
-		 * Без него указатель нулевой, чтение уходит по адресу
-		 * 0x1b80 и роняет ядро; процесс остаётся зомби, камере
-		 * нужна перезагрузка. Проверка в 0xce44 смотрит на
-		 * [vpu][0xf8], а не на сам указатель, так что от нулевого
-		 * указателя она не защищает — это изъян драйвера.
+		 * Any close of /dev/isp — whether explicit or at process
+		 * termination — leads to vpu_drv_release (0xee9c), and that one
+		 * unconditionally calls vpu_hw_reset -> vpu_loopbuf_reset ->
+		 * vpu_get_cur_frm_pts64. The last one, at address 0xce50, reads
+		 * [vpu][0x104] + 0x1b80, and the group pointer [0x104] is set
+		 * only by vpu_create_grp (0xd470) — that is our sys_init_mem.
+		 * Without it the pointer is zero, the read goes to address
+		 * 0x1b80 and crashes the kernel; the process stays a zombie, the camera
+		 * needs a reboot. The check at 0xce44 looks at
+		 * [vpu][0xf8], not at the pointer itself, so it does not protect against a zero
+		 * pointer — this is a driver flaw.
 		 *
-		 * Поэтому поднимаем системную память VPSS (она и создаёт
-		 * группу) даже когда сенсор не трогаем. */
+		 * So we bring up the VPSS system memory (it is what creates the
+		 * group) even when we don't touch the sensor. */
 		if (no_start) {
-			/* Конвейер не пускаем: достаточно создать группу, иначе
-			 * выход уронит ядро. */
+			/* We don't start the pipeline: it is enough to create the group, otherwise
+			 * the exit will crash the kernel. */
 			printf("\n--no-sensor: поднимаю группу VPU, чтобы выход не ронял ядро\n");
 			if (vpss_open() == 0) {
 				if (vpss_sys_init_mem() != 0)
@@ -569,16 +569,16 @@ int main(int argc, char **argv)
 			close(ispfd);
 			return 0;
 		}
-		/* Иначе идём дальше обычным путём: буферы, вооружение VI, VPSS и
-		 * пуск конвейера сенсора не требуют — isp_sensor_arm это просто
-		 * ioctl к /dev/isp, а геометрия взята из ISP_W/ISP_H. Так мы
-		 * получаем конвейер, в который заведомо не идёт ни один кадр. */
+		/* Otherwise we go on the usual way: buffers, arming VI, VPSS and
+		 * pipeline start don't require a sensor — isp_sensor_arm is just an
+		 * ioctl to /dev/isp, and the geometry is taken from ISP_W/ISP_H. This way we
+		 * get a pipeline into which certainly not a single frame goes. */
 		printf("\n--no-sensor: сенсор не трогаем, но конвейер пускаем\n");
 	}
 
-	/* Буфер кадров и статистики. У стока это API_ISP_MemInit — до
-	 * вооружения VI. Без него первое же прерывание ISP роняет ядро в
-	 * ispf_get_stat: обработчик пишет статистику по нулевому указателю. */
+	/* Frame and statistics buffer. In stock this is API_ISP_MemInit — before
+	 * arming VI. Without it the very first ISP interrupt crashes the kernel in
+	 * ispf_get_stat: the handler writes statistics through a null pointer. */
 	if (!no_bufs) {
 		printf("\n-- буфер кадров и статистики --\n");
 		if (isp_core_alloc_bufs(ispfd, frames) < 0) {
@@ -589,8 +589,8 @@ int main(int argc, char **argv)
 		}
 	}
 
-	/* Вооружить VI и статистику — ioctl 0x6919 к /dev/isp. В стоке он стоит
-	 * ровно здесь: после настройки регистров и до Isp_PkgEnable. */
+	/* Arm VI and statistics — ioctl 0x6919 to /dev/isp. In stock it stands
+	 * exactly here: after configuring the registers and before Isp_PkgEnable. */
 	printf("\n-- вооружение VI --\n");
 	if (!no_arm && isp_sensor_arm(ispfd) < 0) {
 		close(ispfd);
@@ -599,10 +599,10 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* VPSS. Порядок стоковый и обязательный: память (системная, затем все
-	 * каналы) -> вход -> атрибуты канала -> включение -> открытие. Нарушить
-	 * его нельзя: без системной памяти база контекста канала нулевая и
-	 * set_chn_attr роняет ядро по мусорному указателю. */
+	/* VPSS. The order is the stock one and mandatory: memory (system, then all
+	 * channels) -> input -> channel attributes -> enable -> open. It must not be
+	 * violated: without system memory the channel context base is zero and
+	 * set_chn_attr crashes the kernel on a garbage pointer. */
 	if (!no_vpss) {
 		printf("\n-- VPSS: память --\n");
 		if (vpss_open() < 0)
@@ -610,9 +610,9 @@ int main(int argc, char **argv)
 		if (vpss_init_mem_all() < 0)
 			goto fail_vpss;
 
-		/* Шаг для осторожной проверки: память поднята, атрибутов канала
-		 * ещё не касались. Именно set_chn_attr роняет ядро, если база
-		 * контекста нулевая, — так что это граница безопасного. */
+		/* A step for careful checking: the memory is up, channel attributes
+		 * have not been touched yet. It is set_chn_attr that crashes the kernel if the context
+		 * base is zero — so this is the boundary of what is safe. */
 		if (vpss_mem_only) {
 			printf("\n--vpss-mem-only: память поднята, дальше не идём\n");
 			vpss_close();
@@ -626,34 +626,34 @@ int main(int argc, char **argv)
 		if (vpss_set_vi_attr(w, h) < 0)
 			goto fail_vpss;
 
-		/* Канал 0 может быть больше входа: VPSS умеет апскейл, и
-		 * именно так работает сток (вход 1920x1080, канал 2560x1440). */
+		/* Channel 0 may be larger than the input: VPSS can upscale, and
+		 * that is exactly how stock works (input 1920x1080, channel 2560x1440). */
 		c0w = chn0_w ? chn0_w : w;
 		c0h = chn0_h ? chn0_h : h;
 
 		printf("\n-- VPSS: канал %u, %ux%u%s --\n", VPSS_CHN, c0w, c0h,
 		       (c0w != w || c0h != h) ? " (апскейл)" : "");
 
-		/* Порядок ниже снят с трассы стока (шаги 15-25) и отличается
-		 * от прежнего нашего по трём пунктам сразу.
+		/* The order below is taken from the stock trace (steps 15-25) and differs
+		 * from our previous one in three points at once.
 		 *
-		 * Первое: enable идёт ОДИН раз и ДО настройки каналов, а не
-		 * по разу на канал после set_chn_attr. Это включение всего
-		 * тракта, а не канала.
+		 * First: enable is done ONCE and BEFORE configuring the channels, not
+		 * once per channel after set_chn_attr. It enables the whole
+		 * pipeline, not a channel.
 		 *
-		 * Второе: за ним сразу set_ldc_cfg с геометрией ВХОДА —
-		 * драйвер сверяет ширину с [dev+0x140], где размер кадра до
-		 * апскейла, и на 2560 отвечает «need:[20~1920]».
+		 * Second: right after it, set_ldc_cfg with the INPUT geometry —
+		 * the driver checks the width against [dev+0x140], where the frame size before
+		 * upscaling is, and answers "need:[20~1920]" to 2560.
 		 *
-		 * Третье, и самое важное: каждый канал настраивается ТРОЙКОЙ
-		 * set_chn_attr -> open_chn -> set_vomode, а не парой. Третья
-		 * команда (nr=164, vpu_usr_set_vomode 0x12380) — не «режим
-		 * видеовыхода», как можно решить по имени: она зовёт
-		 * vpu_set_chn_size_and_vomode (0x11658), а тот —
-		 * vpu_set_chn_output (0x13308) и vpu_loopbuf_init_cfg
-		 * (0x18954). То есть именно здесь настраиваются выход канала
-		 * и его кольцевой буфер. У нас они не настраивались вовсе:
-		 * память под каналы отводилась, а кольцо оставалось пустым. */
+		 * Third, and most important: each channel is configured with a TRIPLE
+		 * set_chn_attr -> open_chn -> set_vomode, not a pair. The third
+		 * command (nr=164, vpu_usr_set_vomode 0x12380) is not a "video output
+		 * mode", as one might think from the name: it calls
+		 * vpu_set_chn_size_and_vomode (0x11658), and that calls
+		 * vpu_set_chn_output (0x13308) and vpu_loopbuf_init_cfg
+		 * (0x18954). That is, it is exactly here that the channel output
+		 * and its ring buffer are configured. With us they were not configured at all:
+		 * memory for the channels was allocated, but the ring stayed empty. */
 		if (vpss_enable(VPSS_CHN) < 0)
 			goto fail_vpss;
 		vpss_set_ldc_off(w, h);
@@ -662,36 +662,36 @@ int main(int argc, char **argv)
 		if (vpss_open_chn(VPSS_CHN) < 0)
 			goto fail_vpss;
 		vpss_up = 1;
-		/* Режим SCAN = 1. Таблица имён лежит в .rodata isp.ko по
-		 * 0x1aac0, шаг 10 байт: BLK, SCAN, TILE192, TILE224, TILE256,
-		 * RGB888, YUYV. Сходится с проверками cmp #1 и cmp #5 в
-		 * vpu_set_chn_size_and_vomode. Сток держит на каналах 0 и 1
-		 * SCAN, на канале 2 RGB888 — видно в его /proc/driver/vpu. */
+		/* SCAN mode = 1. The name table is in .rodata of isp.ko at
+		 * 0x1aac0, stride 10 bytes: BLK, SCAN, TILE192, TILE224, TILE256,
+		 * RGB888, YUYV. Agrees with the checks cmp #1 and cmp #5 in
+		 * vpu_set_chn_size_and_vomode. Stock keeps SCAN on channels 0 and 1,
+		 * RGB888 on channel 2 — visible in its /proc/driver/vpu. */
 		vpss_set_vo_mode(VPSS_CHN, VPSS_VO_SCAN);
 
 
-		/* --all-chn: настроить ещё два канала, как сток.
+		/* --all-chn: configure two more channels, like stock.
 		 *
-		 * Зачем. Сверка нашего /proc/driver/vpu со стоковым дала
-		 * единственное расхождение по существу: у стока все три
-		 * канала инициализированы, у нас каналы 1 и 2 помечены
-		 * «PARAM INFO: NOT INIT». Память под них выделена (адреса в
-		 * отчёте есть, их отводит vpss_init_mem), а геометрия не
-		 * задана. Признак настроенности — поле [канал+0x284], его
-		 * ставит vpu_set_chn_attr (isp.ko 0x11e5c), то есть команда
-		 * VPSS_SET_CHN_ATTR, которую мы шлём только нулевому каналу.
+		 * Why. Comparing our /proc/driver/vpu with the stock one gave the
+		 * only substantial discrepancy: in stock all three
+		 * channels are initialised, with us channels 1 and 2 are marked
+		 * "PARAM INFO: NOT INIT". Memory for them is allocated (the addresses are
+		 * in the report, vpss_init_mem allocates them), but the geometry is not
+		 * set. The sign of being configured is field [channel+0x284], it
+		 * is set by vpu_set_chn_attr (isp.ko 0x11e5c), i.e. the command
+		 * VPSS_SET_CHN_ATTR, which we send only to the zero channel.
 		 *
-		 * Геометрия взята из отчёта работающего стока:
-		 *   канал 1 — 704x576  SCAN,    25 к/с (второй поток);
-		 *   канал 2 — 512x288  RGB888,   5 к/с (вход детектора).
-		 * Режим вывода канала 2 у стока RGB888, но vpss_set_vo_mode
-		 * здесь не зовём: проверяем ровно одну вещь — влияет ли сама
-		 * инициализация каналов на остановку кадров. Лишние команды
-		 * смазали бы ответ.
+		 * The geometry is taken from the report of a working stock:
+		 *   channel 1 — 704x576  SCAN,    25 fps (second stream);
+		 *   channel 2 — 512x288  RGB888,   5 fps (detector input).
+		 * The output mode of channel 2 in stock is RGB888, but we don't call vpss_set_vo_mode
+		 * here: we check exactly one thing — whether the channel
+		 * initialisation itself affects the frame stall. Extra commands
+		 * would blur the answer.
 		 *
-		 * Проверяемая версия: ISPP встаёт, потому что кадр некому
-		 * забрать со всех выходов сразу. Если версия верна, PIC_END
-		 * перестанет замирать на двойке. */
+		 * Hypothesis being tested: ISPP stalls because there is nobody to take
+		 * the frame from all outputs at once. If it is right, PIC_END
+		 * will stop freezing at two. */
 		if (all_chn) {
 			static const struct {
 				unsigned chn;
@@ -709,79 +709,79 @@ int main(int argc, char **argv)
 					goto fail_vpss;
 				if (vpss_open_chn(extra[i].chn) < 0)
 					goto fail_vpss;
-				/* Тройка целиком, вместе с настройкой выхода
-				 * и кольца: без третьей команды канал открыт,
-				 * но писать ему некуда. */
+				/* The whole triple, together with configuring the output
+				 * and the ring: without the third command the channel is open,
+				 * but has nowhere to write. */
 				vpss_set_vo_mode(extra[i].chn, extra[i].mode);
 			}
 		}
 	}
 
-	/* Потребители кадра — ДО пуска конвейера, как у стока: в его трассе
-	 * fh_media_open/hhe_open/jpeg_open/bgm_open идут перед тем, как
-	 * пойдут кадры. Без них vpu_check_idle некого спросить про
-	 * освобождение буфера (media_object_is_buf_used обходит пустой
-	 * список потребителей), кадр не забирается и конвейер срывается в
-	 * переполнение. */
+	/* Frame consumers BEFORE the pipeline start, as in stock: in its trace
+	 * fh_media_open/hhe_open/jpeg_open/bgm_open come before frames
+	 * start flowing. Without them vpu_check_idle has nobody to ask about
+	 * releasing the buffer (media_object_is_buf_used walks an empty
+	 * consumer list), the frame is not taken and the pipeline falls into
+	 * overflow. */
 	if (!no_consumers)
 		media_consumers_open();
 	else
 		puts("\n--no-consumers: потребителей кадра не открываю");
 
-	/* Кодер — ПОСЛЕ media_consumers_open(), и порядок здесь проверен
-	 * замером, а не выведен из общих соображений.
+	/* The encoder goes AFTER media_consumers_open(), and the order here is verified
+	 * by measurement, not derived from general considerations.
 	 *
-	 * Замер на чистой системе, одним запуском, двумя порядками:
-	 *   enc первым, без media_process -> open даёт EPERM, причём в
-	 *     dmesg НЕТ ни строки «ENC HW IRQ», то есть отказ наступает
-	 *     даже не внутри hhe_open;
-	 *   media_process, затем enc       -> открываются оба.
-	 * Стоковое приложение держит /dev/media_process открытым, поэтому у
-	 * него кодер открывается всегда; стоило убить сток и попробовать на
-	 * голой системе — EPERM. /dev/media_process поднимает общий слой, от
-	 * которого зависит fh_veu_register_interrupt: она шлёт сопроцессору
-	 * команду 0x00144307 (vbus_mesg_write), и без этого слоя получает
-	 * 0x8042FFD4, а hhe_open превращает это в -1 = EPERM.
+	 * Measured on a clean system, in one run, with two orders:
+	 *   enc first, without media_process -> open gives EPERM, and in
+	 *     dmesg there is NOT a single "ENC HW IRQ" line, i.e. the refusal happens
+	 *     not even inside hhe_open;
+	 *   media_process, then enc          -> both open.
+	 * The stock application keeps /dev/media_process open, so the
+	 * encoder always opens for it; as soon as stock was killed and we tried on a
+	 * bare system — EPERM. /dev/media_process brings up the common layer that
+	 * fh_veu_register_interrupt depends on: it sends the coprocessor
+	 * command 0x00144307 (vbus_mesg_write), and without this layer it gets
+	 * 0x8042FFD4, which hhe_open turns into -1 = EPERM.
 	 *
-	 * Это обратно правилу, записанному в памяти проекта под именем
-	 * st426-venc-device-order («media_process только после настройки
-	 * кодера»). Правило верно для ПОРЯДКА IOCTL: media_process, открытый
-	 * между SET_SYS_ADDR и настройкой канала, ломал SET_CHN_CONFIG. Для
-	 * самого open() порядок обязан быть обратным. Здесь media_consumers
-	 * открывает media_process один раз в начале и держит до конца, так
-	 * что внутрь настройки кодера открытие не попадает. */
-	/* Последовательность стока перед пуском потока, снятая с трассы:
+	 * This is the reverse of the rule recorded in project memory under the name
+	 * st426-venc-device-order ("media_process only after configuring the
+	 * encoder"). The rule holds for the IOCTL ORDER: media_process opened
+	 * between SET_SYS_ADDR and channel setup broke SET_CHN_CONFIG. For
+	 * open() itself the order must be the reverse. Here media_consumers
+	 * opens media_process once at the start and holds it to the end, so
+	 * the open does not fall inside the encoder setup. */
+	/* The stock sequence before starting the stream, taken from the trace:
 	 *
-	 *   ... открытие каналов, после каждого nr=164 ...
+	 *   ... opening channels, nr=164 after each ...
 	 *   nr=120  set_frm_ctrl_cfg
-	 *   nr=107  get_vi_attr   -> ПОБОЧНО vpu_unfreeze_video
+	 *   nr=107  get_vi_attr   -> AS A SIDE EFFECT vpu_unfreeze_video
 	 *   nr=165  -> vpu_disable(0)
-	 *   nr=107  get_vi_attr   -> ПОБОЧНО vpu_unfreeze_video ещё раз
-	 *   ... и только потом идут кадры
+	 *   nr=107  get_vi_attr   -> AS A SIDE EFFECT vpu_unfreeze_video once more
+	 *   ... and only then frames flow
 	 *
-	 * Размораживание здесь не случайность: пока признак [группа+0x318]
-	 * взведён, ветка PIC_START (isp.ko 0x129e4) не обновляет текущий
-	 * индекс буфера. Снимает признак только vpu_unfreeze_video, а зовётся
-	 * она как побочный эффект чтения атрибутов входа. */
+	 * The unfreezing here is no accident: while flag [group+0x318] is
+	 * set, the PIC_START branch (isp.ko 0x129e4) does not update the current
+	 * buffer index. Only vpu_unfreeze_video clears the flag, and it is
+	 * called as a side effect of reading the input attributes. */
 	if (vpss_up) {
 		uint32_t vi[3] = { 0, 0, 0 };
 
-		/* nr=120, двадцать шестой ioctl стока: идёт после того, как
-		 * все каналы настроены, и до первого чтения атрибутов входа.
-		 * Второе слово у стока нулевое; что оно значит, по коду
-		 * vpu_set_frm_ctrl_cfg (0x15a74) не видно — там проверяется
-		 * только номер канала и границы значения. */
-		/* 25 кадров за секунду — ровно то, что показывает MIPI.
-		 * Нули драйвер отвергает: верхняя граница числителя считается
-		 * как 600 * знаменатель. */
+		/* nr=120, the twenty-sixth ioctl of stock: comes after
+		 * all channels are configured, and before the first read of the input attributes.
+		 * The second word is zero in stock; what it means can't be seen from the code of
+		 * vpu_set_frm_ctrl_cfg (0x15a74) — only the channel number
+		 * and the value bounds are checked there. */
+		/* 25 frames per second — exactly what MIPI shows.
+		 * The driver rejects zeros: the upper bound of the numerator is computed
+		 * as 600 * denominator. */
 		if (!no_frm_ctrl)
 			vpss_set_frm_ctrl(VPSS_CHN, 25, 1);
 		else
 			puts("VPSS: ограничитель частоты кадров не включаю");
-		/* Чтение (nr=164) только теперь: при [канал+0x284] == 0 ветка
-		 * 0x15dfc отвечает отказом 0x80094008, а поле взводится лишь
-		 * после того, как геометрия канала задана. Раньше вызов стоял
-		 * сразу за open_chn и поэтому всегда отказывал. */
+		/* The read (nr=164) is only now: with [channel+0x284] == 0 branch
+		 * 0x15dfc answers with refusal 0x80094008, and the field is set only
+		 * after the channel geometry is set. Previously the call stood
+		 * right after open_chn and therefore always failed. */
 		{
 			uint32_t fc[2] = { VPSS_CHN, 0 };
 
@@ -790,13 +790,13 @@ int main(int argc, char **argv)
 				       VPSS_CHN, fc[1] & 0xffff, fc[1] >> 16);
 		}
 		vpss_get_vi_attr(vi);
-		/* nr=165. Прошлый разбор считал эту команду «выключить всё»:
-		 * ветка 0xac04, куда ведёт сравнение, оказалась отказом
-		 * 0x80094087, а не обработчиком. Настоящий vpu_disable лежит
-		 * на 0xac10 и отвечает на nr=114. Здесь же vpu_open_ycmean
-		 * (0xf428) — он взводит [группа+0x248], без чего nr=128
-		 * (чтение средней яркости) отвечает отказом. Сток шлёт эту
-		 * пару ровно в таком порядке: 107, 165, 107. */
+		/* nr=165. The previous analysis took this command for "switch everything off":
+		 * branch 0xac04, where the comparison leads, turned out to be refusal
+		 * 0x80094087, not a handler. The real vpu_disable lies
+		 * at 0xac10 and answers nr=114. Here it is vpu_open_ycmean
+		 * (0xf428) — it sets [group+0x248], without which nr=128
+		 * (reading the mean brightness) refuses. Stock sends this
+		 * pair in exactly this order: 107, 165, 107. */
 		vpss_open_ycmean();
 		if (vpss_get_vi_attr(vi) == 0)
 			printf("VPSS: видео разморожено (вход %ux%u)\n",
@@ -810,8 +810,8 @@ int main(int argc, char **argv)
 	}
 	if (use_venc) {
 		printf("\n-- кодер H.264 --\n");
-		/* Кодер кодирует то, что отдаёт канал VPSS, а не вход ISP:
-		 * при апскейле это разные размеры. */
+		/* The encoder encodes what the VPSS channel delivers, not the ISP input:
+		 * with upscaling these are different sizes. */
 		struct venc_cfg vc = { .chn = 0, .w = c0w ? c0w : ISP_W,
 				       .h = c0h ? c0h : ISP_H, .fps = 25,
 				       .gop = 50, .kbps = kbps, .profile = 77 };
@@ -835,9 +835,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Поток с сенсора — последним, уже по запущенному конвейеру.
-	 * --no-kick: конвейер поднят, а поток не пускаем. Нужно, чтобы
-	 * отделить переполнение от прихода кадров. */
+	/* The stream from the sensor comes last, onto an already running pipeline.
+	 * --no-kick: the pipeline is up but we don't start the stream. Needed to
+	 * separate overflow from frame arrival. */
 	if (no_kick || no_sensor) {
 		printf("\n%s: поток не пускаю, конвейер работает вхолостую\n",
 		       no_sensor ? "--no-sensor" : "--no-kick");
@@ -854,8 +854,8 @@ int main(int argc, char **argv)
 	}
 
 after_kick:
-	/* Две секунды: при 25 к/с этого хватит, чтобы счётчики ушли заметно
-	 * вперёд, и мало, чтобы что-то переполнилось. */
+	/* Two seconds: at 25 fps this is enough for the counters to move noticeably
+	 * forward, and too little for anything to overflow. */
 	sleep(2);
 
 	struct isp_counters after = read_counters();
@@ -879,10 +879,10 @@ after_kick:
 		printf("\n--hold %d: поток не останавливаю, смотрите снаружи\n", hold);
 		fflush(stdout);
 
-		/* Пока кадр не забран, его буфер занят, и следующий железу
-		 * писать некуда: вход переполняется, драйвер сбрасывает ISP.
-		 * Поэтому в удержании не просто спим, а вычитываем кадры —
-		 * ровно это и делает сток в своём потоке захвата. */
+		/* While a frame is not taken, its buffer is occupied, and the hardware has nowhere
+		 * to write the next one: the input overflows, the driver resets the ISP.
+		 * So during the hold we don't just sleep but read frames out —
+		 * which is exactly what stock does in its capture thread. */
 		if (vpss_up && !no_grab) {
 			unsigned got = 0, failed = 0, runs = 0, run_err = 0;
 			unsigned rearms = 0;
@@ -896,9 +896,9 @@ after_kick:
 			unsigned last_frame_luma = 0;
 			time_t end = time(NULL) + hold;
 
-			/* Автоэкспозиция. Шаг делается не каждый оборот:
-			 * измерение отстаёт от действия на кадр-другой, и
-			 * частые шаги дают раскачку вместо схождения. */
+			/* Auto exposure. A step is not made on every turn:
+			 * the measurement lags behind the action by a frame or two, and
+			 * frequent steps cause oscillation instead of convergence. */
 			if (use_ae && isp_ae_init(ae_target) == 0)
 				ae_on = 1;
 			unsigned awb_acts = 0;
@@ -909,9 +909,9 @@ after_kick:
 				struct vpss_frame fr;
 				int idx;
 
-				/* Оборот рабочего цикла ISP: он проворачивает
-				 * тройные кольца буферов. Делаем его ПЕРЕД
-				 * ожиданием кадра, иначе ждать нечего. */
+				/* A turn of the ISP duty cycle: it rotates the
+				 * triple buffer rings. We do it BEFORE
+				 * waiting for a frame, otherwise there is nothing to wait for. */
 				if (!no_run) {
 					if (isp_core_run_once(ispfd) == 0)
 						runs++;
@@ -919,17 +919,17 @@ after_kick:
 						no_run = 1;
 				}
 
-				/* Переотправка ARM_VI, если просили. */
+				/* Resending ARM_VI, if asked. */
 				if (rearm && (failed + got) % rearm == 0) {
 					if (isp_sensor_arm(ispfd) == 0)
 						rearms++;
 				}
 
-				/* Поток кодера. Кадры берём все, что накопились:
-				 * venc_get ждёт сам, поэтому зовём его один раз
-				 * на оборот. Кадр с канала VPSS при этом тоже
-				 * забираем — кодеру он не мешает: занятость
-				 * буфера драйвер спрашивает у обоих. */
+				/* Encoder stream. We take all the frames that have accumulated:
+				 * venc_get waits by itself, so we call it once
+				 * per turn. We take the frame from the VPSS channel here
+				 * too — it does not disturb the encoder: the driver asks both
+				 * whether the buffer is busy. */
 				if (kbps2 && time(NULL) >= end - hold / 2) {
 					printf("h264: битрейт на ходу -> %u: %s\n", kbps2,
 					       venc_set_bitrate(kbps2) ? "отказ" : "принят");
@@ -966,20 +966,20 @@ after_kick:
 					}
 				}
 
-				/* Ждём коротко: иначе рабочий цикл простаивает
-				 * целую секунду на каждом обороте. */
+				/* We wait briefly: otherwise the duty cycle idles
+				 * for a whole second on every turn. */
 				idx = vpss_get_frame(VPSS_CHN, 60, &fr);
 
-				/* Шаг регулятора раз в 8 оборотов. */
+				/* A controller step every 8 turns. */
 				if (ae_on && (runs % 8) == 0) {
 					struct isp_ae_info ai;
 
 					if (isp_ae_step(&ai) > 0) {
 						ae_acts++;
-						/* Яркость САМОГО кадра — чтобы
-						 * видеть, следует ли выход за
-						 * статистикой. Считаем по той же
-						 * плоскости Y, что отдаёт VPSS. */
+						/* Brightness of the frame ITSELF — to
+						 * see whether the output follows the
+						 * statistics. Computed over the same
+						 * Y plane that VPSS delivers. */
 						printf("ae: яркость %3u -> цель %3u,"
 						       " выдержка %4u, усиление %4u,"
 						       " кадр %3u\n",
@@ -989,8 +989,8 @@ after_kick:
 					}
 				}
 
-				/* Баланс белого — между шагами экспозиции: сенсор
-				 * он не трогает, пишет только регистры ISP. */
+				/* White balance goes between exposure steps: it does not touch
+				 * the sensor, it writes only ISP registers. */
 				if (use_awb && (runs % 8) == 4) {
 					struct isp_awb_info wi;
 
@@ -1005,21 +1005,21 @@ after_kick:
 				if (idx < 0) {
 					if (++failed <= 3)
 						puts("кадр не пришёл за 60 мс");
-					/* Раньше здесь стоял выход по failed > 200.
-					 * Он срабатывал через ~12 с и обрывал опыт
-					 * ДО конца удержания, а дальше пробник
-					 * останавливал сенсор — из-за чего итог
-					 * выходил одинаковым (401/2) при --hold 20,
-					 * 30 и 50, и это легко было принять за
-					 * остановку самого тракта. Теперь границу
-					 * ставит только время удержания. */
+					/* There used to be an exit on failed > 200 here.
+					 * It fired after ~12 s and cut the experiment off
+					 * BEFORE the end of the hold, and then the probe
+					 * stopped the sensor — which is why the result
+					 * came out the same (401/2) with --hold 20,
+					 * 30 and 50, and this was easy to take for
+					 * a stall of the pipeline itself. Now the limit
+					 * is set only by the hold time. */
 					continue;
 				}
-				/* Яркость кадра — для сверки со статистикой.
-				 * Берём редкую выборку (каждый 997-й пиксель,
-				 * число простое, чтобы не попасть в шаг строки):
-				 * полный проход по 2 МиБ на каждом обороте съел
-				 * бы весь рабочий цикл. */
+				/* Frame brightness — to check against the statistics.
+				 * We take a sparse sample (every 997th pixel,
+				 * the number is prime so as not to hit the line stride):
+				 * a full pass over 2 MiB on every turn would
+				 * eat the whole duty cycle. */
 				if (ae_on && (got % 8) == 0) {
 					int mf = open("/dev/mem", O_RDONLY | O_SYNC);
 
@@ -1054,22 +1054,22 @@ after_kick:
 					       fr.width, fr.height, fr.index,
 					       fr.paddr, fr.paddr_c,
 					       fr.planes, fr.format);
-					/* Снимок кадра: читаем Y и UV прямо из
-					 * физической памяти через /dev/mem.
-					 * Делаем это ДО разблокировки — пока
-					 * буфер за нами, железо его не трогает
-					 * и картинка не поедет. */
+					/* Frame snapshot: we read Y and UV directly from
+					 * physical memory via /dev/mem.
+					 * We do it BEFORE unlocking — while
+					 * the buffer is ours, the hardware does not touch it
+					 * and the picture won't tear. */
 					if (dump_path)
 						dump_frame(dump_path, &fr);
 				} else if (dump_every && got % dump_every == 0) {
-					/* Серия снимков за ОДИН прогон. Нужна,
-					 * чтобы менять регистры сенсора снаружи
-					 * (snsregs w ...) прямо во время потока и
-					 * сравнивать кадры до и после. Перезапуск
-					 * пробника для этого не годится: он
-					 * переинициализирует весь ISP, и тогда
-					 * нельзя сказать, что подействовало —
-					 * новый регистр или новая настройка. */
+					/* A series of snapshots in ONE run. Needed
+					 * to change sensor registers from outside
+					 * (snsregs w ...) right during the stream and
+					 * compare frames before and after. Restarting
+					 * the probe won't do for this: it
+					 * reinitialises the whole ISP, and then
+					 * it is impossible to say what had the effect —
+					 * the new register or the new setup. */
 					char path[256];
 					snprintf(path, sizeof(path), "%s.%u",
 						 dump_path ? dump_path : "/tmp/frame",
@@ -1128,8 +1128,8 @@ after_kick:
 		vpss_chn_down(VPSS_CHN);
 	}
 	vpss_close();
-	/* media_process — только после /dev/isp, иначе прерывание VPU ходит по
-	 * освобождённой памяти и роняет ядро (media_consumers.c). */
+	/* media_process only after /dev/isp, otherwise the VPU interrupt walks over
+	 * freed memory and crashes the kernel (media_consumers.c). */
 	venc_down();
 	close(ispfd);
 	media_consumers_close();

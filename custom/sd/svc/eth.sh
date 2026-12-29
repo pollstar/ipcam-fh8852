@@ -1,28 +1,28 @@
 #!/tmp/bin/sh
-# custom/eth.sh — проводная сеть eth0 (ROADMAP_SD 3.2, 3.3, 5.26). Вызывают start.sh и HTTP API (/cgi-bin/api/eth).
+# custom/eth.sh — wired network eth0 (ROADMAP_SD 3.2, 3.3, 5.26). Called by start.sh and the HTTP API (/cgi-bin/api/eth).
 #
-#   eth.sh start | restart    по MAC, MODE, HOSTNAME, MTU, IP, NETMASK, GATEWAY, DNS из etc/net.conf
-#   eth.sh stop               остановить udhcpc, снять адрес
-#   eth.sh status             состояние одной строкой JSON
-#   eth.sh config             настройки одной строкой JSON
-#   eth.sh apply <старый net.conf>   API уже записал новый net.conf: перезапуск и ожидание подтверждения
-#                             CONFIRM_WAIT с (eth.sh confirm — его шлёт страница, которая снова видит камеру);
-#                             нет подтверждения — вернуть старый файл и перезапустить (состояние в /tmp/eth/apply)
+#   eth.sh start | restart    by MAC, MODE, HOSTNAME, MTU, IP, NETMASK, GATEWAY, DNS from etc/net.conf
+#   eth.sh stop               stop udhcpc, remove the address
+#   eth.sh status             state as one line of JSON
+#   eth.sh config             settings as one line of JSON
+#   eth.sh apply <old net.conf>   the API has already written the new net.conf: restart and wait for confirmation
+#                             for CONFIRM_WAIT s (eth.sh confirm — sent by a page that sees the camera again);
+#                             no confirmation — restore the old file and restart (state in /tmp/eth/apply)
 #   eth.sh confirm
 #
-# Ядро даёт eth0 случайный MAC при каждой загрузке, поэтому MAC задаётся явно, иначе роутер
-# каждый раз видел бы новое устройство и выдавал новый адрес.
-# Источник на ST426 (отличие от V851SE): сначала MAC из etc/net.conf, иначе — заводской из
-# стокового config/mac.conf (строка "mac=E8:B7:..."), раздел jffs2 смонтирован в /tmp/etc/config.
-# `fw_printenv ethaddr` здесь НЕ работает: у этой платы MAC в env U-Boot не лежит, а утилиты
-# fw_printenv на карте нет — поэтому общий откат на неё заменён чтением mac.conf.
+# The kernel gives eth0 a random MAC on every boot, so the MAC is set explicitly, otherwise the router
+# would see a new device each time and hand out a new address.
+# Source on ST426 (differs from V851SE): first the MAC from etc/net.conf, otherwise the factory one from
+# the stock config/mac.conf (line "mac=AA:BB:..."), the jffs2 partition is mounted at /tmp/etc/config.
+# `fw_printenv ethaddr` does NOT work here: on this board the MAC is not in the U-Boot env, and there is no
+# fw_printenv utility on the card — so the common fallback to it is replaced by reading mac.conf.
 #
-# DHCP — busybox udhcpc с svc/udhcpc.script, в фоне: start не ждёт адреса, без кабеля udhcpc
-# повторяет запросы сам. Стоковый run.sh свой udhcpc запускает с -q (получил адрес и вышел),
-# то есть аренду никто не продлевает; наш udhcpc остаётся в фоне и продлевает её сам.
+# DHCP — busybox udhcpc with svc/udhcpc.script, in the background: start does not wait for an address, without a cable udhcpc
+# repeats requests itself. The stock run.sh starts its udhcpc with -q (got an address and exited),
+# that is, nobody renews the lease; our udhcpc stays in the background and renews it itself.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# CUSTOM не зашивается: у каждой платы он свой (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
-# Берём из окружения (его экспортирует start.sh), иначе — от пути скрипта: svc/ внутри CUSTOM.
+# CUSTOM is not hard-coded: every board has its own (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
+# Taken from the environment (start.sh exports it), otherwise from the script path: svc/ is inside CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in
         */*) _d=${0%/*} ;;
@@ -35,9 +35,9 @@ E=/tmp/eth
 IF=eth0
 CONFIRM_WAIT=90
 
-log() {     # в syslog, в UART и в stdout (из start.sh — в /tmp/custom.log)
-    # uptime через builtin read, а не cut: в стоковом busybox ST426 нет ни cut, ни tr, ни head
-    # (проверено на живой камере), а служба может быть вызвана из API до установки своего busybox.
+log() {     # to syslog, to the UART and to stdout (from start.sh — to /tmp/custom.log)
+    # uptime via builtin read, not cut: the stock busybox of ST426 has no cut, tr or head
+    # (checked on a live camera), and the service may be called from the API before our busybox is installed.
     local _up _r m
     read _up _r < /proc/uptime 2>/dev/null
     m="[eth $_up] $*"
@@ -50,8 +50,8 @@ if [ -r $CUSTOM/lib/json.sh ]; then . $CUSTOM/lib/json.sh     # js, jsn
 else logger -t eth "no $CUSTOM/lib/json.sh: strings in JSON will be empty"; js() { printf '""'; }; jsn() { echo null; }
 fi
 
-# Заводской MAC из стокового config/mac.conf (формат "mac=XX:XX:..."). Файл читаем не через
-# ". $f": это конфиг вендора, его исполнять шеллом незачем.
+# Factory MAC from the stock config/mac.conf (format "mac=XX:XX:..."). The file is not read via
+# ". $f": it is a vendor config, there is no reason to execute it with the shell.
 mac_factory() {
     local f line
     for f in /tmp/etc/config/mac.conf /etc/config/mac.conf; do
@@ -97,15 +97,15 @@ do_start() {
     do_stop
     cur=$(hostname)
     [ -n "$HOSTNAME" ] && hostname "$HOSTNAME"
-    # 3.5 имя сменилось (вкладка «Сеть») — mDNS объявляет новое; адреса mdnsd отслеживает сам
+    # 3.5 the name changed ("Network" tab) — mDNS announces the new one; mdnsd tracks addresses itself
     [ "$(hostname)" != "$cur" ] && [ -f $SVC/mdns.sh ] && pidof mdnsd > /dev/null && sh $SVC/mdns.sh restart < /dev/null > /dev/null 2>&1
-    # 5.38 и ONVIF: имя камеры — в scope (так её показывают клиенты в списке найденных)
+    # 5.38 and ONVIF: camera name goes into the scope (that is how clients show it in the list of discovered ones)
     [ "$(hostname)" != "$cur" ] && [ -f $SVC/onvif.sh ] && [ -f /tmp/onvif/wsd.pid ] && sh $SVC/onvif.sh restart < /dev/null > /dev/null 2>&1
     mac=$MAC
     [ -n "$mac" ] || mac=$(mac_factory)
     cur=$(cat /sys/class/net/$IF/address)
-    # MAC и MTU драйвер обычно принимает только на опущенном интерфейсе (MTU на поднятом — EBUSY);
-    # линк потом поднимается 2–3 с, поэтому опускаем, только если что-то меняется.
+    # The driver usually accepts MAC and MTU only on a downed interface (MTU on an up one — EBUSY);
+    # the link then takes 2–3 s to come up, so we bring it down only if something changes.
     if ! echo "$mac" | grep -qiE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; then
         log "$IF: нет годного MAC в net.conf и config/mac.conf ('$mac'), оставляю случайный $cur"
         mac=$cur
@@ -114,7 +114,7 @@ do_start() {
     if [ "$mac" != "$cur" ] || { [ -n "$MTU" ] && [ "$MTU" != "$(cat /sys/class/net/$IF/mtu)" ]; }; then
         ip link set $IF down
         [ "$mac" != "$cur" ] && { ip link set $IF address "$mac" || log "$IF: set MAC $mac FAILED"; }
-        [ -n "$MTU" ] && { ip link set $IF mtu "$MTU" || log "$IF: set mtu $MTU FAILED"; }   # стоковый run.sh ставит 1200
+        [ -n "$MTU" ] && { ip link set $IF mtu "$MTU" || log "$IF: set mtu $MTU FAILED"; }   # the stock run.sh sets 1200
     fi
     ip link set $IF up
     log "$IF: MAC $(cat /sys/class/net/$IF/address), mtu $(cat /sys/class/net/$IF/mtu), mode $MODE"
@@ -127,8 +127,8 @@ do_start() {
         log "$IF: static $IP/$NETMASK gw ${GATEWAY:--}"
         return 0
     fi
-    # 3.3 DHCP: udhcpc в foreground (-f), но в фоне (&). Без -n не выходит при неудаче: 5 попыток по 3 с,
-    # пауза 10 с и снова. Сообщения — в syslog (-S): без кабеля udhcpc пишет каждые 3 с.
+    # 3.3 DHCP: udhcpc in foreground (-f) but in the background (&). Without -n it does not exit on failure: 5 attempts 3 s apart,
+    # a 10 s pause and again. Messages go to syslog (-S): without a cable udhcpc writes every 3 s.
     tr -d '\r' < $SVC/udhcpc.script > /tmp/udhcpc.script && chmod 755 /tmp/udhcpc.script
     udhcpc -f -S -i $IF -s /tmp/udhcpc.script -p /tmp/udhcpc.$IF.pid \
         -t 5 -T 3 -A 10 ${HOSTNAME:+-x hostname:$HOSTNAME} < /dev/null > /dev/null 2>&1 &
@@ -141,7 +141,7 @@ do_status() {
     carrier=$(cat /sys/class/net/$IF/carrier 2>/dev/null)
     ip=$(ip -4 addr show dev $IF 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\/[0-9]*\).*/\1/p' | head -n1)
     gw=$(ip -4 route show default dev $IF 2>/dev/null | awk '{ print $3; exit }')
-    # bound/renew пишет udhcpc.script: "<сервер> <аренда, с> <uptime получения>"
+    # udhcpc.script writes bound/renew: "<server> <lease, s> <uptime of receipt>"
     read server lease at 2>/dev/null < /tmp/udhcpc.$IF.info
     apply=null
     [ -f $E/apply ] && apply=$(cat $E/apply)
@@ -162,12 +162,12 @@ do_config() {
         "$(js "$MAC")" "$(js "$(mac_factory)")"
 }
 
-# Применение с откатом (5.26): новый net.conf уже на карте, $1 — старый.
+# Apply with rollback (5.26): the new net.conf is already on the card, $1 is the old one.
 do_apply() {
     local old=$1 i
     rm -f $E/confirmed
     echo "{\"state\":\"pending\",\"at\":$(up),\"wait\":$CONFIRM_WAIT}" > $E/apply
-    sleep 1                                     # дать CGI отдать ответ до того, как сменится адрес
+    sleep 1                                     # let the CGI send the response before the address changes
     do_start
     log "new settings applied, waiting ${CONFIRM_WAIT} s for confirmation from the page"
     i=0

@@ -1,15 +1,15 @@
 #!/bin/sh
-# vo-aacenc (кодер AAC для звука с микрофона) для этой камеры — ROADMAP 4.6. Обёртка над общим
-# ipcam-core/tools/build_aacenc.sh, устроена как build_live555.sh рядом.
+# vo-aacenc (AAC encoder for microphone audio) for this camera — ROADMAP 4.6. Wrapper over the common
+# ipcam-core/tools/build_aacenc.sh, arranged like build_live555.sh next to it.
 #
-#   custom/tools/build_aacenc.sh            сборка в контейнере openipc-build:24.04
-#   custom/tools/build_aacenc.sh --inner    то же без контейнера (вызывается внутри него)
+#   custom/tools/build_aacenc.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_aacenc.sh --inner    the same without a container (called inside it)
 #
-# Достаточно одного раза: `build.sh clean` результат не трогает.
-# ARCH держать равным ARCHFLAGS из custom/app/Makefile: библиотека линкуется в vrec, ABI обязан совпасть.
-# Архив исходников — в ../openipc_v851se/sdk/dl (DL=<каталог> — взять из другого места).
+# Once is enough: `build.sh clean` does not touch the result.
+# Keep ARCH equal to ARCHFLAGS from custom/app/Makefile: the library is linked into vrec, the ABI must match.
+# The source archive is in ../openipc_v851se/sdk/dl (DL=<directory> — take from elsewhere).
 #
-# Результат: custom/app/out/aacenc/{lib,include,cppflags}.
+# Result: custom/app/out/aacenc/{lib,include,cppflags}.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)

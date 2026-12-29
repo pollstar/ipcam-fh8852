@@ -1,13 +1,13 @@
 #!/bin/sh
-# Декомпиляция вендорского модуля или библиотеки в Си через Ghidra (headless).
+# Decompiling a vendor module or library into C with Ghidra (headless).
 #
-#   custom/tools/ghidra_decomp.sh <файл> <выход.c> [имя функции...]
+#   custom/tools/ghidra_decomp.sh <file> <output.c> [function name...]
 #
-# Без имён функций декомпилирует ВСЕ — для isp.ko это долго и объёмно,
-# поэтому почти всегда имена стоит задавать.
+# Without function names it decompiles EVERYTHING — for isp.ko that is long and bulky,
+# so names should almost always be given.
 #
-# Внимание: адреса у Ghidra свои (она применяет базу загрузки), с
-# объектными смещениями objdump они не совпадают. Сверять по именам.
+# Note: Ghidra has its own addresses (it applies a load base), they do not
+# match the object offsets of objdump. Compare by names.
 set -eu
 
 GHIDRA=${GHIDRA:-/opt/ghidra_11.3.1_PUBLIC}

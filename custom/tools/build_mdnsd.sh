@@ -1,14 +1,14 @@
 #!/bin/sh
-# Статический mdnsd (mDNS: http://st426.local) — ROADMAP этап 3.3. Служба — custom/sd/svc/mdns.sh.
+# Static mdnsd (mDNS: http://st426.local) — ROADMAP stage 3.3. The service is custom/sd/svc/mdns.sh.
 #
-#   custom/tools/build_mdnsd.sh            сборка в контейнере openipc-build:24.04
-#   custom/tools/build_mdnsd.sh --inner    то же без контейнера (вызывается внутри него)
+#   custom/tools/build_mdnsd.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_mdnsd.sh --inner    the same without a container (called inside it)
 #
-# Тулчейн и контейнер — как у build_static.sh (почему hard-float musl от V851SE — там же в шапке).
-# Исходник — релиз troglobit/mdnsd, сверяется по sha256; берётся из dl-кэша V851SE, нет там — скачивается.
-# Правки — custom/tools/mdnsd-patches:
-#   0001 прыжок часов из 1970 останавливал ответы; 0002 вопросы с битом QU отбрасывались; 0003 ключ -U.
-# Результат: custom/app/out/sd/custom/bin/mdnsd.
+# Toolchain and container are as for build_static.sh (why hard-float musl from V851SE — in its header).
+# The source is a troglobit/mdnsd release, checked by sha256; taken from the V851SE dl cache, if not there — downloaded.
+# Patches — custom/tools/mdnsd-patches:
+#   0001 a clock jump from 1970 stopped the answers; 0002 questions with the QU bit were dropped; 0003 the -U switch.
+# Result: custom/app/out/sd/custom/bin/mdnsd.
 set -eu
 
 VER=1.2
@@ -49,7 +49,7 @@ for p in "$PATCHES"/*.patch; do
 done
 ./configure --host=$CROSS CC=$CROSS-gcc \
     --disable-shared --enable-static --without-mquery --without-systemd > /dev/null
-# libtool выкидывает -static из LDFLAGS, полностью статическую линковку даёт только -all-static
+# libtool throws -static out of LDFLAGS, only -all-static gives fully static linking
 make -j"$(nproc)" LDFLAGS=-all-static > /dev/null
 install -m 0755 src/mdnsd "$DEST/mdnsd"
 $CROSS-strip "$DEST/mdnsd"

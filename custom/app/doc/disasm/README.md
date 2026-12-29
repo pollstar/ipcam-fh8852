@@ -1,39 +1,41 @@
-# Разбор бинарников (вне репозитория)
+**English** | [Русский](README.ru.md)
 
-Каталог намеренно исключён из git: вендорский код без лицензии, 55 МБ.
-Файлы восстанавливаются из камеры и из `custom/app/sdk/lib` — см. ниже.
+# Binary analysis (outside the repository)
 
-| файл | что это | откуда |
+The directory is deliberately excluded from git: unlicensed vendor code, 55 MB.
+The files are restored from the camera and from `custom/app/sdk/lib` — see below.
+
+| file | what it is | from where |
 |---|---|---|
-| `ipcam-stock.bin` | стоковое приложение, статическое, **с символами** (11951 функция) | `/usr/app/bin/ipcam.lzma` на камере, `lzma -d` |
-| `ipcam-stock.txt` | его дизассемблирование, 1.1 млн строк | `objdump -dC ipcam-stock.bin` |
-| `ispcore.txt` | наша `libispcore.so` V1.1.0.P12 | `custom/app/sdk/lib` |
-| `libisp.txt` | наша `libisp.so` | то же |
-| `isp_ioctl.txt` | `isp.ko`, таблица из 95 команд типа `'i'` | модуль с камеры |
-| `isp.ko` | сам модуль ISP | `/usr/app/driver/isp.ko` на камере |
-| `isp_ko.txt` | его дизассемблирование — обработчики команд целиком | `objdump -d isp.ko` |
+| `ipcam-stock.bin` | stock application, static, **with symbols** (11951 functions) | `/usr/app/bin/ipcam.lzma` on the camera, `lzma -d` |
+| `ipcam-stock.txt` | its disassembly, 1.1 million lines | `objdump -dC ipcam-stock.bin` |
+| `ispcore.txt` | our `libispcore.so` V1.1.0.P12 | `custom/app/sdk/lib` |
+| `libisp.txt` | our `libisp.so` | same |
+| `isp_ioctl.txt` | `isp.ko`, table of 95 commands of type `'i'` | module from the camera |
+| `isp.ko` | the ISP module itself | `/usr/app/driver/isp.ko` on the camera |
+| `isp_ko.txt` | its disassembly — the command handlers in full | `objdump -d isp.ko` |
 | `mp.txt` | `libdsp.so` (VENC/VPSS/SYS) | `custom/app/sdk/lib` |
-| `again_tbl.txt` | таблица усиления сенсора | снято со стока |
+| `again_tbl.txt` | sensor gain table | captured from stock |
 
-## Как снять заново
+## How to regenerate
 
 ```sh
-# стоковое приложение с камеры
+# stock application from the camera
 ssh st426 'cp /usr/app/bin/ipcam.lzma /tmp/ && cd /tmp && lzma -d ipcam.lzma'
 scp st426:/tmp/ipcam custom/app/doc/disasm/ipcam-stock.bin
 
-# дизассемблирование (тулчейн живёт только в контейнере)
+# disassembly (the toolchain lives only in the container)
 docker run --rm --user "$(id -u):$(id -g)" -e HOME="$HOME" -v "$HOME:$HOME" -w "$PWD" \
   openipc-build:24.04 bash -c \
   'toolchain/arm-openipc-linux-musleabi_sdk-buildroot/bin/arm-openipc-linux-musleabi-objdump \
    -dC custom/app/doc/disasm/ipcam-stock.bin' > custom/app/doc/disasm/ipcam-stock.txt
 ```
 
-## Зачем он нужен
+## What it is for
 
-Сток работает с тем же драйвером, что и мы, но собран с ISP **V1.1.1 17.0.x**,
-тогда как наши библиотеки — **V1.1.0.P12**. Отсюда все расхождения номеров
-`ioctl` и формул. Символы в стоке сохранились, поэтому он служит образцом:
-любую нашу функцию можно сличить с её рабочим аналогом.
+Stock works with the same driver as we do, but is built with ISP **V1.1.1 17.0.x**,
+whereas our libraries are **V1.1.0.P12**. Hence all the differences in `ioctl`
+numbers and formulas. The symbols have been preserved in stock, so it serves as a reference:
+any function of ours can be compared with its working counterpart.
 
-Выводы по разбору — в `custom/app/doc/fullhan-api.md`.
+The conclusions of the analysis are in `custom/app/doc/fullhan-api.md`.

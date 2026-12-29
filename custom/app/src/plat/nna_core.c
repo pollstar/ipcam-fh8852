@@ -1,14 +1,14 @@
 /*
- * nna_core.c — сеть на ускорителе Fullhan: протокол /dev/nna, снятый со стока.
+ * nna_core.c — a network on the Fullhan accelerator: the /dev/nna protocol taken from stock.
  *
- * Источники: FH_NNA_* в стоковом ipcam (doc/disasm/c/nna_stock.c) и nna.ko (nna_ioctl,
+ * Sources: FH_NNA_* in the stock ipcam (doc/disasm/c/nna_stock.c) and nna.ko (nna_ioctl,
  * nna_graph_init, nna_submit_graph, nna_get_graph_info).
  *
- * Файл .nbg — записи {u32 тип, u32 длина, данные}: 7 версия, 3 веса, 2 смещения, 5 сведения,
- * 4 параметры разбора выхода, 6 команды (по 0x60 байт), последняя.
+ * The .nbg file is records {u32 type, u32 length, data}: 7 version, 3 weights, 2 biases, 5 info,
+ * 4 output parsing parameters, 6 commands (0x60 bytes each), the last one.
  *
- * Память — два блока видеопамяти. Первый режет сам драйвер (media_malloc) и возвращает, куда
- * класть веса и смещения; второй — очередь результатов, на один буфер меньше, чем заявлено.
+ * Memory is two blocks of video memory. The first is cut up by the driver itself (media_malloc), which returns where
+ * to put the weights and biases; the second is the result queue, one buffer fewer than declared.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -23,12 +23,12 @@
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
 				  const char *name);
 
-#define NNA_INIT_NET     0xc0705700u	/* 112 б, nna_graph_init     */
-#define NNA_SUBMIT       0xc0205701u	/*  32 б, nna_submit_graph   */
-#define NNA_GET_INFO     0xc0685702u	/* 104 б, nna_get_graph_info */
-#define NNA_RELEASE      0xc0705703u	/* 112 б, nna_release_graph  */
-#define NNA_DEINIT       0xc0085704u	/*   8 б, nna_destory_graph  */
-#define NNA_POSTBUF_NUM  0xc0045705u	/*   4 б                     */
+#define NNA_INIT_NET     0xc0705700u	/* 112 b, nna_graph_init     */
+#define NNA_SUBMIT       0xc0205701u	/*  32 b, nna_submit_graph   */
+#define NNA_GET_INFO     0xc0685702u	/* 104 b, nna_get_graph_info */
+#define NNA_RELEASE      0xc0705703u	/* 112 b, nna_release_graph  */
+#define NNA_DEINIT       0xc0085704u	/*   8 b, nna_destory_graph  */
+#define NNA_POSTBUF_NUM  0xc0045705u	/*   4 b                     */
 
 #define CHN   0
 #define CMD   0x60
@@ -42,14 +42,14 @@ static struct {
 	struct { uint32_t ofs, len; } sec[SEC_N];
 	uint8_t *cmd, *par;
 	uint32_t ncmd, cnt[4], fm, layers, bufs;
-	uint32_t main[3], post[3];	/* {физический, в процессе, размер} */
+	uint32_t main[3], post[3];	/* {physical, in-process, size} */
 	struct nna_net net;
 } n = { .fd = -1 };
 
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint32_t rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
 
-/* Коды драйвера (0x8104xxxx) приходят прямо из ioctl и в errno не помещаются. */
+/* Driver codes (0x8104xxxx) come straight from ioctl and don't fit into errno. */
 static int cmd(unsigned long nr, void *arg, const char *what)
 {
 	int r;
@@ -77,7 +77,7 @@ int nna_post_bufs(void)
 	return cmd(NNA_POSTBUF_NUM, &v, "postbuf_num") ? -1 : (int)v;
 }
 
-/* fh_nna_clc_mac_size: сколько байт карты признаков пишет команда. */
+/* fh_nna_clc_mac_size: how many bytes of feature map a command writes. */
 static uint32_t mac_size(const uint8_t *c)
 {
 	uint32_t rows = rd16(c + 0x14) + 1;
@@ -87,7 +87,7 @@ static uint32_t mac_size(const uint8_t *c)
 	return (rd32(c + 0x28) + 1) * 4 * rows;
 }
 
-/* fh_nna_nbg_calc_fmsize и fh_nna_cla_cmd_num. */
+/* fh_nna_nbg_calc_fmsize and fh_nna_cla_cmd_num. */
 static void scan_cmds(void)
 {
 	uint32_t top = rd32(n.cmd + 0x150) + mac_size(n.cmd + 0x120);
@@ -124,8 +124,8 @@ int nna_load(const char *model, struct nna_net *net)
 	uint8_t info[48];
 	uint32_t h[2] = { 0, 0 }, ofs = 0, size;
 
-	/* Кольцо результатов — bufs - 1 штук, драйвер берёт число из INIT_NET. Нам хватает одного:
-	 * кадр, результат, освобождение идут строго по очереди. Сток держит два (nna_post_bufs = 3). */
+	/* The result ring has bufs - 1 entries, the driver takes the number from INIT_NET. One is enough for us:
+	 * frame, result, release go strictly in turn. Stock keeps two (nna_post_bufs = 3). */
 	n.bufs = 2;
 	if (!(n.f = fopen(model, "rb"))) {
 		fprintf(stderr, "NNA: %s: %s\n", model, strerror(errno));
@@ -168,7 +168,7 @@ bad:
 	return -1;
 }
 
-/* Секция файла — в видеопамять по адресу, который назначил драйвер. */
+/* A file section goes into video memory at the address the driver assigned. */
 static int put(int sec, uint32_t virt, uint32_t room)
 {
 	uint8_t buf[16384];
@@ -193,7 +193,7 @@ static int put(int sec, uint32_t virt, uint32_t room)
 	return 0;
 }
 
-/* Освобождать блоки libvmm нечем, поэтому взятое однажды служит и следующему запуску. */
+/* There is nothing to free libvmm blocks with, so what was taken once serves the next run too. */
 static int vmem(uint32_t b[3], uint32_t size, const char *name)
 {
 	if (b[1] && b[2] >= size)
@@ -232,7 +232,7 @@ int nna_up(void)
 	if (cmd(NNA_INIT_NET, a, "init_net"))
 		return -1;
 	n.up = 1;
-	/* Обратно: [17..19] карты признаков, [20..22] веса, [23..25] смещения — {физ, в процессе, размер}. */
+	/* Returned: [17..19] feature maps, [20..22] weights, [23..25] biases — {phys, in-process, size}. */
 	if (put(SEC_KERNEL, a[21], a[22]) || put(SEC_BIAS, a[24], a[25]))
 		return -1;
 	free(n.cmd);
@@ -255,7 +255,7 @@ int nna_get(const uint8_t **out)
 
 	if (cmd(NNA_GET_INFO, a, "get_info"))
 		return -1;
-	/* [15] — физический адрес результата, внутри второго блока */
+	/* [15] — physical address of the result, inside the second block */
 	if (a[15] < n.post[0] || a[15] - n.post[0] > n.net.post_total - n.net.post_size) {
 		fprintf(stderr, "NNA: результат по адресу 0x%x — вне своего блока\n", (unsigned)a[15]);
 		return -1;

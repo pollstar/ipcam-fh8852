@@ -1,42 +1,42 @@
 #!/tmp/bin/sh
-# custom/wifi.sh — Wi-Fi, запасной канал (ROADMAP_SD 3.4). Вызывают start.sh и HTTP API (/cgi-bin/api/wifi).
+# custom/wifi.sh — Wi-Fi, the backup link (ROADMAP_SD 3.4). Called by start.sh and the HTTP API (/cgi-bin/api/wifi).
 #
-#   wifi.sh start | restart   по WIFI_* из etc/net.conf (сначала останавливает то, что запущено)
-#   wifi.sh stop              всё остановить, wlan0 down
-#   wifi.sh status            состояние одной строкой JSON
-#   wifi.sh config            настройки WIFI_* одной строкой JSON (пароли сетей не отдаются)
-#   wifi.sh scan              найти сети: JSON-массив, сильные первыми
-#   wifi.sh apply <старый net.conf>   API уже записал новый net.conf: перезапуск и проверка; не подключилось
-#                             за APPLY_WAIT с — вернуть старый файл и перезапустить (состояние в /tmp/wifi/apply)
-#   wifi.sh watch             фоновый цикл резервного режима (запускает start)
+#   wifi.sh start | restart   by WIFI_* from etc/net.conf (first stops what is running)
+#   wifi.sh stop              stop everything, wlan0 down
+#   wifi.sh status            state as one line of JSON
+#   wifi.sh config            WIFI_* settings as one line of JSON (network passwords are not given out)
+#   wifi.sh scan              find networks: JSON array, strong ones first
+#   wifi.sh apply <old net.conf>   the API has already written the new net.conf: restart and check; did not connect
+#                             within APPLY_WAIT s — restore the old file and restart (state in /tmp/wifi/apply)
+#   wifi.sh watch             background loop of backup mode (launched by start)
 #
-# Модуль здесь НЕ выгружается — отличие от V851SE, где radio_off делал rmmod 8188fu и снимал питание
-# по GPIO139. Причины: драйвер atbm603x_comb_wifi комбинированный (Wi-Fi+BLE, его грузит load_drivers
-# из start.local.sh, а при стоковой загрузке — run.sh), GPIO питания у этой платы неизвестен, а обратная загрузка
-# модуля проверяема только на живой камере — при неудаче Wi-Fi пропал бы до перезагрузки. Поэтому
-# radio_on/radio_off поднимают и опускают интерфейс, а ~0,65 МБ памяти драйвера остаются заняты всегда.
-# Если понадобится экономия — сначала проверить insmod/rmmod вручную, кабель при этом не трогать.
+# The module is NOT unloaded here — unlike V851SE, where radio_off did rmmod 8188fu and cut power
+# via GPIO139. Reasons: the atbm603x_comb_wifi driver is combined (Wi-Fi+BLE, it is loaded by load_drivers
+# from start.local.sh, and on stock boot by run.sh), the power GPIO of this board is unknown, and reloading the
+# module can only be tested on a live camera — on failure Wi-Fi would be gone until reboot. So
+# radio_on/radio_off bring the interface up and down, and ~0.65 MB of driver memory stays occupied always.
+# If savings are ever needed — first check insmod/rmmod by hand, without touching the cable.
 #
-# Программы — стоковые, с карты (<CUSTOM>/wifi, кладёт custom/tools/get_drivers.sh): wpa_supplicant 2.0 (единственный бэкенд nl80211, проверено
-# `-h`), wpa_cli 2.0, hostapd 2.6. DHCP — busybox с карты (udhcpc, udhcpd).
-# wpa_passphrase и iw в стоке нет: PSK из пароля считает страница (PBKDF2-SHA1), сети ищет wpa_cli.
+# The programs are the stock ones, from the card (<CUSTOM>/wifi, placed by custom/tools/get_drivers.sh): wpa_supplicant 2.0 (the only backend is nl80211, checked
+# with `-h`), wpa_cli 2.0, hostapd 2.6. DHCP — busybox from the card (udhcpc, udhcpd).
+# Stock has no wpa_passphrase or iw: the page computes the PSK from the password (PBKDF2-SHA1), wpa_cli finds networks.
 #
-# WIFI_MODE: off | sta (клиент сети) | ap (своя точка доступа). WIFI_BACKUP=1 — включать, только когда
-# по кабелю связи нет (нет линка или адреса на eth0) дольше WIFI_WAIT с; линк и адрес вернулись и держатся
-# 60 с — Wi-Fi выключается. WIFI_BACKUP=0 — Wi-Fi работает всегда, вместе с eth0.
-# Маршрут по умолчанию через wlan0 — с метрикой 10 (eth0 главнее), DNS от wlan0 — только без адреса на eth0.
+# WIFI_MODE: off | sta (client of a network) | ap (own access point). WIFI_BACKUP=1 — turn on only when
+# there is no cable link (no link or address on eth0) for longer than WIFI_WAIT s; link and address are back and hold
+# 60 s — Wi-Fi turns off. WIFI_BACKUP=0 — Wi-Fi always works, together with eth0.
+# The default route via wlan0 has metric 10 (eth0 takes precedence), DNS from wlan0 — only with no address on eth0.
 #
-# Первая настройка (WIFI_SETUP=1, по умолчанию): кабеля нет, а сеть не задана или не подключается SETUP_WAIT с, —
-# камера поднимает свою точку доступа. Телефон подключается к ней, открывает страницу и вводит сеть (вкладка «Сеть»);
-# не подошла — точка возвращается. Если сеть была задана, а к точке никто не подключён, раз в SETUP_TRY с камера
-# пробует сеть снова: роутер мог просто перезагружаться. WIFI_MODE=off с сохранёнными сетями — Wi-Fi выключили
-# намеренно, точки не будет. Пароль — WIFI_AP_PASS; пуст — создаётся случайный и пишется в net.conf. Имя, пароль и
-# адрес страницы лежат в WIFI-SETUP.txt в корне карты.
-# Второй интерфейс того же чипа здесь называется p2p0 (у V851SE был wlan1, проверено: оба на phy0):
-# на нём ищем сети, когда wlan0 занят точкой доступа.
+# First setup (WIFI_SETUP=1, default): no cable, and a network is not set or does not connect for SETUP_WAIT s —
+# the camera brings up its own access point. A phone connects to it, opens the page and enters a network ("Network" tab);
+# it did not work — the access point comes back. If a network was set and no one is connected to the point, once every SETUP_TRY s the camera
+# tries the network again: the router may simply have been rebooting. WIFI_MODE=off with saved networks — Wi-Fi was turned off
+# deliberately, there will be no access point. The password is WIFI_AP_PASS; empty — a random one is created and written to net.conf. Name, password and
+# page address are in WIFI-SETUP.txt in the card root.
+# The second interface of the same chip is called p2p0 here (V851SE had wlan1, checked: both on phy0):
+# we search for networks on it when wlan0 is taken by the access point.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# CUSTOM не зашивается: у каждой платы он свой (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
-# Берём из окружения (его экспортирует start.sh), иначе — от пути скрипта: svc/ внутри CUSTOM.
+# CUSTOM is not hard-coded: every board has its own (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
+# Taken from the environment (start.sh exports it), otherwise from the script path: svc/ is inside CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in
         */*) _d=${0%/*} ;;
@@ -45,21 +45,21 @@ if [ -z "${CUSTOM:-}" ]; then
     CUSTOM=$(cd "$_d/.." 2>/dev/null && pwd)
 fi
 SVC=$CUSTOM/svc
-# wpa_supplicant, wpa_cli, hostapd: с карты; /usr/app/wifi — запасной, есть только при стоковой загрузке.
+# wpa_supplicant, wpa_cli, hostapd: from the card; /usr/app/wifi is the fallback, present only on stock boot.
 export PATH=/tmp/bin:$CUSTOM/wifi:/usr/app/wifi:/usr/sbin:/usr/bin:/sbin:/bin
 W=/tmp/wifi
 IF=wlan0
-IF2=p2p0            # второй интерфейс того же радио: сканирование при занятом wlan0
+IF2=p2p0            # second interface of the same radio: scanning while wlan0 is busy
 CTL=$W/ctl
-UP_HOLD=${UP_HOLD:-60}          # eth0 снова в порядке столько секунд — резервный Wi-Fi выключается
-APPLY_WAIT=45       # столько ждём подключения после смены настроек
-DRV_WAIT=10         # столько ждём wlan0 после загрузки модуля
-SETUP_WAIT=${SETUP_WAIT:-120}   # сеть не подключается столько секунд — точка доступа для настройки
-SETUP_TRY=${SETUP_TRY:-180}     # точка без клиентов работает столько, затем снова пробуем сеть
-MOD=atbm603x_comb_wifi      # грузит load_drivers; мы его не выгружаем (см. шапку)
+UP_HOLD=${UP_HOLD:-60}          # eth0 is fine again for this many seconds — the backup Wi-Fi turns off
+APPLY_WAIT=45       # how long we wait for a connection after a settings change
+DRV_WAIT=10         # how long we wait for wlan0 after the module is loaded
+SETUP_WAIT=${SETUP_WAIT:-120}   # the network does not connect for this many seconds — access point for setup
+SETUP_TRY=${SETUP_TRY:-180}     # the access point without clients runs this long, then we try the network again
+MOD=atbm603x_comb_wifi      # loaded by load_drivers; we do not unload it (see header)
 
 log() { logger -t wifi "$*"; }
-# uptime через builtin read, а не cut: служба может быть вызвана из API в окружении без /tmp/bin.
+# uptime via builtin read, not cut: the service may be called from the API in an environment without /tmp/bin.
 up() { local _u _r; read _u _r < /proc/uptime; echo "${_u%.*}"; }
 alive() { local p; p=$(cat "$1" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 if [ -r $CUSTOM/lib/json.sh ]; then . $CUSTOM/lib/json.sh     # js, jsn
@@ -86,19 +86,19 @@ conf() {
     [ -n "$WIFI_AP_SSID" ] || WIFI_AP_SSID=${HOSTNAME:-st426}-$(mac | tr -d ':\n' | tail -c 4)
 }
 
-# MAC wlan0. Модуль здесь не выгружается, поэтому интерфейс есть всегда; запомненное значение
-# ($W/mac) остаётся запасным — на случай, если интерфейс всё же исчез (драйвер отвалился по USB).
+# MAC of wlan0. The module is not unloaded here, so the interface always exists; the remembered value
+# ($W/mac) remains a fallback — in case the interface does disappear (the driver dropped off USB).
 mac() {
     cat /sys/class/net/$IF/address 2>/dev/null || cat $W/mac 2>/dev/null
 }
 
 loaded() { grep -q "^$MOD " /proc/modules; }
 
-# ---------- драйвер ----------
-# Модуль грузит load_drivers (start.local.sh), и мы его не трогаем: drv_on только проверяет, что радио
-# на месте, drv_off — ничего не делает (см. шапку).
-# Интерфейс появляется позже insmod: чип после сброса определяется на USB и получает прошивку (при загрузке
-# камеры — секунды через полторы после модуля), поэтому ждём до DRV_WAIT с.
+# ---------- driver ----------
+# The module is loaded by load_drivers (start.local.sh), and we do not touch it: drv_on only checks that the radio
+# is there, drv_off does nothing (see header).
+# The interface appears later than insmod: after reset the chip enumerates on USB and receives firmware (at camera
+# boot — about a second and a half after the module), so we wait up to DRV_WAIT s.
 drv_on() {
     local i=0
     while [ ! -d /sys/class/net/$IF ] && loaded && [ $i -lt $((DRV_WAIT * 5)) ]; do
@@ -114,34 +114,34 @@ drv_on() {
     return 1
 }
 
-drv_off() { return 0; }     # модуль не выгружаем
+drv_off() { return 0; }     # we do not unload the module
 
-# ---------- eth0: есть ли связь по кабелю ----------
-eth_ok() {      # линк и адрес (DHCP или статический — оба пишут /tmp/udhcpc.eth0.ip)
+# ---------- eth0: is there a cable link ----------
+eth_ok() {      # link and address (DHCP or static — both write /tmp/udhcpc.eth0.ip)
     [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 ] && [ -s /tmp/udhcpc.eth0.ip ]
 }
 
-# ---------- клиент (STA) ----------
-net_block() {   # net_block <ssid> <psk|пароль|пусто> <приоритет>
+# ---------- client (STA) ----------
+net_block() {   # net_block <ssid> <psk|password|empty> <priority>
     [ -n "$1" ] || return 0
-    # SSID длиннее 32 байт wpa_supplicant не принимает и молча выходит с кодом 255 — вся
-    # настройка Wi-Fi тогда не поднимается, причём БЕЗ диагностики: стоковая сборка собрана
-    # с CONFIG_NO_STDOUT_DEBUG=y, в лог не попадает ничего. Проверено на камере: 32 байта
-    # принимается, 33 — отвергается. Для кириллицы это всего 16 букв (UTF-8, 2 байта на букву),
-    # поэтому пропускаем такую сеть и говорим об этом явно, а остальные поднимаем.
+    # wpa_supplicant does not accept an SSID longer than 32 bytes and silently exits with code 255 — the whole
+    # Wi-Fi setup then does not come up, and WITHOUT diagnostics: the stock build is made
+    # with CONFIG_NO_STDOUT_DEBUG=y, nothing gets into the log. Verified on the camera: 32 bytes
+    # are accepted, 33 rejected. For Cyrillic that is only 16 letters (UTF-8, 2 bytes per letter),
+    # so we skip such a network and say so explicitly, and bring up the others.
     if [ "$(printf '%s' "$1" | wc -c)" -gt 32 ]; then
         log "сеть '$1' пропущена: SSID длиннее 32 байт ($(printf '%s' "$1" | wc -c)); wpa_supplicant такую не примет"
         return 0
     fi
     echo "network={"
     echo "  ssid=$(hex "$1")"
-    echo "  scan_ssid=1"                    # находит и скрытые сети
+    echo "  scan_ssid=1"                    # finds hidden networks too
     if [ -z "$2" ]; then
         echo "  key_mgmt=NONE"
     elif echo "$2" | grep -qiE '^[0-9a-f]{64}$'; then
-        echo "  psk=$2"                     # PSK из страницы (PBKDF2), пароль на камере не хранится
+        echo "  psk=$2"                     # PSK from the page (PBKDF2), the password is not stored on the camera
     else
-        echo "  psk=\"$2\""                 # пароль, вписанный в net.conf руками
+        echo "  psk=\"$2\""                 # password entered into net.conf by hand
     fi
     echo "  priority=$3"
     echo "}"
@@ -158,14 +158,14 @@ sta_start() {
     } > $W/wpa.conf
     chmod 600 $W/wpa.conf
     ip link set $IF up
-    # Без -s (вывод в syslog): стоковый wpa_supplicant 2.0 этот ключ НЕ принимает, хотя и печатает
-    # его в usage, — с ним он просто выводит usage и выходит, Wi-Fi молча не поднимается.
-    # Проверено на камере. Свой лог остаётся в $W/wpa.log, туда же идут ошибки запуска.
+    # Without -s (output to syslog): the stock wpa_supplicant 2.0 does NOT accept this switch, although it prints
+    # it in usage — with it, it just prints usage and exits, Wi-Fi silently does not come up.
+    # Verified on the camera. Our log stays in $W/wpa.log, startup errors go there too.
     if ! wpa_supplicant -B -i $IF -D nl80211 -c $W/wpa.conf -P $W/wpa.pid > $W/wpa.log 2>&1; then
         log "wpa_supplicant FAILED: $(tail -n2 $W/wpa.log | tr '\n' ' ')"
         return 1
     fi
-    # События подключения: после смены сети — DHCP заново (event.sh).
+    # Connection events: after a network change — DHCP again (event.sh).
     cat > $W/event.sh <<'EOF'
 #!/tmp/bin/sh
 # wpa_cli -a: $1 — интерфейс, $2 — CONNECTED | DISCONNECTED
@@ -211,10 +211,10 @@ mask_bits() {   # 255.255.255.0 → 24
     echo $n
 }
 
-# ---------- точка доступа (AP) ----------
+# ---------- access point (AP) ----------
 ap_start() {
-    # Те же ограничения, что и у клиента, но hostapd о них хотя бы пишет в свой лог:
-    # SSID до 32 байт, пароль WPA2 — 8..63 символа. Проверяем сами, чтобы причина была в syslog.
+    # The same limits as for the client, but hostapd at least writes about them to its log:
+    # SSID up to 32 bytes, WPA2 password 8..63 characters. We check ourselves so that the reason is in syslog.
     if [ "$(printf '%s' "$WIFI_AP_SSID" | wc -c)" -gt 32 ]; then
         log "ap: WIFI_AP_SSID длиннее 32 байт — точка доступа не поднимется"
         return 1
@@ -242,8 +242,8 @@ ap_start() {
     chmod 600 $W/hostapd.conf
     ip -4 addr flush dev $IF
     ip link set $IF up
-    # -s у hostapd 2.6 не проверялся отдельно, но ради единообразия с wpa_supplicant не используем:
-    # лог и так пишется в $W/hostapd.log, а молчаливый отказ при старте дороже записи в syslog.
+    # -s of hostapd 2.6 was not checked separately, but for consistency with wpa_supplicant we do not use it:
+    # the log is written to $W/hostapd.log anyway, and a silent refusal at start costs more than a syslog entry.
     if ! hostapd -B -P $W/hostapd.pid $W/hostapd.conf > $W/hostapd.log 2>&1; then
         log "hostapd FAILED: $(grep -v VLAN $W/hostapd.log | tail -n2 | tr '\n' ' ')"
         return 1
@@ -261,17 +261,17 @@ option router $WIFI_AP_IP
 option dns $WIFI_AP_IP
 option lease 3600
 EOF
-    # router и dns обязательны, хотя интернета и DNS-сервера здесь нет. Без них Android считает сеть неполной и
-    # открывает http://<камера> через мобильный интернет: телефон подключён, а страницы нет (видели 2026-12-27).
+    # router and dns are mandatory, although there is no internet or DNS server here. Without them Android considers the network incomplete and
+    # opens http://<camera> via mobile internet: the phone is connected but there is no page (seen 2026-12-27).
     touch $W/udhcpd.leases
-    # pidfile из конфига busybox не пишет (FEATURE_PIDFILE выключен): -f в фоне и свой pid.
+    # busybox does not write the pidfile from the config (FEATURE_PIDFILE is off): -f in the background and our own pid.
     udhcpd -f -S $W/udhcpd.conf < /dev/null > /dev/null 2>&1 &
     echo $! > $W/udhcpd.pid
     echo "$WIFI_AP_IP" > /tmp/udhcpc.$IF.ip
     log "ap on $IF: '$WIFI_AP_SSID' channel $WIFI_AP_CHANNEL, camera $WIFI_AP_IP"
 }
 
-# Подключённые к точке: MAC по строке. hostapd_cli в стоке нет, но wpa_cli говорит на том же протоколе.
+# Connected to the access point: one MAC per line. Stock has no hostapd_cli, but wpa_cli speaks the same protocol.
 ap_clients() {
     local m
     m=$(wpa_cli -p $W/hctl -i $IF raw STA-FIRST 2>/dev/null | head -n1)
@@ -281,7 +281,7 @@ ap_clients() {
     done
 }
 
-# ---------- точка доступа для первой настройки ----------
+# ---------- access point for first setup ----------
 setup_wanted() {
     [ $WIFI_SETUP = 1 ] || return 1
     case $WIFI_MODE in
@@ -291,14 +291,14 @@ setup_wanted() {
     esac
 }
 
-setup_url() {       # вкладку «Сеть» страница в режиме настройки открывает сама
+setup_url() {       # the page in setup mode opens the "Network" tab itself
     case "${HTTP_PORT:-80}" in
     80) echo "http://$WIFI_AP_IP" ;;
     *)  echo "http://$WIFI_AP_IP:$HTTP_PORT" ;;
     esac
 }
 
-setup_creds() {     # пароль точки, если его нет, и памятка в корне карты
+setup_creds() {     # access point password, if there is none, and a note in the card root
     local n=$CUSTOM/etc/net.conf f=${CUSTOM%/*}/WIFI-SETUP.txt
     if [ "$(printf '%s' "$WIFI_AP_PASS" | wc -c)" -lt 8 ]; then
         WIFI_AP_PASS=$(tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 10)
@@ -327,7 +327,7 @@ setup_on() {
     log "setup: точка доступа '$WIFI_AP_SSID', страница $(setup_url)"
 }
 
-# ---------- включить/выключить радио ----------
+# ---------- turn the radio on/off ----------
 radio_on() {
     drv_on || return 1
     case "$WIFI_MODE" in
@@ -342,9 +342,9 @@ radio_off() {
         p=$(cat $f 2>/dev/null) && kill "$p" 2>/dev/null
         rm -f $f
     done
-    # Фоновый цикл могли снять посреди включения: процесс уже есть, а pid-файла ещё нет. Такой держал бы wlan0,
-    # и следующий запуск падал бы.
-    # pkill в нашем busybox нет.
+    # The background loop may have been killed in the middle of switching on: the process exists but the pid file does not yet. Such a one would hold wlan0,
+    # and the next launch would fail.
+    # our busybox has no pkill.
     p=$(pgrep -f "$W/(wpa|hostapd|udhcpd)[.]conf|wpa_cli.*$W/event[.]sh|udhcpc.* -i $IF ") && kill $p 2>/dev/null
     sleep 0.3
     ip -4 addr flush dev $IF 2>/dev/null
@@ -357,7 +357,7 @@ sta_ok() {
     [ "$(wcli status | sed -n 's/^wpa_state=//p')" = COMPLETED ] && [ -n "$(wlan_ip)" ]
 }
 
-# Фоновый цикл: резервный режим (Wi-Fi только пока нет связи по кабелю) и точка доступа для настройки.
+# Background loop: backup mode (Wi-Fi only while there is no cable link) and access point for setup.
 watch_loop() {
     local bad=0 good=0 lost=0 t radio since
     echo $$ > $W/watch.pid
@@ -377,7 +377,7 @@ watch_loop() {
                     radio_on
                 fi
             elif [ -z "$radio" ] && [ $WIFI_BACKUP = 0 ] && [ $WIFI_MODE != off ]; then
-                radio_on        # включить не вышло — пробуем снова
+                radio_on        # failed to turn on — try again
             fi
             echo "eth $good" > $W/watch
         else
@@ -426,21 +426,21 @@ do_stop() {
 do_start() {
     conf
     do_stop
-    # Кабель выдернут, а адрес eth0 остаётся до конца аренды: маршруты через интерфейс без линка не
-    # использовать, иначе пакеты в ту же подсеть уходили бы в eth0. ARP — отвечать только своим интерфейсом.
-    # wlan0 появляется только при загрузке модуля и берёт настройку из default.
+    # The cable is pulled out, but the eth0 address remains until the lease ends: do not use routes through an interface
+    # without a link, otherwise packets to the same subnet would go to eth0. ARP — answer only for one's own interface.
+    # wlan0 appears only when the module is loaded and takes the setting from default.
     for c in default eth0 $IF; do
         [ -d /proc/sys/net/ipv4/conf/$c ] && echo 1 > /proc/sys/net/ipv4/conf/$c/ignore_routes_with_linkdown
     done
     echo 1 > /proc/sys/net/ipv4/conf/all/arp_ignore
     echo 2 > /proc/sys/net/ipv4/conf/all/arp_announce
-    [ $WIFI_SETUP = 1 ] && setup_creds      # при любом режиме: имя и пароль точки могли сменить
+    [ $WIFI_SETUP = 1 ] && setup_creds      # in any mode: the access point name and password may have been changed
     if [ $WIFI_MODE = off ] && ! setup_wanted; then
         log "Wi-Fi off"
         return 0
     fi
-    # Нет модуля — не будет и радио. Самого wlan0 здесь не ждём: в резервном режиме он нужен не сразу,
-    # а в постоянном его дождётся drv_on.
+    # No module — no radio either. We do not wait for wlan0 itself here: in backup mode it is not needed at once,
+    # and in permanent mode drv_on will wait for it.
     if ! loaded; then
         log "модуль $MOD не загружен (нет $CUSTOM/wifi/$MOD.ko?); Wi-Fi недоступен"
         return 1
@@ -460,7 +460,7 @@ do_start() {
     return $rc
 }
 
-# ---------- состояние ----------
+# ---------- state ----------
 wcli() { wpa_cli -p $CTL -i $IF "$@" 2>/dev/null; }
 wlan_ip() { ip -4 addr show dev $IF 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | head -n1; }
 
@@ -475,8 +475,8 @@ do_status() {
         ssid=$(sed -n 's/^ssid=//p' $W/st.$$)
         bssid=$(sed -n 's/^bssid=//p' $W/st.$$)
         freq=$(sed -n 's/^freq=//p' $W/st.$$)
-        # Стоковый wpa_cli 2.0 в status частоту НЕ отдаёт (проверено), зато её и скорость линка
-        # даёт signal_poll: RSSI, LINKSPEED (Мбит/с), FREQUENCY (МГц). Берём оттуда.
+        # The stock wpa_cli 2.0 does NOT report the frequency in status (checked), but it and the link speed
+        # come from signal_poll: RSSI, LINKSPEED (Mbit/s), FREQUENCY (MHz). We take them from there.
         if [ "$state" = COMPLETED ]; then
             wcli signal_poll > $W/sp.$$
             rssi=$(sed -n 's/^RSSI=//p' $W/sp.$$)
@@ -519,8 +519,8 @@ do_config() {
         "$(js "$WIFI_AP_SSID")" "$(js "$WIFI_AP_PASS")" "$WIFI_AP_CHANNEL" "$(js "$WIFI_AP_IP")"
 }
 
-# Поиск сетей. Если wpa_supplicant уже работает на wlan0 — через него, иначе временный на p2p0
-# (wlan0 может быть занят точкой доступа); p2p0 — тот же phy0, проверено.
+# Network search. If wpa_supplicant is already running on wlan0 — via it, otherwise a temporary one on p2p0
+# (wlan0 may be taken by the access point); p2p0 is the same phy0, checked.
 do_scan() {
     local ctl=$CTL ifc=$IF tmp= i
     read radio since 2>/dev/null < $W/radio
@@ -535,7 +535,7 @@ do_scan() {
         sleep 1
     fi
     wpa_cli -p $ctl -i $ifc scan > /dev/null 2>&1
-    # Результаты приходят за 3–6 с: читаем не раньше 5 с и не позже 8 с.
+    # Results arrive in 3–6 s: we read no earlier than 5 s and no later than 8 s.
     i=0
     while [ $i -lt 16 ]; do
         sleep 0.5
@@ -548,9 +548,9 @@ do_scan() {
         rm -f $W/scan.pid
         sleep 0.3
         [ "$ifc" != $IF ] || [ -z "$radio" ] && ip link set $ifc down
-        [ -z "$radio" ] && drv_off      # радио выключено — модуль был нужен только для поиска
+        [ -z "$radio" ] && drv_off      # the radio was off — the module was needed only for the search
     fi
-    # bssid freq signal flags ssid; SSID с не-ASCII байтами wpa_cli отдаёт как \xNN — декодирует страница.
+    # bssid freq signal flags ssid; wpa_cli gives an SSID with non-ASCII bytes as \xNN — the page decodes it.
     awk -F'\t' 'NR > 1 && $5 != "" {
             s = $5; gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s)
             if (!(s in best) || $3 + 0 > best[s]) { best[s] = $3 + 0; fr[s] = $2; fl[s] = $4 }
@@ -569,14 +569,14 @@ do_scan() {
         }' $W/scan.txt
 }
 
-# Применение с откатом: новый net.conf уже на карте, $1 — старый.
+# Apply with rollback: the new net.conf is already on the card, $1 is the old one.
 do_apply() {
     local old=$1 i radio since state ip why key=0 setup=0
     [ -f $W/setup ] && setup=1
     echo "{\"state\":\"pending\",\"at\":$(up)}" > $W/apply
-    sleep 1                                     # дать CGI отдать ответ до того, как пропадёт Wi-Fi
+    sleep 1                                     # let the CGI send the response before Wi-Fi goes away
     do_start
-    # Кабеля нет — включаем и проверяем сразу, не дожидаясь WIFI_WAIT.
+    # No cable — turn on and check at once, without waiting for WIFI_WAIT.
     [ $WIFI_MODE != off ] && [ ! -f $W/radio ] && ! eth_ok && radio_on
     radio=
     read radio since 2>/dev/null < $W/radio
@@ -590,8 +590,8 @@ do_apply() {
             state=$(wcli status | sed -n 's/^wpa_state=//p')
             ip=$(wlan_ip)
             [ "$state" = COMPLETED ] && [ -n "$ip" ] && break
-            # Неверный пароль: дошло до обмена ключами, и wpa_supplicant временно отключил сеть. В свой лог он
-            # об этом не пишет (сборка без отладки). Сеть одна — дальше ждать незачем.
+            # Wrong password: it got as far as the key exchange, and wpa_supplicant temporarily disabled the network. It does not
+            # write about this to its log (build without debugging). There is one network — no point waiting further.
             [ "$state" = 4WAY_HANDSHAKE ] && key=1
             if [ $key = 1 ] && wcli list_networks | grep -q 'TEMP-DISABLED'; then
                 key=2
@@ -612,7 +612,7 @@ do_apply() {
         ;;
     esac
     if [ -z "$why" ]; then
-        # Сеть так и не задана (сменили, например, пароль точки) — поднять точку сразу, уже с новыми настройками.
+        # No network was set at all (e.g. the access point password was changed) — bring up the point at once, with the new settings.
         [ $setup = 1 ] && [ $WIFI_MODE = off ] && setup_wanted && ! eth_ok && setup_on
         echo "{\"state\":\"ok\",\"at\":$(up)}" > $W/apply
         log "new settings applied (${radio:-radio off})"
@@ -623,7 +623,7 @@ do_apply() {
         cp "$old" $CUSTOM/etc/net.conf.new && mv -f $CUSTOM/etc/net.conf.new $CUSTOM/etc/net.conf && sync
         do_start
     fi
-    # Настраивали через точку доступа — вернуть её сразу, чтобы телефон увидел причину отказа.
+    # Setup was via the access point — bring it back at once, so that the phone sees the reason for the failure.
     [ $setup = 1 ] && ! eth_ok && setup_on
     echo "{\"state\":\"rollback\",\"at\":$(up),\"error\":$(js "$why")}" > $W/apply
 }

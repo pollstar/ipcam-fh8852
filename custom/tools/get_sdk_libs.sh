@@ -1,18 +1,18 @@
 #!/bin/sh
-# Раскладывает библиотеки MPP Fullhan в custom/app/sdk/lib.
+# Lays out the Fullhan MPP libraries into custom/app/sdk/lib.
 #
-#   custom/tools/get_sdk_libs.sh          скачать (если ещё нет) и сверить контрольные суммы
-#   custom/tools/get_sdk_libs.sh --check  только проверить, что уже готово
+#   custom/tools/get_sdk_libs.sh          download (if not there yet) and verify checksums
+#   custom/tools/get_sdk_libs.sh --check  only check what is already prepared
 #
-# Вендорский тарболл SDK публично не выложен, но OpenIPC держит готовые бинарники прямо
-# в репозитории firmware (в .mk пусто и в SITE, и в VERSION — пакет ставит свои files/).
-# Качаем разреженной выкачкой: нужен один каталог, а не весь репозиторий.
+# The vendor SDK tarball is not publicly available, but OpenIPC keeps ready binaries right
+# in the firmware repository (in the .mk both SITE and VERSION are empty — the package installs its own files/).
+# We download with a sparse checkout: one directory is needed, not the whole repository.
 #
-# Эти 19 .so — единственный источник API MPP: в стоковом appfs нет ни одной библиотеки,
-# весь MPP статически влинкован в ipcam. Подробности — custom/app/doc/fullhan-api.md.
+# These 19 .so files are the only source of the MPP API: the stock appfs has not a single library,
+# all of MPP is statically linked into ipcam. Details — custom/app/doc/fullhan-api.md.
 #
-# В git библиотеки не идут (как и тулчейн): 1.9 МБ вендорских бинарников, которые
-# воспроизводимо качаются по закреплённому коммиту.
+# The libraries do not go into git (nor does the toolchain): 1.9 MB of vendor binaries that
+# are reproducibly downloaded at a pinned commit.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
@@ -20,8 +20,8 @@ DIR=$PROJ/custom/app/sdk/lib
 SUMS=$PROJ/custom/tools/sdk_lib.sha256
 
 REPO=https://github.com/OpenIPC/firmware
-# Закреплено на коммит: вендорские бинарники меняться не должны, а если поменяются —
-# сверка сумм это покажет, и разбор в fullhan-api.md надо будет перепроверить.
+# Pinned to a commit: vendor binaries should not change, and if they do —
+# the checksum verification will show it, and the analysis in fullhan-api.md will have to be rechecked.
 COMMIT=bd87cd7138807d96d7b084bc78f49b64ff387aa9
 SUBDIR=general/package/fullhan-osdrv-fh8852v200/files/lib
 

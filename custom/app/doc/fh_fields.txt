@@ -1,28 +1,28 @@
-# Имена и иерархия полей структур FH_VENC_* / VPU, снятые из стокового ipcam
+# Names and hierarchy of the FH_VENC_* / VPU structure fields, taken from the stock ipcam
 #
-# Это КЛЮЧИ текстового интерфейса стокового приложения: оно принимает значения
-# вида `chnattr->rc_attr.h264_cbr.bitrate=512`, поэтому в бинарнике лежат полные
-# пути полей с иерархией вложенности. Строки отсортированы по алфавиту и таблицы
-# указателей на них нет — то есть имена и состав структур известны точно,
-# а СМЕЩЕНИЯ полей отсюда не следуют.
+# These are the KEYS of the stock application's text interface: it accepts values
+# like `chnattr->rc_attr.h264_cbr.bitrate=512`, so the binary holds the full
+# field paths with the nesting hierarchy. The strings are sorted alphabetically and there are
+# no pointer tables to them — that is, the names and composition of the structures are known exactly,
+# but the field OFFSETS do not follow from this.
 #
-# Смещения добираются из двух других источников:
-#   - размер структуры целиком — из номера ioctl (doc/fh_ioctl.txt);
-#   - порядок полей — из кода libdsp.so / libadvapi*.so (не стриплены).
+# The offsets are gathered from two other sources:
+#   - the size of the whole structure — from the ioctl number (doc/fh_ioctl.txt);
+#   - the field order — from the code of libdsp.so / libadvapi*.so (not stripped).
 #
-# Как получено (воспроизводится, ipcam при этом не запускается):
+# How it was obtained (reproducible, ipcam is not run in the process):
 #   lzma -dc dump/appfs/bin/ipcam.lzma > /tmp/ipcam
 #   strings -a /tmp/ipcam | grep -E '^(chnattr|rc_attr|vpu_stream)->' | sort -u
 #
-# Что отсюда сразу видно:
-#   - кодеки: h264, h265, s264, s265 (smart-варианты), mjpeg, jpeg;
-#   - режимы битрейта: cbr, vbr, avbr, cvbr, qvbr, fixqp — у каждого свой набор полей;
-#   - форматы кадра VPU: blk, scan, tile192/224/256, yuyv, rgb888 — у каждого
-#     luma/chroma с .data.base/.vbase/.size и .stride (а значит, кадр забирается
-#     пришедшим физическим адресом + mmap, как и ожидалось по FH_SYS_Mmap);
-#   - метка времени кадра разложена на два слова: time_stamp_H / time_stamp_L.
+# What is immediately visible from this:
+#   - codecs: h264, h265, s264, s265 (smart variants), mjpeg, jpeg;
+#   - bitrate modes: cbr, vbr, avbr, cvbr, qvbr, fixqp — each has its own set of fields;
+#   - VPU frame formats: blk, scan, tile192/224/256, yuyv, rgb888 — each has
+#     luma/chroma with .data.base/.vbase/.size and .stride (so the frame is fetched
+#     by the incoming physical address + mmap, as expected from FH_SYS_Mmap);
+#   - the frame timestamp is split into two words: time_stamp_H / time_stamp_L.
 #
-# всего строк: 433
+# total lines: 433
 
 chnattr->chn_attr.enc_type
 chnattr->chn_attr.h264_attr.i_frame_intterval

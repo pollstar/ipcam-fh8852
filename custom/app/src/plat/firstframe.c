@@ -1,22 +1,22 @@
 /*
- * firstframe.c — пробник видеотракта: проверяет на живой камере то, чего реверс дать не может.
+ * firstframe.c — video pipeline probe: checks on a live camera what reverse engineering cannot give.
  *
- * Зачем он есть. Разбор libdsp.so (doc/fullhan-api.md) дал размеры структур и номера ioctl,
- * но НЕ дал ни сигнатур, ни однозначного соответствия «имя поля → смещение»: имена в ipcam
- * лежат по алфавиту (пул строк компилятора). Проверяется это только опытом: вызвать и
- * посмотреть, что ответит драйвер. Несколько сигнатур этим способом уже исправлены —
- * см. «Что выяснено пробником» в doc/fullhan-api.md.
+ * Why it exists. Analysing libdsp.so (doc/fullhan-api.md) gave structure sizes and ioctl numbers,
+ * but gave NEITHER signatures NOR an unambiguous "field name → offset" mapping: the names in ipcam
+ * are stored alphabetically (the compiler's string pool). This can only be checked by experiment: call and
+ * see what the driver answers. Several signatures have already been corrected this way —
+ * see "What the probe found" in doc/fullhan-api.md.
  *
- * Пробник НИЧЕГО не настраивает насовсем и не трогает карту: выделенная видеопамять
- * освобождается ядром на выходе из процесса (проверено: после работы в /proc/driver/vmm
- * снова used=0). Запускать на камере, где не крутится стоковый ipcam (он держит железо);
- * у нас его и нет, см. doc/stock-firmware.md.
+ * The probe configures NOTHING permanently and does not touch the SD card: allocated video memory
+ * is freed by the kernel when the process exits (checked: after the work /proc/driver/vmm shows
+ * used=0 again). Run it on a camera where the stock ipcam is not running (it holds the hardware);
+ * we don't have it running anyway, see doc/stock-firmware.md.
  *
- * Собирается отдельной целью, в приложение не входит (свой main()):
+ * Built as a separate target, not part of the application (it has its own main()):
  *   custom/tools/build.sh firstframe
- *   custom/tools/probe_run.sh            залить на камеру и запустить
+ *   custom/tools/probe_run.sh            upload to the camera and run
  *
- * Возврат: 0 — все шаги прошли, 1 — что-то не прошло (подробности в выводе).
+ * Exit code: 0 — all steps passed, 1 — something failed (details in the output).
  */
 #include <stdio.h>
 #include <string.h>
@@ -28,42 +28,42 @@
 #include <linux/i2c-dev.h>
 
 /* ---------------------------------------------------------------------------
- * Прототипы SDK.
+ * SDK prototypes.
  *
- * Заголовков VENC/VPSS у вендора нет (openfullhan — только сенсоры и ISP), поэтому
- * объявляем ровно то, что вызываем. Сигнатуры сняты с кода и проверены на камере.
+ * The vendor has no VENC/VPSS headers (openfullhan has only sensors and ISP), so
+ * we declare exactly what we call. The signatures were taken from the code and checked on the camera.
  */
 extern int FH_SYS_Init_Pre(void);
 extern int FH_SYS_Init(void);
 extern int FH_SYS_Init_Post(void);
 
-/* buffer_malloc_withname(out, size, align, name) — так её зовёт сам SDK в _VENC_SysInit.
- * out — три слова: [0] физический адрес, [1] виртуальный, [2] размер.
- * ПРОВЕРЕНО на камере: отдаёт paddr=0xa2580000 (это начало mmz, doc/stock-firmware.md → «Карта памяти»)
- * и рабочий vaddr. Это основной путь к видеопамяти; FH_SYS_VmmAllocEx принимает ДВЕ
- * строки имени (name1, name2) — видно и по коду, и по ядру:
+/* buffer_malloc_withname(out, size, align, name) — this is how the SDK itself calls it in _VENC_SysInit.
+ * out is three words: [0] physical address, [1] virtual, [2] size.
+ * CHECKED on the camera: returns paddr=0xa2580000 (the start of mmz, doc/stock-firmware.md → "Memory map")
+ * and a working vaddr. This is the main way to video memory; FH_SYS_VmmAllocEx takes TWO
+ * name strings (name1, name2) — visible both from the code and from the kernel:
  *   mmb_alloc(probe, 65536, 0x00000008, 0, test-64k) failed!
- * — поэтому для простоты пользуемся обёрткой с одним именем. */
+ * — so for simplicity we use the wrapper with one name. */
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align,
                                   const char *name);
 
-/* ioctl кодера, /dev/enc. Размеры — из номера: (cmd>>16)&0x3fff по правилам _IOWR.
+/* encoder ioctls, /dev/enc. Sizes come from the number: (cmd>>16)&0x3fff by the _IOWR rules.
  *
- * ВНИМАНИЕ про эвристическую таблицу doc/fh_ioctl.txt: в её шапке честно написано
- * «возможен мусор», и это ровно тот случай. Там для nr=1 стоит 0xc0045401 (4 байта),
- * а настоящий GET_SYS_SIZE — 0xc0085401 (8 байт). Из-за этой одной цифры весь тракт
- * выглядел «несовместимым по версиям», пока не сверили с протоколом (fullhan-api.md →
- * «Блокиратор VENC снят»). Номер из таблицы сверять с кодом вызывающей функции. */
-#define T_SET_SYS_ADDR  0xc00c5400u /* 12 б: {phys, 0, size} — отдать драйверу память системы */
-#define T_GET_SYS_SIZE  0xc0085401u /* 8 б:  {size, cached} — сколько памяти нужно кодеру */
-#define T_QUERY_CHN_MEM 0xc0145402u /* 20 б: {chan, <out>, w, h, codec} — память канала */
-#define T_CREATE_CHN    0xc01c5403u /* 28 б: {chan, phys, virt, size, w, h, codec} */
-#define T_SET_CHN_CONFIG 0xc0485405u /* 72 б: настройка канала; без неё он не кодирует */
-#define T_SET_RC_ATTR    0xc06c540cu /* 108 б: канал + 26 слов структуры битрейта */
-#define T_START_RECV     0xc0045407u /* 4 б: &chan — начать приём картинки */
+ * NOTE about the heuristic table doc/fh_ioctl.txt: its header honestly says
+ * "may contain garbage", and this is exactly that case. For nr=1 it lists 0xc0045401 (4 bytes),
+ * while the real GET_SYS_SIZE is 0xc0085401 (8 bytes). Because of this single digit the whole pipeline
+ * looked "version-incompatible" until we checked against the protocol (fullhan-api.md →
+ * "The VENC blocker is removed"). Check a number from the table against the code of the calling function. */
+#define T_SET_SYS_ADDR  0xc00c5400u /* 12 b: {phys, 0, size} — give the driver the system memory */
+#define T_GET_SYS_SIZE  0xc0085401u /* 8 b:  {size, cached} — how much memory the encoder needs */
+#define T_QUERY_CHN_MEM 0xc0145402u /* 20 b: {chan, <out>, w, h, codec} — channel memory */
+#define T_CREATE_CHN    0xc01c5403u /* 28 b: {chan, phys, virt, size, w, h, codec} */
+#define T_SET_CHN_CONFIG 0xc0485405u /* 72 b: channel setup; without it the channel does not encode */
+#define T_SET_RC_ATTR    0xc06c540cu /* 108 b: channel + 26 words of the bitrate structure */
+#define T_START_RECV     0xc0045407u /* 4 b: &chan — start receiving pictures */
 
-/* codec в структурах драйвера: 0 = H.264, 1 = H.265. Это НЕ битовая маска enc_type
- * (0x14/0x28) — та живёт уровнем выше, в библиотеке, и разводит вызов по устройствам. */
+/* codec in driver structures: 0 = H.264, 1 = H.265. This is NOT the enc_type bit mask
+ * (0x14/0x28) — that one lives a level above, in the library, and routes the call to devices. */
 #define CODEC_H264    0u
 #define CODEC_H265    1u
 
@@ -80,14 +80,14 @@ static void step(const char *what, int rc)
 }
 
 /*
- * Коды ошибок SDK/драйвера — НЕ те, что в dsp/fh_common.h: там они помечены как
- * «此错误号无效，已经弃用» (устарели). Настоящий код — упакованное слово:
+ * SDK/driver error codes are NOT the ones in dsp/fh_common.h: there they are marked as
+ * "此错误号无效，已经弃用" (obsolete). The real code is a packed word:
  *   0x81024087
- *     ^^       0xa0/0xa1 — вернула библиотека, 0x81 — вернул драйвер (ioctl)
- *       ^^     модуль (0x02 — VENC, 0x09 — VPSS, 0x0e — ...)
- *         ^^^^ собственно ошибка
- * Низкие байты разобраны опытом (см. карту ответов в doc/fullhan-api.md):
- *   0x06 — параметр null/мусор, 0x0f — канал не создан, 0x0c — параметр не того вида.
+ *     ^^       0xa0/0xa1 — returned by the library, 0x81 — returned by the driver (ioctl)
+ *       ^^     module (0x02 — VENC, 0x09 — VPSS, 0x0e — ...)
+ *         ^^^^ the error itself
+ * The low bytes were worked out by experiment (see the answer map in doc/fullhan-api.md):
+ *   0x06 — parameter null/garbage, 0x0f — channel not created, 0x0c — parameter of the wrong kind.
  */
 static const char *errwho(int rc)
 {
@@ -99,12 +99,12 @@ static const char *errwho(int rc)
 }
 
 /* ---------------------------------------------------------------------------
- * 1. Инициализация MPP.
+ * 1. MPP initialisation.
  *
- * Порядок из разбора: Init_Pre открывает устройства (по access(): /dev/vpu, /dev/enc,
- * /dev/bgm, /dev/jpeg — чего нет, то пропускается) и, если /dev/vpu нет — а на этой плате
- * его нет, есть enc/isp/jpeg/bgm — поднимает память VPSS через FH_VPSS_SysInitMem.
- * Init_Post поднимает память VENC через FH_VENC_SysInitMem → _VENC_SysInit.
+ * Order from the analysis: Init_Pre opens the devices (by access(): /dev/vpu, /dev/enc,
+ * /dev/bgm, /dev/jpeg — whatever is missing is skipped) and, if there is no /dev/vpu — and on this board
+ * there isn't one, there are enc/isp/jpeg/bgm — brings up VPSS memory via FH_VPSS_SysInitMem.
+ * Init_Post brings up VENC memory via FH_VENC_SysInitMem → _VENC_SysInit.
  */
 static void init_mpp(void)
 {
@@ -116,11 +116,11 @@ static void init_mpp(void)
     if (rc == 0) {
         printf("  ok    FH_SYS_Init_Post\n");
     } else {
-        /* Ожидаемо: библиотека (сборка 2021) шлёт 4-байтовый вариант GET_SYS_SIZE,
-         * а наш драйвер ждёт 8 байт {size, cached} — отсюда 0x81024087 и в ядре
-         * [VENC]hhe_sys_init: [INVALID_PARAM]sys-mem=null. Сам драйвер исправен:
-         * шаги 2 и 3 проходят целиком, если звать ioctl правильным номером.
-         * Поэтому системную память кодеру отдаём сами, минуя Init_Post. */
+        /* As expected: the library (2021 build) sends the 4-byte variant of GET_SYS_SIZE,
+         * while our driver wants 8 bytes {size, cached} — hence 0x81024087 and in the kernel
+         * [VENC]hhe_sys_init: [INVALID_PARAM]sys-mem=null. The driver itself is fine:
+         * steps 2 and 3 pass completely if the ioctl is called with the correct number.
+         * So we give the encoder its system memory ourselves, bypassing Init_Post. */
         printf("  ожидаемо  FH_SYS_Init_Post: rc=0x%08x (%s) — библиотека шлёт GET_SYS_SIZE\n"
                "            4 байтами, драйверу нужно 8; инициализируем кодер сами (шаг 2)\n",
                (unsigned)rc, errwho(rc));
@@ -128,14 +128,14 @@ static void init_mpp(void)
 }
 
 /* ---------------------------------------------------------------------------
- * 2. Системная память кодера: GET_SYS_SIZE -> выделить -> SET_SYS_ADDR.
+ * 2. Encoder system memory: GET_SYS_SIZE -> allocate -> SET_SYS_ADDR.
  *
- * Это те же три шага, что делает _VENC_SysInit, но с правильным номером ioctl.
- * Раскладки взяты из стороннего разбора того же SoC (pavliha/fh8852v201-dump,
- * VENC_PROTOCOL_V201.md, декомпиляция ipcam) и проверены здесь своим вызовом:
- * лицензии у того репозитория нет, поэтому код оттуда не берём — только сверяемся.
+ * These are the same three steps _VENC_SysInit makes, but with the correct ioctl number.
+ * The layouts are taken from a third-party analysis of the same SoC (pavliha/fh8852v201-dump,
+ * VENC_PROTOCOL_V201.md, decompilation of ipcam) and checked here with our own call:
+ * that repository has no licence, so we don't take code from it — we only compare.
  *
- * Возвращает размер системной памяти или 0 при сбое.
+ * Returns the system memory size, or 0 on failure.
  */
 static uint32_t venc_sys_init(int fd)
 {
@@ -171,10 +171,10 @@ static uint32_t venc_sys_init(int fd)
 }
 
 /* ---------------------------------------------------------------------------
- * 3. Сколько памяти просит канал — и влезает ли 1440p в mmz.
+ * 3. How much memory a channel asks for — and whether 1440p fits into mmz.
  *
- * Это и есть вопрос этапа 4.3. Память канала считается ДО его создания, так что
- * померить можно все варианты сразу и ничего не ломая.
+ * This is exactly the question of stage 4.3. Channel memory is computed BEFORE the channel is created, so
+ * all variants can be measured at once without breaking anything.
  */
 static const struct { const char *name; uint32_t w, h; } frames[] = {
     { "2560x1440 (основной поток стока)", 2560, 1440 },
@@ -182,7 +182,7 @@ static const struct { const char *name; uint32_t w, h; } frames[] = {
     { "640x480   (второй поток стока)",    640,  480 },
 };
 
-/* Возвращает размер памяти канала, 0 — если драйвер отказал. */
+/* Returns the channel memory size, 0 if the driver refused. */
 static uint32_t query_chn_mem(int fd, uint32_t w, uint32_t h, uint32_t codec)
 {
     uint32_t b[5];
@@ -193,12 +193,12 @@ static uint32_t query_chn_mem(int fd, uint32_t w, uint32_t h, uint32_t codec)
     b[4] = codec;
     if (ioctl(fd, T_QUERY_CHN_MEM, b) != 0)
         return 0;
-    return b[1];                                /* ответ — во ВТОРОМ слове */
+    return b[1];                                /* the answer is in the SECOND word */
 }
 
 static void measure_memory(int fd, uint32_t sysmem)
 {
-    const uint32_t mmz = 26624u * 1024u;        /* doc/stock-firmware.md → «Карта памяти» */
+    const uint32_t mmz = 26624u * 1024u;        /* doc/stock-firmware.md → "Memory map" */
 
     printf("\n== 3. Память каналов кодера (mmz = %.0f МиБ, системная = %.2f МиБ)\n",
            mmz / 1048576.0, sysmem / 1048576.0);
@@ -232,8 +232,8 @@ static void measure_memory(int fd, uint32_t sysmem)
 }
 
 /* ---------------------------------------------------------------------------
- * 4. Создать канал кодера. Дальше этого пробник не идёт: создание канала —
- * уже доказательство, что тракт VENC нам отвечает и раскладки верны.
+ * 4. Create an encoder channel. The probe goes no further than this: creating a channel
+ * already proves that the VENC pipeline answers us and the layouts are correct.
  */
 static void create_chn(int fd)
 {
@@ -266,18 +266,18 @@ static void create_chn(int fd)
     }
     printf("  ok    CREATE_CHN — канал создан\n");
 
-    /* SET_CHN_CONFIG, 72 байта = 18 слов. Без него канал не кодирует и не привязывается.
-     * Диапазоны полей сняты перебором, имена — из сообщений драйвера в dmesg:
-     *   codec  — здесь МАСКА (4 = H.264, 8 = H.265), не 0/1 как в CREATE_CHN;
-     *   profile — только 66/77/100 для H.264 ([H264]profile(N) not support!);
-     *   frame time (старшие 16 бит слова 9) — обязан быть != 0 (need:[1~65535]). */
+    /* SET_CHN_CONFIG, 72 bytes = 18 words. Without it the channel neither encodes nor binds.
+     * Field ranges were found by trying values, the names come from driver messages in dmesg:
+     *   codec  — a MASK here (4 = H.264, 8 = H.265), not 0/1 as in CREATE_CHN;
+     *   profile — only 66/77/100 for H.264 ([H264]profile(N) not support!);
+     *   frame time (upper 16 bits of word 9) — must be != 0 (need:[1~65535]). */
     uint32_t cfg[18];
     memset(cfg, 0, sizeof cfg);
     cfg[0] = CHAN;
-    cfg[1] = 4;                      /* маска H.264 */
+    cfg[1] = 4;                      /* H.264 mask */
     cfg[2] = W;  cfg[3] = H;
     cfg[4] = W;  cfg[5] = H;
-    cfg[6] = 25;                     /* gop, ненулевой */
+    cfg[6] = 25;                     /* gop, non-zero */
     cfg[7] = 66;                     /* profile baseline */
     cfg[8] = 35;                     /* init qp, < 52 */
     cfg[9] = 25u | (1u << 16);       /* fps | frame time << 16 */
@@ -289,16 +289,16 @@ static void create_chn(int fd)
     }
     printf("  ok    SET_CHN_CONFIG\n");
 
-    /* SET_RC_ATTR, 108 байт = 27 слов (канал первым, дальше 26 слов структуры).
-     * На ЭТОМ чипе работает только hw_rc_type = 2 — остальные 0..6 дают 0x81024003.
-     * Слово 12 — max_delay, драйвер требует 1..60 ([INVALID_PARAM]max_delay:0,need:[1~60]).
-     * Это расходится с раскладкой из разбора прошивки 2024, где в слове 12 стоит min_qp:
-     * там другая сборка, поэтому проверять надо на своём железе. */
+    /* SET_RC_ATTR, 108 bytes = 27 words (the channel first, then 26 words of the structure).
+     * On THIS chip only hw_rc_type = 2 works — the others 0..6 give 0x81024003.
+     * Word 12 is max_delay, the driver requires 1..60 ([INVALID_PARAM]max_delay:0,need:[1~60]).
+     * This differs from the layout from the analysis of the 2024 firmware, where word 12 is min_qp:
+     * that is a different build, so it has to be checked on your own hardware. */
     uint32_t rcattr[27];
     memset(rcattr, 0, sizeof rcattr);
     rcattr[0]  = CHAN;
-    rcattr[1]  = 2;                  /* hw_rc_type: единственный поддержанный */
-    rcattr[3]  = 1024;               /* битрейт, кбит/с */
+    rcattr[1]  = 2;                  /* hw_rc_type: the only supported one */
+    rcattr[3]  = 1024;               /* bitrate, kbit/s */
     rcattr[7]  = 25;                 /* framerate_num */
     rcattr[8]  = 1;                  /* framerate_den */
     rcattr[9]  = 25;                 /* gop */
@@ -324,11 +324,11 @@ static void create_chn(int fd)
 }
 
 /* ---------------------------------------------------------------------------
- * 5. Жив ли сенсор на шине I2C.
+ * 5. Whether the sensor is alive on the I2C bus.
  *
- * Кодер настроен, но кадров нет, потому что на входе нет картинки. Проверяем, что
- * дело именно в софте захвата, а не в железе: читаем Chip ID cv2003 напрямую.
- * Драйвер сенсора — наш (SDK его не содержит), таблицы в custom/sensor/cv2003_regs.txt.
+ * The encoder is configured but there are no frames, because there is no picture at the input. We check that
+ * the matter is really in the capture software and not in the hardware: read the cv2003 Chip ID directly.
+ * The sensor driver is ours (the SDK doesn't contain it), the tables are in custom/sensor/cv2003_regs.txt.
  */
 static void check_sensor(void)
 {
@@ -343,7 +343,7 @@ static void check_sensor(void)
     ioctl(fd, I2C_TENBIT, 0);
     ioctl(fd, I2C_SLAVE, 0x35);
 
-    /* Chip ID: 0x307a == 0x02 либо 0x20, 0x3138 == 0x03 (custom/sensor/cv2003_regs.txt) */
+    /* Chip ID: 0x307a == 0x02 or 0x20, 0x3138 == 0x03 (custom/sensor/cv2003_regs.txt) */
     const uint16_t regs[2] = { 0x307a, 0x3138 };
     uint8_t got[2] = { 0, 0 };
     int ok = 1;
@@ -369,7 +369,7 @@ static void check_sensor(void)
 
 int main(void)
 {
-    setvbuf(stdout, NULL, _IONBF, 0);    /* без буфера: иначе падение съедает вывод */
+    setvbuf(stdout, NULL, _IONBF, 0);    /* unbuffered: otherwise a crash eats the output */
 
     printf("== пробник видеотракта ST426-8M (Fullhan FH8852V201)\n");
     printf("   Ничего не настраивает насовсем: память освобождается на выходе.\n");

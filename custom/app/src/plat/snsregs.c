@@ -1,18 +1,18 @@
 /*
- * snsregs.c — прочитать регистры сенсора cv2003 по I2C.
+ * snsregs.c — read the registers of the cv2003 sensor over I2C.
  *
- * Зачем. Приёмник MIPI не насчитывает высоту кадра (sf heigh = 0 против
- * 1080 у стока), при этом ширина верна и приём чистый. Настройка самого
- * приёмника геометрии не содержит вовсе (обе команды разобраны:
- * mipiCtrl_Init и mipiWrap_Init), значит число строк определяется тем,
- * что выдаёт сенсор. Проверить это можно только сравнением живых
- * регистров сенсора у нас и у стока.
+ * Why. The MIPI receiver does not count the frame height (sf heigh = 0 versus
+ * 1080 on stock), while the width is correct and reception is clean. The setup
+ * of the receiver itself contains no geometry at all (both commands are analyzed:
+ * mipiCtrl_Init and mipiWrap_Init), so the number of lines is determined by what
+ * the sensor outputs. This can only be checked by comparing the live
+ * sensor registers on our side and on stock.
  *
- * Только чтение, ничего не пишет: безопасно запускать поверх
- * работающего стока или пробника.
+ * Read only, writes nothing: safe to run on top of
+ * the running stock firmware or the probe.
  *
- *   snsregs            — набор регистров геометрии и синхронизации
- *   snsregs 0x3020 16  — произвольный диапазон: начало и число регистров
+ *   snsregs            — the set of geometry and synchronization registers
+ *   snsregs 0x3020 16  — an arbitrary range: start and number of registers
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -43,10 +43,10 @@ static int reg_read(uint16_t addr, uint8_t *val)
 	return ioctl(fd, I2C_RDWR, &d) < 0 ? -1 : 0;
 }
 
-/* Запись одного байта: адрес (2 байта, старший первым) и значение одним
- * сообщением. Нужна, чтобы менять выдержку и усиление на ЖИВОМ потоке и
- * сразу видеть отклик в кадре — перезапуск пробника сбрасывает весь ISP,
- * и тогда непонятно, что именно подействовало. */
+/* Write one byte: address (2 bytes, high first) and value in one
+ * message. Needed to change exposure time and gain on a LIVE stream and
+ * see the response in the frame at once — restarting the probe resets the whole ISP,
+ * and then it is unclear what exactly had the effect. */
 static int reg_write(uint16_t addr, uint8_t val)
 {
 	uint8_t b[3] = { (uint8_t)(addr >> 8), (uint8_t)(addr & 0xff), val };
@@ -56,7 +56,7 @@ static int reg_write(uint16_t addr, uint8_t val)
 	return ioctl(fd, I2C_RDWR, &d) < 0 ? -1 : 0;
 }
 
-/* Регистры, названные по разбору cv2003_sensor.c и стокового драйвера. */
+/* Registers named from the analysis of cv2003_sensor.c and the stock driver. */
 struct named { uint16_t addr; const char *name; };
 static const struct named want[] = {
 	{ 0x3000, "режим/сброс"            },
@@ -90,9 +90,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* snsregs w <адрес> <значение> [<адрес> <значение> ...] — запись.
-	 * Несколько пар за один запуск: выдержка лежит в трёх регистрах, и
-	 * между ними не должно быть лишнего кадра. */
+	/* snsregs w <address> <value> [<address> <value> ...] — write.
+	 * Several pairs in one run: exposure time sits in three registers, and
+	 * there must be no extra frame between them. */
 	if (argc > 3 && (argv[1][0] == 'w' || argv[1][0] == 'W')) {
 		int rc = 0;
 		for (i = 2; i + 1 < (unsigned)argc; i += 2) {
@@ -140,7 +140,7 @@ int main(int argc, char **argv)
 			       want[i].addr, want[i].name);
 	}
 
-	/* Высота хранится в ПОЛУСТРОКАХ: 15 бит, старшие в 0x3021. */
+	/* Height is stored in HALF-LINES: 15 bits, the upper ones in 0x3021. */
 	{
 		uint8_t hi = 0, lo = 0;
 		if (reg_read(0x3021, &hi) == 0 && reg_read(0x3020, &lo) == 0) {

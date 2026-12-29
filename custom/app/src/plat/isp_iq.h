@@ -1,33 +1,33 @@
 /*
- * isp_iq.h — заводской профиль картинки сенсора (sensor/<сенсор>_attr.hex).
- * Формат и происхождение — в шапке isp_iq.c.
+ * isp_iq.h — the factory picture profile of the sensor (sensor/<sensor>_attr.hex).
+ * The format and origin are in the header of isp_iq.c.
  */
 #ifndef ISP_IQ_H
 #define ISP_IQ_H
 
-/* Прочитать и расшифровать профиль. Звать до isp_core_start: по профилю решается,
- * включён ли DRC. При отказе остаётся прежняя настройка (встроенные таблицы). */
+/* Read and decrypt the profile. Call before isp_core_start: the profile decides
+ * whether DRC is enabled. On failure the previous tuning remains (built-in tables). */
 int isp_iq_load(const char *path, int night);
 int isp_iq_loaded(void);
 
-/* Цель автоэкспозиции по профилю, в единицах isp_ae.c; 0 — профиля нет, брать свою. */
+/* Auto exposure target from the profile, in isp_ae.c units; 0 — no profile, take your own. */
 unsigned isp_iq_ae_target(void);
 
-/* Гамма, DRC, насыщенность и контраст из профиля на работающий ISP: кривые уходят драйверу и встают со
- * следующего кадра. После isp_core_start. gain — U.6, 64 = 1.0x. */
+/* Gamma, DRC, saturation and contrast from the profile onto a running ISP: the curves go to the driver and take effect from
+ * the next frame. After isp_core_start. gain is U.6, 64 = 1.0x. */
 int isp_iq_start(int ispfd, unsigned gain);
 
-/* Параметры, зависящие от усиления и выдержки (строки): насыщенность, контраст, DRC, шумоподавление и
- * резкость. Звать после isp_iq_start и после каждого шага AE. */
+/* Parameters depending on gain and exposure time (lines): saturation, contrast, DRC, noise reduction and
+ * sharpness. Call after isp_iq_start and after every AE step. */
 void isp_iq_by_gain(unsigned gain, unsigned intt);
 
-/* Матрица цвета под текущий свет. Усиления баланса белого — в любых единицах,
- * важно только их отношение. Звать после isp_iq_start и после каждого шага AWB. */
+/* Colour matrix for the current light. White balance gains in any units,
+ * only their ratio matters. Call after isp_iq_start and after every AWB step. */
 void isp_iq_by_wb(unsigned r_gain, unsigned b_gain);
 
-/* Сменить действующий профиль: night=1 — ночной (под ИК), 0 — дневной. Перезаливает гамму, DRC,
- * шумоподавление и резкость; цель AE после этого надо перечитать (isp_iq_ae_target). Возвращает 1,
- * если профиль сменился, 0 — менять нечего (тот же или ночной не загружен), -1 — отказ драйвера. */
+/* Change the active profile: night=1 — night (under IR), 0 — day. Re-uploads gamma, DRC,
+ * noise reduction and sharpness; the AE target has to be re-read afterwards (isp_iq_ae_target). Returns 1
+ * if the profile changed, 0 — nothing to change (the same one, or the night one is not loaded), -1 — driver failure. */
 int isp_iq_set_night(int ispfd, int night, unsigned gain, unsigned intt);
 
 #endif /* ISP_IQ_H */

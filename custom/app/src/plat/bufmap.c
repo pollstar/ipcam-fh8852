@@ -1,17 +1,17 @@
-/* Что именно нужно ISP: читаем число буферов и размеры модулей у самой библиотеки.
+/* What exactly the ISP needs: read the buffer counts and module sizes from the library itself.
  *
- * Buffer_TotalSizeCacluate считает итог как сумму произведений:
- *   итог = Σ (число_буферов[i] * размер_модуля[i]) + поправки от полей isp_core
- * где числа даёт Buffer_GetBufferNum (16 слов), а размеры лежат в экспортированной
- * таблице core_size (72 байта). Обе доступны по имени — значит раскладку можно построить
- * точно, а не делить блок наугад, как в первом заходе isp_alloc_shim.
+ * Buffer_TotalSizeCacluate computes the total as a sum of products:
+ *   total = Σ (buffer_count[i] * module_size[i]) + corrections from isp_core fields
+ * where the counts come from Buffer_GetBufferNum (16 words) and the sizes are in the exported
+ * table core_size (72 bytes). Both are accessible by name — so the layout can be built
+ * exactly, instead of splitting the block by guesswork, as in the first pass of isp_alloc_shim.
  */
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 
 extern void Buffer_GetBufferNum(void *desc);
-extern uint32_t core_size[];          /* таблица размеров модулей, 72 байта = 18 слов */
+extern uint32_t core_size[];          /* module size table, 72 bytes = 18 words */
 extern int API_ISP_MemInit(uint32_t w, uint32_t h);
 extern int FH_SYS_Init_Pre(void);
 extern int FH_SYS_Init(void);
@@ -21,8 +21,8 @@ int main(void)
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("== раскладка буферов ISP: спрашиваем у самой библиотеки\n\n");
 
-    /* Таблицу размеров наполняет Buffer_ModuleBufferSizeCacluate внутри MemInit, так что
-     * сперва штатная инициализация — иначе прочитаем нули. */
+    /* The size table is filled by Buffer_ModuleBufferSizeCacluate inside MemInit, so
+     * the regular initialisation comes first — otherwise we would read zeros. */
     if (FH_SYS_Init_Pre() != 0 || FH_SYS_Init() != 0) {
         printf("FH_SYS_Init не прошла\n");
         return 1;

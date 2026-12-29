@@ -1,14 +1,14 @@
 /*
- * lightprobe.c — проверка hal_light.c на живой камере, без vrec. Собирается вместе с самим hal_light.c.
+ * lightprobe.c — checking hal_light.c on a live camera, without vrec. Built together with hal_light.c itself.
  *
  *   custom/tools/build.sh lightprobe
  *   scp custom/app/out/build/lightprobe st426:/tmp/
- *   lightprobe sensor [с]     датчик раз в 0.5 с (закрыть его рукой — должно упасть ниже 1200)
- *   lightprobe night | day    импульс IR-cut
- *   lightprobe ir С           ИК на С секунд
- *   lightprobe white % С      белый на С секунд
+ *   lightprobe sensor [s]     the sensor once every 0.5 s (cover it with a hand — it should drop below 1200)
+ *   lightprobe night | day    IR-cut pulse
+ *   lightprobe ir S           IR for S seconds
+ *   lightprobe white % S      white for S seconds
  *
- * Лампы гаснут при выходе и по Ctrl-C.
+ * The lamps go out on exit and on Ctrl-C.
  */
 #include <signal.h>
 #include <stdarg.h>

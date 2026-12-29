@@ -1,13 +1,13 @@
 /*
- * ispdump.c — снять срез регистров ISP в виде «смещение значение».
+ * ispdump.c — take a snapshot of the ISP registers as "offset value".
  *
- * Зачем. Сверка с живым стоком — самый быстрый способ найти расхождение:
- * этот приём уже не раз находил ошибку за один заход. Через devmem по
- * одному регистру это сотни вызовов ssh, поэтому читаем одним отображением
- * и печатаем так, чтобы два среза сравнивались обычным diff.
+ * Why. Comparing against a live stock is the fastest way to find a discrepancy:
+ * this technique has found an error in one pass more than once. Via devmem, one
+ * register at a time, that is hundreds of ssh calls, so we read with a single mapping
+ * and print so that two snapshots can be compared with an ordinary diff.
  *
- * Ничего не настраивает и не пишет: только чтение, безопасно запускать
- * поверх работающего стока.
+ * Configures and writes nothing: read only, safe to run
+ * on top of a working stock.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -21,7 +21,7 @@
 
 #define ISP_REG_PHYS 0xe8400000u
 #define ISP_REG_SIZE 0x3240u
-/* Живая область: за 0xeb0 стоковый ISP не читает (сверено по всему образу). */
+/* Live area: the stock ISP does not read past 0xeb0 (checked over the whole image). */
 #define ISP_LIVE_LIMIT 0xeb0u
 
 int main(int argc, char **argv)

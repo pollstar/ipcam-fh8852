@@ -1,15 +1,15 @@
 /*
- * nna_post.c — разбор выхода persondet.nbg. Образец — POST_PROCESSOR_Process стокового ipcam
- * (doc/disasm/c/nna_stock.c), сверка — custom/tools/nna_post.py.
+ * nna_post.c — parsing the output of persondet.nbg. The model is POST_PROCESSOR_Process of the stock ipcam
+ * (doc/disasm/c/nna_stock.c), cross-checked with custom/tools/nna_post.py.
  *
- * Сеть — SSD: кадр покрыт сетками, в каждой клетке стоят квадратные якоря нескольких размеров, а мелкие ещё и
- * размножены (плотность d: d x d центров на клетку). На якорь сеть даёт класс (логит) и рамку (сдвиг центра и
- * логарифм размера) с дисперсиями 0.1 и 0.2. Всё uint8 с общим масштабом и нулём на выход.
+ * The network is an SSD: the frame is covered with grids, each cell holds square anchors of several sizes, and the small ones are also
+ * multiplied (density d: d x d centres per cell). For an anchor the network gives a class (logit) and a box (centre shift and
+ * logarithm of the size) with variances 0.1 and 0.2. Everything is uint8 with a common scale and zero point per output.
  *
- * Числа берутся из секции 4 самой модели, все поля подряд без выравнивания:
- *   u32 версия (1003), u16 выходов, выходы по 40 б, i32 {w, h, способ, тип, классов}, 12 б, f32 NMS,
- *   u16 сеток, сетка: u16 {w, h, k}, u16 размер[k], плотность[k], отношений[k], f32 отношения.
- * Выход: i32 {смещение, ширина, высота, каналов, ?, ?, шаг точки, шаг строки, ноль}, f32 масштаб.
+ * The numbers are taken from section 4 of the model itself, all fields in a row without alignment:
+ *   u32 version (1003), u16 outputs, outputs of 40 b each, i32 {w, h, method, type, classes}, 12 b, f32 NMS,
+ *   u16 grids, a grid: u16 {w, h, k}, u16 size[k], density[k], ratios[k], f32 ratios.
+ * An output: i32 {offset, width, height, channels, ?, ?, point stride, line stride, zero}, f32 scale.
  */
 #include <math.h>
 #include <stdio.h>
@@ -19,7 +19,7 @@
 
 #define MAX_GRID 8
 #define MAX_SIZE 4
-#define MAX_CAND 128		/* рамок до подавления дублей: на человека приходится около десятка */
+#define MAX_CAND 128		/* boxes before duplicate suppression: there are about ten per person */
 
 struct outp { uint32_t ofs, px, row; int zero; float scale; };
 
@@ -29,7 +29,7 @@ static struct {
 	struct grid {
 		int w, h, n;
 		struct outp cls, box;
-		struct { int dens; float w, h; } a[MAX_SIZE];	/* якорь в долях кадра */
+		struct { int dens; float w, h; } a[MAX_SIZE];	/* anchor in fractions of the frame */
 	} g[MAX_GRID];
 } m;
 
@@ -48,7 +48,7 @@ static void rd(struct rd *r, void *d, uint32_t n)
 
 static int rd16(struct rd *r) { uint16_t v; rd(r, &v, 2); return v; }
 
-/* Выход целиком внутри буфера: сетка w x h, в клетке n байт. */
+/* The output lies entirely inside the buffer: a w x h grid, n bytes per cell. */
 static int out_fits(const struct outp *o, int w, int h, int n, uint32_t size)
 {
 	uint64_t last = (uint64_t)o->ofs + (uint64_t)(h - 1) * o->row + (uint64_t)(w - 1) * o->px + n;
@@ -83,7 +83,7 @@ int nna_post_init(const uint8_t *par, uint32_t len, uint32_t base, uint32_t size
 	}
 	rd(&r, hd, sizeof hd);
 	rd(&r, &m.nms, 4);
-	/* способ 1 — SSD, тип 3 — людей; несколько классов меняют и раскладку выхода, и отбор */
+	/* method 1 is SSD, type 3 is people; several classes change both the output layout and the selection */
 	if (r.bad || hd[0] <= 0 || hd[1] <= 0 || hd[2] != 1 || hd[3] != 3 || hd[4] != 1)
 		goto unknown;
 	if (rd16(&r) != nout / 2)
@@ -147,7 +147,7 @@ int nna_post_decode(const uint8_t *out, float thr, struct nna_box *box, int max)
 		thr = 0.99f;
 	for (i = 0; i < m.ngrid; i++) {
 		const struct grid *g = &m.g[i];
-		/* Порог — сразу в байтах выхода: экспоненты нужны только немногим прошедшим. */
+		/* The threshold is expressed directly in output bytes: exponents are needed only for the few that pass. */
 		float lim = g->cls.zero + logf(thr / (1 - thr)) / g->cls.scale;
 
 		for (y = 0; y < g->h; y++)
@@ -172,7 +172,7 @@ int nna_post_decode(const uint8_t *out, float thr, struct nna_box *box, int max)
 				h = g->a[k].h * expf(0.2f * t[3]) / 2;
 				b = (struct nna_box){ 1 / (1 + expf((g->cls.zero - q) * g->cls.scale)),
 						      cx - w, cy - h, cx + w, cy + h };
-				/* вставка по убыванию; переполнение теряет самых слабых */
+				/* insertion in descending order; overflow loses the weakest */
 				if (n == MAX_CAND && c[n - 1].score >= b.score)
 					continue;
 				for (j = n < MAX_CAND ? n++ : n - 1; j > 0 && c[j - 1].score < b.score; j--)

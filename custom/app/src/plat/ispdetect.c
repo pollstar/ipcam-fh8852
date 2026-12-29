@@ -1,25 +1,25 @@
 /*
- * ispdetect.c — наблюдать за регистрами детекта входного изображения ISP.
+ * ispdetect.c — watch the ISP input image detection registers.
  *
- * Зачем. Отчёт /proc/driver/isp печатает строки "Detect frame size" и
- * "Detect input size", но вычисляет их ПРЯМО В МОМЕНТ ЧТЕНИЯ из живых
- * регистров железа. Разбор v_seq_show (isp.ko 0x2b7c):
+ * Why. The /proc/driver/isp report prints the lines "Detect frame size" and
+ * "Detect input size", but computes them RIGHT AT THE MOMENT OF READING from live
+ * hardware registers. Analysis of v_seq_show (isp.ko 0x2b7c):
  *
- *   [0x1460]            -> полуслово, делитель строк
- *   [0x1464] >> 16      -> полуслово, делитель кадров
- *   [0x1440+0x24]=0x1464 / делитель -> ширина  ("frame size")
- *   [0x1440+0x28]=0x1468 / делитель -> высота
+ *   [0x1460]            -> half-word, divisor of lines
+ *   [0x1464] >> 16      -> half-word, divisor of frames
+ *   [0x1440+0x24]=0x1464 / divisor -> width  ("frame size")
+ *   [0x1440+0x28]=0x1468 / divisor -> height
  *
- * То есть это не настройка, а ИЗМЕРЕНИЕ: сколько тактов и строк железо
- * реально насчитало на входе. Ноль в высоте означает, что сигнал кадровой
- * синхронизации до блока не доходит.
+ * That is, this is not a setting but a MEASUREMENT: how many clocks and lines the hardware
+ * really counted at the input. A zero height means that the frame sync
+ * signal does not reach the block.
  *
- * Однократное чтение через /proc бесполезно: пробник к тому времени уже
- * завершился и поток остановлен. Поэтому читаем регистры сами, в цикле,
- * пока поток идёт.
+ * A single read via /proc is useless: by that time the probe has already
+ * finished and the stream is stopped. So we read the registers ourselves, in a loop,
+ * while the stream is running.
  *
- * Только чтение, ничего не настраивает: безопасно запускать поверх
- * работающего пробника или стока.
+ * Read only, configures nothing: safe to run on top of a
+ * working probe or stock.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -34,13 +34,13 @@
 #define ISP_REG_PHYS 0xe8400000u
 #define ISP_REG_SIZE 0x3240u
 
-/* Регистры счётчиков входа, названы по разбору v_seq_show. */
-#define R_HCNT_DIV 0x1460u	/* делитель по строкам (полуслово)        */
-#define R_VCNT_DIV 0x1464u	/* верхнее полуслово — делитель по кадрам  */
-#define R_HSIZE    0x1464u	/* то же слово: измеренная ширина          */
-#define R_VSIZE    0x1468u	/* измеренная высота                       */
+/* Input counter registers, named according to the analysis of v_seq_show. */
+#define R_HCNT_DIV 0x1460u	/* divisor for lines (half-word)          */
+#define R_VCNT_DIV 0x1464u	/* upper half-word — divisor for frames   */
+#define R_HSIZE    0x1464u	/* the same word: measured width          */
+#define R_VSIZE    0x1468u	/* measured height                        */
 
-/* Соседние регистры того же блока — чтобы видеть картину целиком. */
+/* Neighbouring registers of the same block — to see the whole picture. */
 static const uint32_t extra[] = {
 	0x1440, 0x1444, 0x1448, 0x144c, 0x1450, 0x1454, 0x1458, 0x145c,
 	0x1460, 0x1464, 0x1468, 0x146c, 0x1470, 0x1474,
@@ -80,7 +80,7 @@ int main(int argc, char **argv)
 		hsz  = *(volatile uint32_t *)(regs + R_HSIZE);
 		vsz  = *(volatile uint32_t *)(regs + R_VSIZE);
 
-		/* Драйвер делит на 1, если делитель нулевой (0x2bec). */
+		/* The driver divides by 1 if the divisor is zero (0x2bec). */
 		w = hsz / (hdiv ? hdiv : 1);
 		h = vsz / (vdiv ? vdiv : 1);
 

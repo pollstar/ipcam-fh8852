@@ -1,22 +1,22 @@
 /*
- * ispoke.c — прочитать или записать отдельный регистр ISP на живом потоке.
+ * ispoke.c — read or write a single ISP register on a live stream.
  *
- * Зачем. Проверять настройку перезапуском пробника нельзя: он заново
- * инициализирует весь ISP, и тогда непонятно, что подействовало — новое
- * значение регистра или сама переинициализация. Приём, который сработал с
- * регистрами сенсора (snsregs w ...), нужен и для ISP: меняем ОДИН регистр
- * у работающего тракта и сразу смотрим на следующий кадр.
+ * Why. A setting can't be checked by restarting the probe: it
+ * initialises the whole ISP anew, and then it is unclear what had the effect — the new
+ * register value or the reinitialisation itself. The technique that worked with
+ * sensor registers (snsregs w ...) is needed for the ISP too: we change ONE register
+ * of a working pipeline and look at the next frame right away.
  *
- * ispdump намеренно оставлен только читающим, чтобы его можно было без
- * опаски запускать поверх стока. Запись живёт здесь, отдельно.
+ * ispdump was deliberately left read-only, so that it can be run on top of
+ * stock without fear. Writing lives here, separately.
  *
- * ВНИМАНИЕ: писать можно только в известные регистры ISP. Произвольные
- * физические адреса не перебирать — обращение по несуществующему адресу
- * вешает шину, и помогает только снятие питания.
+ * ATTENTION: write only to known ISP registers. Don't probe arbitrary
+ * physical addresses — accessing a non-existent address
+ * hangs the bus, and only a power cycle helps.
  *
- *   ispoke <смещение>                 — прочитать
- *   ispoke <смещение> <значение>      — записать и прочитать назад
- *   ispoke <смещение> <значение> ...  — несколько пар за один запуск
+ *   ispoke <offset>                   — read
+ *   ispoke <offset> <value>           — write and read back
+ *   ispoke <offset> <value> ...       — several pairs in one run
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -58,7 +58,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Один аргумент — просто чтение. */
+	/* One argument — just a read. */
 	if (argc == 2) {
 		uint32_t off = (uint32_t)strtoul(argv[1], NULL, 0);
 		if ((off & 3u) || off + 4u > ISP_REG_SIZE) {

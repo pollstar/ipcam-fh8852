@@ -1,15 +1,15 @@
 #!/bin/sh
-# Кто ссылается на строку: поиск по подстроке через Ghidra (headless).
+# Who references a string: search by substring via Ghidra (headless).
 #
-#   custom/tools/ghidra_xrefs.sh <файл> <подстрока> [подстрока...]
+#   custom/tools/ghidra_xrefs.sh <file> <substring> [substring...]
 #
-# Печатает найденные строки и функции, которые на них ссылаются. Удобно,
-# когда надо понять, какой код печатает конкретное сообщение, — а по
-# дизассемблеру этого не видно: строки лежат под метками (.LC55), и
-# objdump показывает только релокацию, без текста.
+# Prints the strings found and the functions that reference them. Handy
+# when you need to understand which code prints a particular message — which the
+# disassembly does not show: the strings lie under labels (.LC55), and
+# objdump shows only the relocation, without the text.
 #
-# Внимание: адреса у Ghidra свои (она применяет базу загрузки), с
-# объектными смещениями objdump они не совпадают. Сверять по именам.
+# Note: Ghidra has its own addresses (it applies a load base), they do not
+# match the object offsets of objdump. Compare by names.
 set -eu
 
 GHIDRA=${GHIDRA:-/opt/ghidra_11.3.1_PUBLIC}

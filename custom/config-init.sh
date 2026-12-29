@@ -1,40 +1,40 @@
 #!/bin/sh
-# Точка входа этой камеры → /tmp/etc/config/init (раздел config, jffs2).
-# Вызывается из /usr/app/run.sh пересобранного appfs перед debug-exit:
+# Entry point of this camera → /tmp/etc/config/init (config partition, jffs2).
+# Called from /usr/app/run.sh of the rebuilt appfs before debug-exit:
 #     if [ -x ${configdir}/init ] ; then ${configdir}/init & fi
-# Правится в записываемом разделе config без перепрошивки.
+# It is edited in the writable config partition without reflashing.
 #
-# Задача точки входа ровно одна: смонтировать карту и запустить с неё
-# ipcam-core/runtime/start.sh в фоне, перенаправив вывод в файл. Вся логика запуска —
-# в start.sh (общая) и start.local.sh (платформенная); сюда она не переезжает,
-# потому что этот файл живёт во флеше и правится тяжелее всего.
-# Граница — ipcam-core/doc/runtime.md → «Точка входа».
+# The entry point has exactly one task: mount the SD card and run from it
+# ipcam-core/runtime/start.sh in the background, redirecting output to a file. All startup logic is
+# in start.sh (common) and start.local.sh (platform-specific); it does not move here,
+# because this file lives in flash and is the hardest to edit.
+# The boundary — ipcam-core/doc/runtime.md → "Entry point".
 #
-# ПУТЬ ОТКАТА БЕЗ ПАЯЛЬНИКА. У V851SE откат — вынуть карту (без неё грузится сток).
-# Здесь хук врезан в appfs и выполняется всегда, поэтому отката «вынуть карту» нет
-# в том же смысле: без карты start.sh просто не найдётся. Отказов предусмотрено три,
-# от мягкого к жёсткому:
-#   1) <карта>/custom/disable — файл-флаг: карта на месте, своё окружение не стартует;
-#   2) нет карты / не монтируется / нет start.sh — выходим молча, камера доходит
-#      до стокового debug-exit (а с ним до telnet), как будто хука нет;
-#   3) ${configdir}/init убрать или снять +x — хук перестаёт вызываться совсем
-#      (правится по telnet, перепрошивка не нужна).
-# Во всех трёх случаях стоковый run.sh продолжается штатно: ipcam не стартует (debug),
-# сеть и telnetd:2360 подняты до хука — то есть камера остаётся доступной.
+# ROLLBACK PATH WITHOUT A SOLDERING IRON. On the V851SE the rollback is to remove the SD card (without it stock boots).
+# Here the hook is cut into appfs and always runs, so there is no "remove the card" rollback
+# in the same sense: without the card start.sh simply will not be found. Three ways to back out are provided,
+# from soft to hard:
+#   1) <card>/custom/disable — flag file: the card is in place, the own environment does not start;
+#   2) no card / does not mount / no start.sh — exit silently, the camera reaches
+#      the stock debug-exit (and with it telnet), as if there were no hook;
+#   3) remove ${configdir}/init or drop its +x — the hook stops being called altogether
+#      (edited over telnet, no reflashing needed).
+# In all three cases the stock run.sh continues normally: ipcam does not start (debug),
+# the network and telnetd:2360 are up before the hook — that is, the camera stays reachable.
 #
-# Этот файл НИЧЕГО не делает с паролями и system_wapper: и то и другое — временные меры,
-# которые ушли отсюда в start.sh (пользователи из etc/passwd.add + dropbear) и в
-# start.local.sh (вендорские процессы). Закрытие вендорских дыр целиком — этап 4.4.
+# This file does NOTHING with passwords or system_wapper: both are temporary measures
+# that moved from here to start.sh (users from etc/passwd.add + dropbear) and to
+# start.local.sh (vendor processes). Closing the vendor holes entirely is stage 4.4.
 
-CUSTOM_DIR=custom                      # каталог своего хозяйства на карте
-SD_DEV=/dev/mmcblk0p1                  # карта: один раздел FAT32 (BUILD.md → «Карта»)
-SD_MNT=/mnt/sdcard                     # куда монтируем (board.mk: пути вида /mnt/sdcard/custom)
+CUSTOM_DIR=custom                      # directory of our own stuff on the SD card
+SD_DEV=/dev/mmcblk0p1                  # SD card: one FAT32 partition (BUILD.md → "SD card")
+SD_MNT=/mnt/sdcard                     # where we mount it (board.mk: paths like /mnt/sdcard/custom)
 LOG=/tmp/custom.log
 
-# Сообщения — в UART: stdout хука уходит в никуда, консоль при отладке единственное, что видно.
-# Отметка времени — через builtin read, а НЕ через `cut -d' ' -f1 /proc/uptime`: хук работает
-# в стоковом окружении, до того как start.sh поставит свой busybox, а в стоковом нет ни cut,
-# ни tr, ни head (проверено на живой камере — с cut в лог шло "[init ]" без времени).
+# Messages go to the UART: the hook's stdout goes nowhere, the console is the only thing visible while debugging.
+# Timestamp — via builtin read, NOT via `cut -d' ' -f1 /proc/uptime`: the hook runs
+# in the stock environment, before start.sh installs its own busybox, and the stock one has no cut,
+# no tr, no head (checked on a live camera — with cut the log showed "[init ]" without the time).
 say() {
     read _up _idle < /proc/uptime 2>/dev/null || _up=?
     msg="[init $_up] $*"
@@ -43,10 +43,10 @@ say() {
     return 0
 }
 
-# ---------- карта ----------
-# Стоковый run.sh карту не монтирует вообще: у вендора это делал ipcam через system_wapper
-# (mount -t vfat /dev/mmcblk0p1), а ipcam мы не запускаем. Поэтому монтируем сами.
-# Узел появляется не мгновенно: mmc-ядро поднимает карту параллельно с run.sh.
+# ---------- SD card ----------
+# The stock run.sh does not mount the card at all: in the vendor setup ipcam did that via system_wapper
+# (mount -t vfat /dev/mmcblk0p1), and we do not run ipcam. So we mount it ourselves.
+# The node does not appear instantly: the mmc core brings up the card in parallel with run.sh.
 if ! grep -q " $SD_MNT " /proc/mounts; then
     n=0
     while [ ! -b $SD_DEV ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
@@ -55,7 +55,7 @@ if ! grep -q " $SD_MNT " /proc/mounts; then
         exit 0
     fi
     mkdir -p $SD_MNT
-    # noatime: карта и так медленная, а записи идут постоянно.
+    # noatime: the card is slow as it is, and writes go on all the time.
     if ! mount -t vfat -o noatime,nodiratime $SD_DEV $SD_MNT 2>/dev/null; then
         say "mount $SD_DEV на $SD_MNT не удался, своё окружение не стартует"
         exit 0
@@ -65,9 +65,9 @@ fi
 
 CUSTOM=$SD_MNT/$CUSTOM_DIR
 
-# ---------- путь отката ----------
-# Файл-флаг рядом со своим хозяйством: карту вынимать не надо, своё не стартует.
-# Создаётся с ПК (вынув карту) или по telnet: touch /mnt/sdcard/custom/disable
+# ---------- rollback path ----------
+# A flag file next to our own stuff: no need to remove the card, the own environment does not start.
+# Created from a PC (with the card removed) or over telnet: touch /mnt/sdcard/custom/disable
 if [ -f $CUSTOM/disable ]; then
     say "есть $CUSTOM/disable — своё окружение выключено"
     exit 0
@@ -78,9 +78,9 @@ if [ ! -f $CUSTOM/start.sh ]; then
     exit 0
 fi
 
-# ---------- запуск ----------
-# В фоне и с перенаправлением: run.sh ждать нас не должен, а stdout хука уходит в никуда.
-# start.sh сам дублирует свои строки в /dev/console.
+# ---------- start ----------
+# In the background with redirection: run.sh must not wait for us, and the hook's stdout goes nowhere.
+# start.sh itself duplicates its lines to /dev/console.
 say "запускаю $CUSTOM/start.sh, лог $LOG"
 sh $CUSTOM/start.sh >> $LOG 2>&1 &
 

@@ -1,23 +1,23 @@
-# Номера ioctl, извлечённые из libdsp.so (OpenIPC, fullhan-osdrv-fh8852v200)
+# ioctl numbers extracted from libdsp.so (OpenIPC, fullhan-osdrv-fh8852v200)
 #
-# Слой FH_* — тонкие обёртки над ioctl: функция кладёт поля структуры в буфер
-# на стеке и зовёт ioctl(fd, <номер>, buf). Поэтому НОМЕР ДАЁТ ТОЧНЫЙ РАЗМЕР
-# структуры: size = (cmd >> 16) & 0x3fff, по правилам _IOWR ядра Linux.
-# Это сильно сокращает реверс: размер известен, остаётся разложить поля.
+# The FH_* layer is thin wrappers over ioctl: the function puts the structure fields into a buffer
+# on the stack and calls ioctl(fd, <number>, buf). Therefore THE NUMBER GIVES THE EXACT SIZE
+# of the structure: size = (cmd >> 16) & 0x3fff, by the _IOWR rules of the Linux kernel.
+# This greatly shortens reverse engineering: the size is known, what remains is to lay out the fields.
 #
-# Как получено (воспроизводится):
+# How it was obtained (reproducible):
 #   arm-linux-gnueabihf-objdump -d libdsp.so > libdsp.dis
-#   из литеральных пулов собраны 32-битные слова, отфильтрованы по
-#   dir in (W,R,RW), 0 < size <= 4096, печатный type
+#   32-bit words were collected from the literal pools, filtered by
+#   dir in (W,R,RW), 0 < size <= 4096, printable type
 #
-# Проверено на FH_VPSS_SetChnAttr: 0xc00c5608 = _IOWR('V',8,12) — и в коде
-# видно ldm r1,{r0,r1} (первые 8 байт структуры) + номер канала = 12 байт.
+# Verified on FH_VPSS_SetChnAttr: 0xc00c5608 = _IOWR('V',8,12) — and in the code
+# one can see ldm r1,{r0,r1} (first 8 bytes of the structure) + channel number = 12 bytes.
 #
-# ВНИМАНИЕ: список собран эвристикой по константам, в нём возможен мусор.
-# Перед использованием сверять с кодом конкретной функции в libdsp.dis.
+# WARNING: the list is collected by a heuristic on constants, it may contain garbage.
+# Before use, check against the code of the specific function in libdsp.dis.
 #
 # type: 'V'=VPSS, 'T'=VENC, 'B'=BGM, 'J'=JPEG, 'M'=motor
-# всего: 185
+# total: 185
 #
 # cmd          dir   size  type   nr
   0x88bd4030   R     2237  @      48

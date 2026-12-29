@@ -1,22 +1,22 @@
-/* Снимки JPEG на /dev/jpeg — см. jpeg_core.c */
+/* JPEG snapshots on /dev/jpeg — see jpeg_core.c */
 #ifndef JPEG_CORE_H
 #define JPEG_CORE_H
 
 #include <stdint.h>
 
 struct jpeg_frame {
-	const uint8_t *data;		/* в буфере кодера, до jpeg_release */
+	const uint8_t *data;		/* in the encoder buffer, until jpeg_release */
 	unsigned len;
 };
 
-/* Канал и буфер под кадры до w x h. jpgfd — открытый /dev/jpeg. */
+/* Channel and buffer for frames up to w x h. jpgfd is an open /dev/jpeg. */
 int  jpeg_up(int jpgfd, unsigned w, unsigned h);
-/* Один снимок с канала VPSS. mpfd — открытый /dev/media_process, quality 1..100, больше — лучше.
- * 0 — снимок в out, вернуть его jpeg_release; 1 — не поместился в буфер, взять качество ниже; -1 — не вышло.
- * После 1 и -1 возвращать нечего. */
+/* One snapshot from a VPSS channel. mpfd is an open /dev/media_process, quality 1..100, higher is better.
+ * 0 — the snapshot is in out, return it with jpeg_release; 1 — did not fit into the buffer, take a lower quality; -1 — failed.
+ * After 1 and -1 there is nothing to return. */
 int  jpeg_shot(int mpfd, unsigned vpss_chn, unsigned quality, struct jpeg_frame *out);
 void jpeg_release(void);
-/* Звать до закрытия каналов VPSS и /dev/jpeg. Без jpeg_up безвредно. */
+/* Call before closing the VPSS channels and /dev/jpeg. Harmless without jpeg_up. */
 void jpeg_down(void);
 
 #endif /* JPEG_CORE_H */

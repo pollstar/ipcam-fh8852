@@ -1,21 +1,21 @@
 #!/tmp/bin/sh
-# svc/mdns.sh — объявление в сети по mDNS (ROADMAP 3.3): камера открывается по имени, http://st426.local. Вызывают start.sh, eth.sh и HTTP API.
+# svc/mdns.sh — network announcement over mDNS (ROADMAP 3.3): the camera opens by name, http://st426.local. Called by start.sh, eth.sh and the HTTP API.
 #
-#   mdns.sh start | restart   по MDNS, HOSTNAME, HTTP_PORT из etc/net.conf и RTSP из app/vrec.conf
+#   mdns.sh start | restart   by MDNS, HOSTNAME, HTTP_PORT from etc/net.conf and RTSP from app/vrec.conf
 #   mdns.sh stop
-#   mdns.sh status            состояние одной строкой JSON
+#   mdns.sh status            state as one line of JSON
 #
-# Демон — mdnsd (github.com/troglobit/mdnsd, тот же, что пакет OpenIPC mdnsd-openipc), статический,
-# с карты: custom/bin/mdnsd, собирает custom/tools/build_mdnsd.sh. Отвечает на запросы A <имя>.local (камера
-# открывается как http://<имя>.local/ из Windows 10+, macOS, iOS, Linux с avahi/systemd-resolved, Android 12+)
-# и объявляет службы DNS-SD: _http._tcp, _rtsp._tcp, _ssh._tcp (их видят avahi-browse, dns-sd, Bonjour Browser).
-# Работает на всех интерфейсах с multicast (eth0, wlan0 в sta и ap); новые интерфейсы и смену адреса находит
-# сам, опрашивая их раз в несколько секунд. Сообщения — в syslog (тег mdnsd).
-# MDNS_UNICAST=1 (по умолчанию) — mdnsd -U: каждый ответ ещё и unicast спросившему. Нужно, когда роутер не
-# пропускает multicast из кабеля в Wi-Fi (ASUS: Windows по Wi-Fi спрашивает, ответ не доходит). 0 — только по RFC.
-# Имя занято другим устройством — mdnsd добавляет к нему суффикс (-2, -3, …), см. syslog.
+# The daemon is mdnsd (github.com/troglobit/mdnsd, the same as the OpenIPC package mdnsd-openipc), static,
+# from the SD card: custom/bin/mdnsd, built by custom/tools/build_mdnsd.sh. Answers A <name>.local queries (the camera
+# opens as http://<name>.local/ from Windows 10+, macOS, iOS, Linux with avahi/systemd-resolved, Android 12+)
+# and announces DNS-SD services: _http._tcp, _rtsp._tcp, _ssh._tcp (seen by avahi-browse, dns-sd, Bonjour Browser).
+# Works on all interfaces with multicast (eth0, wlan0 in sta and ap); it finds new interfaces and address changes
+# itself by polling them every few seconds. Messages go to syslog (tag mdnsd).
+# MDNS_UNICAST=1 (default) — mdnsd -U: each answer is also sent unicast to the asker. Needed when the router does not
+# pass multicast from cable to Wi-Fi (ASUS: Windows asks over Wi-Fi, the answer does not arrive). 0 — RFC only.
+# Name taken by another device — mdnsd adds a suffix to it (-2, -3, …), see syslog.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# CUSTOM не зашивается: берём из окружения (его экспортирует start.sh), иначе — от пути скрипта.
+# CUSTOM is not hard-coded: taken from the environment (start.sh exports it), otherwise from the script path.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in
         */*) _d=${0%/*} ;;
@@ -38,7 +38,7 @@ conf() {
         rm -f /tmp/mdns.conf.$$
     fi
     [ -n "$HOSTNAME" ] || HOSTNAME=$(hostname)
-    # RTSP: vrec слушает rtsp_port (по умолчанию 554, 0 — выключен), путь rtsp_path (по умолчанию stream).
+    # RTSP: vrec listens on rtsp_port (default 554, 0 — off), path rtsp_path (default stream).
     RTSP_PORT=554 RTSP_PATH=stream
     if [ -f $CUSTOM/app/vrec.conf ]; then
         eval "$(tr -d '\r' < $CUSTOM/app/vrec.conf | sed -n \
@@ -49,14 +49,14 @@ conf() {
 
 running() { pidof mdnsd > /dev/null; }
 
-# Файлы служб для mdnsd: одна служба на файл; name не задан — берётся имя хоста (-H), к нему же A-запись.
+# Service files for mdnsd: one service per file; name not set — the host name (-H) is taken, the A record goes to it too.
 services() {
     rm -rf $D
     mkdir -p $D
     [ -n "$HTTP_PORT" ] && printf 'type _http._tcp\nport %s\ntxt path=/\n' "$HTTP_PORT" > $D/http.service
     [ "$RTSP_PORT" != 0 ] && printf 'type _rtsp._tcp\nport %s\ntxt path=/%s\n' "$RTSP_PORT" "$RTSP_PATH" > $D/rtsp.service
     pidof dropbear > /dev/null && printf 'type _ssh._tcp\nport 22\n' > $D/ssh.service
-    # Без единой службы mdnsd не отвечает и на A-запрос имени.
+    # Without a single service mdnsd does not answer the A query for the name either.
     [ -n "$(ls $D)" ] || printf 'type _device-info._tcp\nport 0\ntxt model=st426\n' > $D/device-info.service
 }
 
@@ -79,9 +79,9 @@ do_start() {
     fi
     [ -x $BIN ] || { log "no $BIN"; return 1; }
     services
-    # mdnsd уходит в фон сам, пишет в syslog. TTL пакетов 1 (только своя подсеть) — по умолчанию.
-    # -U (свой патч 0003): ответ ещё и unicast тому, кто спросил — роутер может не пропускать multicast из кабеля в Wi-Fi.
-    if $BIN -H "$HOSTNAME" $([ "$MDNS_UNICAST" = 1 ] && echo -U) $D 9>&-; then   # 9 — блокировка, демону не наследовать
+    # mdnsd goes to the background by itself, writes to syslog. Packet TTL 1 (own subnet only) — by default.
+    # -U (our patch 0003): the answer also goes unicast to the asker — the router may not pass multicast from cable to Wi-Fi.
+    if $BIN -H "$HOSTNAME" $([ "$MDNS_UNICAST" = 1 ] && echo -U) $D 9>&-; then   # 9 is the lock, not to be inherited by the daemon
         log "on as $HOSTNAME.local: $(ls $D | sed 's/\.service//' | tr '\n' ' ' | sed 's/ $//')"
     else
         log "mdnsd FAILED"
@@ -96,7 +96,7 @@ do_status() {
         "$(js "$HOSTNAME.local")" "$(js "$(ls $D 2>/dev/null | sed 's/\.service//' | tr '\n' ' ' | sed 's/ $//')")"
 }
 
-# start/stop под блокировкой: одновременный запуск (start.sh и eth.sh) иначе даёт два демона.
+# start/stop under a lock: a simultaneous launch (start.sh and eth.sh) otherwise gives two daemons.
 lock() { exec 9> /tmp/mdns.lock; flock 9; }
 
 case "$1" in

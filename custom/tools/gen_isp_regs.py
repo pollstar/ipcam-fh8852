@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Извлекает таблицы регистров ISP из дизассемблирования стокового ipcam.
+"""Extracts ISP register tables from the disassembly of the stock ipcam.
 
-Зачем: стоковое приложение настраивает ISP прямой записью регистров по одному
-отображению /dev/mem (0xe8400000, 0x3240) — см. doc/fullhan-api.md, раздел
-«Свой ISP поверх /dev/mem». Константы разбросаны компилятором по парам
-movw/movt и перемешаны с str, поэтому руками их не выписать: здесь
-исполняется линейный участок кода и собираются пары «смещение -> значение».
+Why: the stock application configures the ISP by writing registers directly through one
+/dev/mem mapping (0xe8400000, 0x3240) — see doc/fullhan-api.md, section
+"Own ISP on top of /dev/mem". The compiler has scattered the constants over movw/movt
+pairs and mixed them with str, so they cannot be written out by hand: here
+a straight-line piece of code is executed and "offset -> value" pairs are collected.
 
-    python3 -I custom/tools/gen_isp_regs.py            # записать заголовок
-    python3 -I custom/tools/gen_isp_regs.py --check     # проверить актуальность
+    python3 -I custom/tools/gen_isp_regs.py            # write the header
+    python3 -I custom/tools/gen_isp_regs.py --check     # check that it is up to date
 
-Источник (вне git, см. custom/app/doc/disasm/README.md):
-    custom/app/doc/disasm/ipcam-stock.txt   objdump -dC стокового ipcam
-    custom/app/doc/disasm/ipcam-stock.bin   он же, для чтения литералов
+Source (outside git, see custom/app/doc/disasm/README.md):
+    custom/app/doc/disasm/ipcam-stock.txt   objdump -dC of the stock ipcam
+    custom/app/doc/disasm/ipcam-stock.bin   the same binary, for reading literals
 """
 
 import argparse
@@ -25,75 +25,75 @@ DISASM = os.path.join(ROOT, 'app', 'doc', 'disasm', 'ipcam-stock.txt')
 BINARY = os.path.join(ROOT, 'app', 'doc', 'disasm', 'ipcam-stock.bin')
 OUT = os.path.join(ROOT, 'app', 'src', 'plat', 'isp_regs_stock.h')
 
-# Границы функций в стоке (V1.1.1 17.0.x). Проверять по
+# Function boundaries in stock (V1.1.1 17.0.x). Check against
 # `grep -n '^00[0-9a-f]* <isp_startup_' ipcam-stock.txt`.
 FUNCS = {
     'ispp': (0x356a80, 0x356b94, 'isp_startup_Ispp_Init'),
     'ispf': (0x356ba4, 0x3571d8, 'isp_startup_Ispf_Init'),
 }
 
-# Первый сегмент LOAD: vaddr 0x10000 соответствует смещению 0 в файле.
+# First LOAD segment: vaddr 0x10000 corresponds to file offset 0.
 VA_BASE = 0x10000
 
-# Регистры геометрии кадра ставит isp_set_geometry() из разрешения, а не таблица:
-# в стоке их пишут SetInputPicSize / SetIspPicSize / SetIspPicCut.
+# Frame geometry registers are set by isp_set_geometry() from the resolution, not by the table:
+# in stock they are written by SetInputPicSize / SetIspPicSize / SetIspPicCut.
 GEOMETRY = {0x0d0, 0x130, 0x134, 0x138, 0x144, 0x148, 0x14c,
             0x490, 0x500, 0x504, 0x508}
 
-# Гамма-кривая: хвост Ispf_Init копирует её циклом из .rodata в регистры
-# 0x694..0x890 (128 слов по 4 байта, по два 16-битных отсчёта в слове,
-# младшее полуслово идёт первым). Что слов именно 128, а не 129, проверено
-# монотонностью: 129-е слово в .rodata уже 0x00010007 — чужие данные.
-# Адрес таблицы лежит в .got[0x658]; слот не релоцируется, значение — в файле.
+# Gamma curve: the tail of Ispf_Init copies it in a loop from .rodata into registers
+# 0x694..0x890 (128 words of 4 bytes, two 16-bit samples per word,
+# the low half-word goes first). That there are exactly 128 words, not 129, is verified
+# by monotonicity: the 129th word in .rodata is already 0x00010007 — foreign data.
+# The table address is in .got[0x658]; the slot is not relocated, the value is in the file.
 GAMMA_GOT_SLOT = 0x658
 GAMMA_FIRST_REG = 0x690
 GAMMA_WORDS = 129
 
-# Вторая кривая (LTM/статистика): хвост Ispp_Init, 80 слов из .rodata по
-# .got[0x80c]. Каждое слово идёт в четыре места: как есть в 0x1e00+, и
-# сдвинутое влево на 2 — в 0x1a40+, 0x1b80+, 0x1cc0+. Шаг везде 4 байта.
+# Second curve (LTM/statistics): the tail of Ispp_Init, 80 words from .rodata at
+# .got[0x80c]. Each word goes to four places: as is to 0x1e00+, and
+# shifted left by 2 to 0x1a40+, 0x1b80+, 0x1cc0+. The step is 4 bytes everywhere.
 LTM_GOT_SLOT = 0x80c
 LTM_WORDS = 80
-LTM_REG_RAW = 0x1e00                       # значение без сдвига
-LTM_REGS_SHIFTED = (0x1a40, 0x1b80, 0x1cc0)  # значение << 2
+LTM_REG_RAW = 0x1e00                       # value without shift
+LTM_REGS_SHIFTED = (0x1a40, 0x1b80, 0x1cc0)  # value << 2
 
-# Третья кривая: 0x0b4c..0x0c28, 56 слов из .rodata по .got[0x52c].
-# По два 16-битных отсчёта в слове, младшее полуслово первым; всего 112
-# точек, монотонно УБЫВАЮЩИХ от 1023 до 0 (две другие кривые растут).
+# Third curve: 0x0b4c..0x0c28, 56 words from .rodata at .got[0x52c].
+# Two 16-bit samples per word, low half-word first; 112 points
+# in all, monotonically DECREASING from 1023 to 0 (the other two curves rise).
 #
-# Почему её тут не было. Эмулятор Ispp_Init/Ispf_Init её не видит: сток
-# заполняет этот блок не в них, и в сгенерированной таблице адреса прыгали
-# с 0x0b48 сразу на 0x0c2c. У работающего стока все 56 регистров заполнены,
-# у нас оставались нули — расхождение нашлось сверкой срезов живого стока
-# с нашим прогоном. Это та же ловушка генератора, что раньше дала 11
-# недостающих регистров.
+# Why it was not here. The Ispp_Init/Ispf_Init emulator does not see it: stock
+# fills this block elsewhere, and in the generated table the addresses jumped
+# from 0x0b48 straight to 0x0c2c. On running stock all 56 registers are filled,
+# ours stayed zero — the discrepancy was found by comparing snapshots of live stock
+# with our run. This is the same generator trap that earlier gave 11
+# missing registers.
 #
-# Границу подтверждают три вещи: монотонность всех 112 точек без единого
-# нарушения; 56-е слово 0x00000001 (конец спуска); 57-е слово 0x00020000 —
-# кривая разворачивается вверх, то есть началась следующая таблица.
+# The boundary is confirmed by three things: monotonicity of all 112 points without a single
+# violation; the 56th word 0x00000001 (end of the descent); the 57th word 0x00020000 —
+# the curve turns upward, that is, the next table has begun.
 CURVE3_GOT_SLOT = 0x52c
 CURVE3_FIRST_REG = 0x0b4c
 CURVE3_WORDS = 56
 
-UNKNOWN = object()   # значение, которого эмулятор не знает (чтение регистра и т. п.)
+UNKNOWN = object()   # a value the emulator does not know (a register read etc.)
 
 
 class Rmw:
-    """Значение, прочитанное из регистра ISP и изменённое по битам.
+    """A value read from an ISP register and changed bitwise.
 
-    Сток местами не записывает регистр целиком, а правит в нём биты:
-    ldr -> orr/bic -> str. Записать такое значение таблицей нельзя —
-    исходного мы не знаем, — но можно повторить саму операцию: сбросить
-    биты `clr` и поставить `set`. Эмулятор доводит такие записи до
-    заголовка отдельным списком, вместо того чтобы молча их терять.
+    In places stock does not write a whole register but edits bits in it:
+    ldr -> orr/bic -> str. Such a value cannot be written from a table —
+    we do not know the original — but the operation itself can be repeated: clear
+    the `clr` bits and set the `set` bits. The emulator carries such writes into the
+    header as a separate list instead of silently losing them.
     """
 
     __slots__ = ('src', 'set', 'clr')
 
     def __init__(self, src, bits_set=0, bits_clr=0):
-        self.src = src          # смещение регистра, из которого читали
-        self.set = bits_set     # биты, которые ставятся
-        self.clr = bits_clr     # биты, которые сбрасываются
+        self.src = src          # offset of the register that was read
+        self.set = bits_set     # bits that are set
+        self.clr = bits_clr     # bits that are cleared
 
     def orr(self, v):
         return Rmw(self.src, self.set | v, self.clr & ~v)
@@ -106,13 +106,13 @@ class Rmw:
 
 
 class Emulator:
-    """Исполняет линейный ARM-код: только то, что встречается в этих функциях."""
+    """Executes straight-line ARM code: only what occurs in these functions."""
 
     def __init__(self, image):
         self.image = image
         self.regs = {}
-        self.writes = []      # (смещение, значение)
-        self.skipped = []     # (адрес, причина) — чтобы ничего не терялось молча
+        self.writes = []      # (offset, value)
+        self.skipped = []     # (address, reason) — so that nothing is lost silently
 
     def literal(self, va):
         off = va - VA_BASE
@@ -143,7 +143,7 @@ class Emulator:
             self.regs[a[0]] = (UNKNOWN if v is UNKNOWN or isinstance(v, Rmw)
                                else (~v) & 0xffffffff)
         elif op in ('orr', 'and', 'bic', 'eor', 'add', 'sub', 'lsl', 'lsr', 'mul'):
-            if a[1] == 'pc':                     # PC-относительный адрес данных
+            if a[1] == 'pc':                     # PC-relative data address
                 self.regs[a[0]] = UNKNOWN
                 return
             v1 = self.get(a[1])
@@ -172,10 +172,10 @@ class Emulator:
             if m:
                 self.regs[a[0]] = self.literal(addr + 8 + int(m.group(1)))
                 return
-            # Чтение по базе регистров ISP: запоминаем, откуда, чтобы
-            # поймать правку битов. База — тот же регистр, через который
-            # идут записи; какой именно, эмулятор не знает, поэтому
-            # считаем базой любое [rN, #смещение].
+            # A read from the ISP register base: we remember where from, to
+            # catch bit edits. The base is the same register through which
+            # the writes go; which one exactly the emulator does not know, so
+            # we treat any [rN, #offset] as the base.
             m = re.match(r'\[(\w+),\s*#(\d+)\]$', mem)
             self.regs[a[0]] = Rmw(int(m.group(2))) if m else UNKNOWN
         elif op == 'str':
@@ -215,7 +215,7 @@ def disassembly(path, start, end):
 
 
 def section_offset(path, addr):
-    """Файловое смещение виртуального адреса: по таблице секций, а не на глаз."""
+    """File offset of a virtual address: by the section table, not by eye."""
     import subprocess
     out = subprocess.run(['readelf', '-SW', path], capture_output=True, text=True,
                          check=True).stdout
@@ -234,7 +234,7 @@ def section_offset(path, addr):
 
 
 def gamma_table(image, path):
-    """Гамма-кривая из .rodata — та, что цикл Ispf_Init пишет в 0x694..0x894."""
+    """Gamma curve from .rodata — the one the Ispf_Init loop writes to 0x694..0x894."""
     slot = section_offset(path, 0x5ab000 + GAMMA_GOT_SLOT)
     addr = int.from_bytes(image[slot:slot + 4], 'little')
     if not addr:
@@ -244,11 +244,11 @@ def gamma_table(image, path):
     for i in range(GAMMA_WORDS):
         word = int.from_bytes(image[base + i * 4:base + i * 4 + 4], 'little')
         rows.append((GAMMA_FIRST_REG + i * 4, word))
-    # Кривая обязана расти — кроме последнего слова: там отсчёты
-    # переполняют 16 бит (…fbf1 -> 0x0007), и это законный конец
-    # таблицы, а не ошибка. Проверяем всё, что до него: если растёт
-    # не вся кривая, адрес или длина взяты неверно, и лучше упасть
-    # здесь, чем записать мусор в регистры ISP.
+    # The curve must rise — except for the last word: there the samples
+    # overflow 16 bits (…fbf1 -> 0x0007), and that is the legitimate end of the
+    # table, not an error. We check everything before it: if not the whole
+    # curve rises, the address or length was taken wrong, and it is better to fail
+    # here than to write garbage into the ISP registers.
     samples = []
     for _, word in rows[:-1]:
         samples += [word & 0xffff, word >> 16]
@@ -260,7 +260,7 @@ def gamma_table(image, path):
 
 
 def ltm_table(image, path):
-    """Вторая кривая из .rodata: 80 слов в четыре набора регистров."""
+    """Second curve from .rodata: 80 words into four sets of registers."""
     slot = section_offset(path, 0x5ab000 + LTM_GOT_SLOT)
     addr = int.from_bytes(image[slot:slot + 4], 'little')
     if not addr:
@@ -279,7 +279,7 @@ def ltm_table(image, path):
 
 
 def curve3_table(image, path):
-    """Третья кривая из .rodata: 0x0b4c..0x0c28, монотонно убывает."""
+    """Third curve from .rodata: 0x0b4c..0x0c28, monotonically decreasing."""
     slot = section_offset(path, 0x5ab000 + CURVE3_GOT_SLOT)
     addr = int.from_bytes(image[slot:slot + 4], 'little')
     if not addr:
@@ -289,9 +289,9 @@ def curve3_table(image, path):
     for i in range(CURVE3_WORDS):
         word = int.from_bytes(image[base + i * 4:base + i * 4 + 4], 'little')
         rows.append((CURVE3_FIRST_REG + i * 4, word))
-    # Эта кривая, в отличие от двух других, УБЫВАЕТ. Проверяем всю: если
-    # где-то пошла вверх, значит адрес или длина взяты неверно и дальше
-    # идут чужие данные — лучше упасть здесь, чем записать их в ISP.
+    # Unlike the other two, this curve DECREASES. We check all of it: if it
+    # goes up somewhere, the address or length was taken wrong and foreign data
+    # follows — better to fail here than to write it into the ISP.
     samples = []
     for _, word in rows:
         samples += [word & 0xffff, word >> 16]
@@ -313,14 +313,14 @@ def collect():
             sys.exit(f'в {DISASM} нет кода {symbol} по адресам {start:#x}..{end:#x}')
         emu = Emulator(image)
         emu.run(insns)
-        # последняя запись в один и тот же регистр выигрывает, как и при исполнении
+        # the last write to the same register wins, as in execution
         merged = {}
         for off, val in emu.writes:
             merged[off] = val
         rows = [(o, v) for o, v in sorted(merged.items())
                 if isinstance(v, int) and o not in GEOMETRY]
-        # Правка битов: записать таблицей нельзя, исходного значения не
-        # знаем, зато знаем сами маски — их применяем чтением-модификацией.
+        # Bit edit: cannot be written from a table, we do not know the original
+        # value, but we do know the masks themselves — we apply them by read-modify-write.
         rmw = [(o, v.set, v.clr) for o, v in sorted(merged.items())
                if isinstance(v, Rmw) and o == v.src and (v.set or v.clr)
                and o not in GEOMETRY]
@@ -329,28 +329,28 @@ def collect():
         report[key] = (symbol, len(insns), len(merged), len(rows), emu.skipped)
     addr, rows = gamma_table(image, BINARY)
     tables['gamma'] = rows
-    report['gamma'] = (f'гамма-кривая из .rodata {addr:#x}', 0, len(rows), len(rows), [])
+    report['gamma'] = (f'gamma curve from .rodata {addr:#x}', 0, len(rows), len(rows), [])
     addr, rows = ltm_table(image, BINARY)
     tables['ltm'] = rows
-    report['ltm'] = (f'вторая кривая из .rodata {addr:#x}', 0, len(rows), len(rows), [])
+    report['ltm'] = (f'second curve from .rodata {addr:#x}', 0, len(rows), len(rows), [])
     addr, rows = curve3_table(image, BINARY)
     tables['curve3'] = rows
-    report['curve3'] = (f'третья кривая из .rodata {addr:#x}', 0, len(rows), len(rows), [])
+    report['curve3'] = (f'third curve from .rodata {addr:#x}', 0, len(rows), len(rows), [])
     return tables, report
 
 
 def render(tables, report):
     lines = [
         '/*',
-        ' * isp_regs_stock.h — таблицы регистров ISP, снятые со стокового ipcam.',
+        ' * isp_regs_stock.h — ISP register tables taken from the stock ipcam.',
         ' *',
-        ' * СГЕНЕРИРОВАНО custom/tools/gen_isp_regs.py — руками не править.',
-        ' * Источник: isp_startup_Ispp_Init и isp_startup_Ispf_Init стокового',
-        ' * приложения (ISP V1.1.1 17.0.x), исполненные эмулятором; смещения даны',
-        ' * от отображения 0xe8400000 (см. isp_core.c).',
+        ' * GENERATED by custom/tools/gen_isp_regs.py — do not edit by hand.',
+        ' * Source: isp_startup_Ispp_Init and isp_startup_Ispf_Init of the stock',
+        ' * application (ISP V1.1.1 17.0.x), executed by an emulator; offsets are given',
+        ' * from the 0xe8400000 mapping (see isp_core.c).',
         ' *',
-        ' * Регистры геометрии кадра сюда не входят: их считает isp_set_geometry()',
-        ' * из разрешения, как это делают SetInputPicSize/SetIspPicSize/SetIspPicCut.',
+        ' * Frame geometry registers are not included: isp_set_geometry() computes them',
+        ' * from the resolution, as SetInputPicSize/SetIspPicSize/SetIspPicCut do.',
         ' */',
         '#ifndef ISP_REGS_STOCK_H',
         '#define ISP_REGS_STOCK_H',
@@ -362,14 +362,14 @@ def render(tables, report):
         '\tuint32_t val;',
         '};',
         '',
-        '/* Правка битов поверх текущего значения: сток местами не пишет',
-        ' * регистр целиком, а делает ldr -> orr/bic -> str. Записать такое',
-        ' * таблицей нельзя (исходного значения мы не знаем), зато можно',
-        ' * повторить саму операцию. */',
+        '/* Editing bits on top of the current value: in places stock does not write',
+        ' * a register as a whole but does ldr -> orr/bic -> str. A table can\'t',
+        ' * express this (we don\'t know the initial value), but we can',
+        ' * repeat the operation itself. */',
         'struct isp_reg_rmw {',
         '\tuint32_t off;',
-        '\tuint32_t set;\t/* биты поставить */',
-        '\tuint32_t clr;\t/* биты сбросить */',
+        '\tuint32_t set;\t/* bits to set */',
+        '\tuint32_t clr;\t/* bits to clear */',
         '};',
         '',
     ]
@@ -378,14 +378,14 @@ def render(tables, report):
              'curve3': 'isp_curve3_regs'}
     for key in ('ispp', 'ispf', 'gamma', 'ltm', 'curve3'):
         symbol, _, _, kept, _ = report[key]
-        lines += [f'/* {symbol}: {kept} регистров */',
+        lines += [f'/* {symbol}: {kept} registers */',
                   f'static const struct isp_reg_init {names[key]}[] = {{']
         for off, val in tables[key]:
             lines.append(f'\t{{ 0x{off:04x}, 0x{val:08x} }},')
         lines += ['};', '']
         rmw = tables.get(key + '_rmw')
         if rmw:
-            lines += [f'/* {symbol}: {len(rmw)} правок битов поверх текущего */',
+            lines += [f'/* {symbol}: {len(rmw)} bit edits on top of the current value */',
                       f'static const struct isp_reg_rmw {names[key]}_rmw[] = {{']
             for off, bset, bclr in rmw:
                 lines.append(f'\t{{ 0x{off:04x}, 0x{bset:08x}, 0x{bclr:08x} }},')

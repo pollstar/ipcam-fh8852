@@ -1,144 +1,146 @@
-# Стоковая прошивка и железо: справочник
+**English** | [Русский](stock-firmware.ru.md)
 
-Что известно о камерах ST426 и ST515 (Fullhan FH8852V201): загрузка, разделы, модули ядра, сенсор, моторы,
-память, тулчейны. Получено из дампа флеша, консоли UART и разбора бинарников. С чего начать, что делает проект
-и как его повторить — в [README](../README.md) и [BUILD.md](../BUILD.md).
+# Stock firmware and hardware: reference
 
-`dump/` в тексте — дамп вашей камеры на вашем ПК. В репозиторий он не входит.
+What is known about the ST426 and ST515 cameras (Fullhan FH8852V201): boot, partitions, kernel modules, sensor, motors,
+memory, toolchains. Obtained from the flash dump, the UART console and analysis of the binaries. Where to start, what the project does
+and how to reproduce it — in the [README](../README.md) and [BUILD.md](../BUILD.md).
 
-- [Загрузка](#загрузка): U-Boot, разделы, развилка `bootcmd`, запись env
-- [Доступ root](#доступ-root)
-- [Запуск приложения](#запуск-приложения-appfs-usrapp): `run.sh`, `system_wapper`, watchdog
-- [Стоковые модули ядра](#стоковые-модули-ядра-appfsdriver): моторы, карта памяти, сенсор
-- [Параметры железа из стокового `config`](#параметры-железа-из-стокового-config)
-- [Чего нет в стоковом busybox](#чего-нет-в-стоковом-busybox)
-- [Тулчейны и ABI](#тулчейны-и-abi)
-- [Прежний способ: файл `debug` и хук `config/init`](#прежний-способ-файл-debug-и-хук-configinit)
+`dump/` in the text is a dump of your camera on your PC. It is not part of the repository.
 
-Устройство стокового приложения — [stock-architecture.md](../custom/app/doc/stock-architecture.md),
-интерфейсы драйверов — [fullhan-api.md](../custom/app/doc/fullhan-api.md).
+- [Boot](#boot): U-Boot, partitions, the `bootcmd` fork, writing env
+- [Root access](#root-access)
+- [Application startup](#application-startup-appfs-usrapp): `run.sh`, `system_wapper`, watchdog
+- [Stock kernel modules](#stock-kernel-modules-appfsdriver): motors, memory card, sensor
+- [Hardware parameters from the stock `config`](#hardware-parameters-from-the-stock-config)
+- [What the stock busybox lacks](#what-the-stock-busybox-lacks)
+- [Toolchains and ABI](#toolchains-and-abi)
+- [The old method: the `debug` file and the `config/init` hook](#the-old-method-the-debug-file-and-the-configinit-hook)
 
-## Загрузка
+How the stock application is built — [stock-architecture.md](../custom/app/doc/stock-architecture.md),
+driver interfaces — [fullhan-api.md](../custom/app/doc/fullhan-api.md).
 
-- **BootROM → U-Boot 2010.06** (Fullhan, сборка 16.03.2026).
-- `bootdelay=1`, autoboot **прерывается** нажатием пробела или Ctrl+C (в отличие от cv610).
-- `bootcmd` проекта: `fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000; bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`.
-  Стоковый был `bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`
-  (он сохранён в `dump/mtd_uboot.bin` для отката). Развилка «карта → своё, нет карты → сток»
-  работает сама — см. «Развилка `bootcmd`» ниже.
-- `bootupdate 3` при старте ищет на SD файлы `recovery.ini` и `WS03T.recovery`. `product=WS03T`.
-  **Разобран по дампу U-Boot** (Ghidra, база `0xa07f7800`, функция `bootupdate` @ `0xa0808d98`,
-  SD-ветка @ `0xa0808a24`; разбор — `custom/app/doc/disasm/c/uboot_*.c`, вне git). Это **НЕ
-  загрузчик с карты, а прошивальщик NOR-флеша**. Итог для нашей задачи — см. ниже «Загрузка
-  с карты: почему нельзя».
-- Ядро **Linux 4.9.129**, gcc 6.5 uclibc, `Machine: FH8852V201`, uImage (ядро сжато xz).
-- rootfs — **встроенный в ядро initramfs** (busybox). Отдельного раздела rootfs во флеше нет,
-  поэтому `/etc/passwd` не ищется в дампе напрямую.
+## Boot
 
-### Цепочка старта
+- **BootROM → U-Boot 2010.06** (Fullhan, build of 16.03.2026).
+- `bootdelay=1`, autoboot **is interrupted** by pressing space or Ctrl+C (unlike cv610).
+- The project's `bootcmd`: `fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000; bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`.
+  The stock one was `bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`
+  (it is saved in `dump/mtd_uboot.bin` for rollback). The fork "card → own system, no card → stock"
+  works by itself — see "The `bootcmd` fork" below.
+- `bootupdate 3` at startup looks on the SD for the files `recovery.ini` and `WS03T.recovery`. `product=WS03T`.
+  **Analysed from the U-Boot dump** (Ghidra, base `0xa07f7800`, function `bootupdate` @ `0xa0808d98`,
+  SD branch @ `0xa0808a24`; analysis — `custom/app/doc/disasm/c/uboot_*.c`, outside git). This is **NOT
+  a bootloader from the card but a NOR flash writer**. The outcome for our task — see below, "Booting
+  from the card: why it is impossible".
+- Kernel **Linux 4.9.129**, gcc 6.5 uclibc, `Machine: FH8852V201`, uImage (the kernel is xz-compressed).
+- rootfs is an **initramfs built into the kernel** (busybox). There is no separate rootfs partition in flash,
+  which is why `/etc/passwd` cannot be found in the dump directly.
+
+### Startup chain
 
 `/init -> sbin/init` (busybox 1.26.2 init) → `/etc/inittab`:
-`::sysinit:/etc/init.d/rcS` и `ttyS0::respawn:/bin/login`. Строка `::askfirst:-/bin/sh`
-закомментирована, `getty` в rootfs нет, `login` — апплет busybox. Поэтому при штатной загрузке
-на UART будет только `login:` с неизвестным паролем (обход — «Штатная загрузка с shell» ниже).
+`::sysinit:/etc/init.d/rcS` and `ttyS0::respawn:/bin/login`. The line `::askfirst:-/bin/sh`
+is commented out, there is no `getty` in the rootfs, `login` is a busybox applet. So with a normal boot
+the UART will show only `login:` with an unknown password (workaround — "Normal boot with a shell" below).
 `/etc/init.d/rcS`:
 
-1. `hostname IPCam`, `mount -a` по `/etc/fstab`: proc, sysfs и **tmpfs на `/dev`, `/tmp`, `/var`**.
-2. `S01udev`: `udevd -d` + `udevstart` создают узлы в tmpfs-`/dev` (mdev не используется);
-   `S03network`: только `lo`.
-3. **`mount -t squashfs /dev/mtdblock2 /usr/app`** — appfs монтируется напрямую с mtdblock
-   (без loop), номер 2 верен только при `mtdparts` из U-Boot (см. ниже).
-4. `/usr/app/run.sh &` (см. «Запуск приложения»).
+1. `hostname IPCam`, `mount -a` per `/etc/fstab`: proc, sysfs and **tmpfs on `/dev`, `/tmp`, `/var`**.
+2. `S01udev`: `udevd -d` + `udevstart` create the nodes in the tmpfs `/dev` (mdev is not used);
+   `S03network`: `lo` only.
+3. **`mount -t squashfs /dev/mtdblock2 /usr/app`** — appfs is mounted directly from mtdblock
+   (without loop), number 2 is correct only with the `mtdparts` from U-Boot (see below).
+4. `/usr/app/run.sh &` (see "Application startup").
 
-`/nfsroot` — пустой каталог (точка монтирования для отладки по NFS, в скриптах не используется).
-В ядре есть `squashfs`, `jffs2`, `vfat`, `nfs`, `devpts`; `/proc/config.gz` нет.
+`/nfsroot` is an empty directory (a mount point for debugging over NFS, not used in the scripts).
+The kernel has `squashfs`, `jffs2`, `vfat`, `nfs`, `devpts`; there is no `/proc/config.gz`.
 
-> **Осторожно с `mtdparts` в live-shell.** Без `mtdparts=` в bootargs ядро берёт свою
-> встроенную разметку: `bootstrap` 256K, `uboot-env` 64K, `uboot` 256K, `kernel` 4M,
-> `rootfs` (обрезан до 0x370000), `app` (отключён). Тогда `mtdblock2` — это **не** appfs,
-> а кусок с U-Boot. Чтобы работать с разделами (монтировать appfs/config, писать `debug`),
-> нужно передавать в bootargs штатное
+> **Careful with `mtdparts` in a live shell.** Without `mtdparts=` in bootargs the kernel takes its own
+> built-in layout: `bootstrap` 256K, `uboot-env` 64K, `uboot` 256K, `kernel` 4M,
+> `rootfs` (truncated to 0x370000), `app` (disabled). Then `mtdblock2` is **not** appfs
+> but a piece with U-Boot. To work with the partitions (mount appfs/config, write `debug`),
+> you have to pass the standard one in bootargs
 > `mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)`.
 
-### Разметка флеша (`mtdparts`)
+### Flash layout (`mtdparts`)
 
 ```
 spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)
 ```
 
-| Раздел | Смещение | Размер | Содержимое |
+| Partition | Offset | Size | Contents |
 |---|---|---|---|
-| uboot  | `0x000000` | 256K  | загрузчик Fullhan |
-| kernel | `0x040000` | 2304K | uImage (Linux 4.9.129 + встроенный initramfs) |
-| appfs  | `0x280000` | 5056K | SquashFS (xz), монтируется в `/usr/app` |
-| config | `0x770000` | 512K  | JFFS2 (`mtdblock3`): настройки Tuya, сеть, PTZ |
-| data   | `0x7f0000` | 64K   | почти пустой |
+| uboot  | `0x000000` | 256K  | Fullhan bootloader |
+| kernel | `0x040000` | 2304K | uImage (Linux 4.9.129 + built-in initramfs) |
+| appfs  | `0x280000` | 5056K | SquashFS (xz), mounted at `/usr/app` |
+| config | `0x770000` | 512K  | JFFS2 (`mtdblock3`): Tuya settings, network, PTZ |
+| data   | `0x7f0000` | 64K   | almost empty |
 
-### Загрузка с карты через BootROM/`bootupdate` — почему НЕ так (разбор)
+### Booting from the card via BootROM/`bootupdate` — why NOT this way (analysis)
 
-Проверялась идея «сделать карту загрузочной на уровне BootROM/прошивальщика». Так **нельзя** —
-разбор ниже. Рабочее разделение «карта → своё» сделано иначе, через U-Boot env (`bootcmd`) —
-см. «Развилка `bootcmd`» ниже.
+The idea of "making the card bootable at the level of BootROM/the flash writer" was checked. It **cannot** be done —
+analysis below. A working split "card → own system" is made differently, through the U-Boot env (`bootcmd`) —
+see "The `bootcmd` fork" below.
 
-**1. BootROM грузит только из NOR-флеша.** На UART при старте: `ROM: Use nor flash`. BootROM
-аппаратно (strap-пины чипа, заданы на производстве) читает первичный загрузчик из SPI-NOR по
-фиксированному адресу и на SD за ним не смотрит. Перенести сам U-Boot на карту и стартовать с
-неё нельзя — это не настраивается, и дамп BootROM тут не помог бы (менять его мы не можем).
+**1. BootROM boots only from NOR flash.** On UART at startup: `ROM: Use nor flash`. BootROM
+in hardware (the chip's strap pins, set at the factory) reads the primary bootloader from SPI NOR at
+a fixed address and does not look for it on the SD. U-Boot itself cannot be moved to the card and started from
+it — this is not configurable, and a BootROM dump would not help here (we cannot change it).
 
-**2. `bootupdate 3` — это прошивальщик флеша, а не загрузчик с карты.** Разобран по дампу
-(`dump/mtd_uboot.bin`, Ghidra, база `0xa07f7800`). Аргумент `3` — битовая маска: бит 0 —
-сетевое обновление (TFTP/BOOTP), бит 1 — обновление с SD. SD-ветка (`bootupdate` @ `0xa0808d98`
+**2. `bootupdate 3` is a flash writer, not a bootloader from the card.** Analysed from the dump
+(`dump/mtd_uboot.bin`, Ghidra, base `0xa07f7800`). The argument `3` is a bit mask: bit 0 —
+network update (TFTP/BOOTP), bit 1 — update from SD. The SD branch (`bootupdate` @ `0xa0808d98`
 → `FUN_a0808a24` @ `0xa0808a24`):
 
-- берёт env `product` (=`WS03T`), ищет на SD (FAT, mmc 0:1 или 0:2) файл `WS03T.recovery`
-  (ручной) или `WS03T.recovery.auto` (авто) и `recovery.ini` с ключами `config=1`/`custom=1`;
-- образ начинается заголовком **`HUFH`** (0x220 байт): сигнатура, имя продукта, строка `flash`,
-  строка `uboot`, длина, CRC, затем тело под XOR-ключом (16 байт @ `0xa0826d19`);
-- проверив CRC (`file check sum is invalid`), **стирает и переписывает разделы NOR-флеша**:
-  `FUN_a0808184` = flash erase, `FUN_a0808904` = flash write блоками 64K через vtable
-  SPI-флеша (`+0x14` write, `+0x18` erase). Разделы — те, что указаны в `recovery.ini`.
+- takes env `product` (=`WS03T`), looks on the SD (FAT, mmc 0:1 or 0:2) for the file `WS03T.recovery`
+  (manual) or `WS03T.recovery.auto` (auto) and `recovery.ini` with the keys `config=1`/`custom=1`;
+- the image starts with a **`HUFH`** header (0x220 bytes): signature, product name, string `flash`,
+  string `uboot`, length, CRC, then the body under an XOR key (16 bytes @ `0xa0826d19`);
+- having checked the CRC (`file check sum is invalid`), it **erases and rewrites NOR flash partitions**:
+  `FUN_a0808184` = flash erase, `FUN_a0808904` = flash write in 64K blocks through the SPI flash
+  vtable (`+0x14` write, `+0x18` erase). The partitions are those listed in `recovery.ini`.
 
-То есть механизм **пишет во флеш и перезагружается** (`reset` в конце при успехе), а не грузит
-ядро с карты в RAM. Использовать его для «загрузки своего с карты» нельзя: он заменил бы сток
-во флеше насовсем (и это запись в флеш — риск кирпича), а не дал бы временный режим «с картой».
+That is, the mechanism **writes to flash and reboots** (`reset` at the end on success), and does not load
+a kernel from the card into RAM. It cannot be used to "boot our own system from the card": it would replace stock
+in flash for good (and this is a flash write — a risk of bricking), rather than give a temporary "with the card" mode.
 
-**Проверено экспериментом.** Гипотеза «`Use nor flash` — это итог ненахождения
-на карте, подсунем карту с 2BL — пойдёт с неё» опровергнута на живом железе. 2BL-образ
-(`dump/mtd_uboot.bin`, заголовок `2BL*OABD`) записан RAW в начало отдельной SD (`dd ... seek=0`),
-карта вставлена в камеру. На UART BootROM **сразу** печатает `ROM: Use nor flash` и грузит U-Boot
-из NOR, карту игнорируя (U-Boot её потом видит: `SD: Ver:2.0 ... 125GB`). То есть BootROM на SD
-за первичным загрузчиком не смотрит вовсе; выбор источника жёсткий (strap/mask-ROM). Путь
-«загрузочная карта» закрыт. Флеш и рабочая карта при тесте не затронуты.
+**Verified by experiment.** The hypothesis "`Use nor flash` is the result of not finding it
+on the card, slip in a card with a 2BL and it will boot from it" was disproved on live hardware. The 2BL image
+(`dump/mtd_uboot.bin`, header `2BL*OABD`) was written RAW to the start of a separate SD (`dd ... seek=0`),
+the card was inserted into the camera. On UART BootROM **immediately** prints `ROM: Use nor flash` and boots U-Boot
+from NOR, ignoring the card (U-Boot sees it later: `SD: Ver:2.0 ... 125GB`). That is, BootROM does not look for
+a primary bootloader on the SD at all; the choice of source is rigid (strap/mask ROM). The
+"bootable card" path is closed. The flash and the working card were not affected by the test.
 
-**Вывод.** Ни BootROM, ни `bootupdate`, ни 2BL-карта не дают «грузиться с карты». Настоящее
-разделение «карта → своё, нет карты → сток» достижимо только через **U-Boot env (`bootcmd`)** —
-развилка там, до ядра, где сток и своё не сталкиваются.
+**Conclusion.** Neither BootROM, nor `bootupdate`, nor a 2BL card makes it possible to "boot from the card". A real
+split "card → own system, no card → stock" is achievable only through the **U-Boot env (`bootcmd`)** —
+the fork is there, before the kernel, where stock and our own system do not collide.
 
-### Раскладка U-Boot env (разобрана по дампу)
+### U-Boot env layout (analysed from the dump)
 
-- **env-раздел: 4 КБ (`0x1000`) по смещению `0x3f000`** внутри раздела `uboot` (не 64K @ 0x40000 —
-  та «uboot-env» из встроенной разметки ЯДРА; реальный `CONFIG_ENV_*` U-Boot иной). CRC сходится
-  именно на размере 0x1000 (`zlib.crc32` данных после 4-байтного заголовка).
-- Формат: `[crc32 LE, 4 байта][key=value\0 key=value\0 ... \0\0][0xff-паддинг до 4K]`.
-- Правка env = пересчитать CRC и записать блок 4K на `0x3f000`. Отрабатывать в RAM через
-  `setenv`/`run` по UART (флеш не трогая), но финальная запись — **НЕ `saveenv`** (он на этом
-  флеше молча не пишет), а `flashcp` из Linux — см. «Запись env во флеш» ниже.
-- Стоковый env:
+- **env partition: 4 KB (`0x1000`) at offset `0x3f000`** inside the `uboot` partition (not 64K @ 0x40000 —
+  that "uboot-env" is from the KERNEL's built-in layout; U-Boot's real `CONFIG_ENV_*` is different). The CRC matches
+  exactly at size 0x1000 (`zlib.crc32` of the data after the 4-byte header).
+- Format: `[crc32 LE, 4 bytes][key=value\0 key=value\0 ... \0\0][0xff padding up to 4K]`.
+- Editing env = recompute the CRC and write the 4K block at `0x3f000`. Try it out in RAM through
+  `setenv`/`run` over UART (without touching flash), but the final write is **NOT `saveenv`** (on this
+  flash it silently does not write) but `flashcp` from Linux — see "Writing env to flash" below.
+- Stock env:
   - `bootcmd=bootupdate 3;sf probe 0;sf read 0xa1000000 0x40000 0x240000;bootm 0xa1000000`
   - `bootargs=mem=38400K console=ttyS0,115200 quiet mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)`
-  - `bootdelay=1`, `product=WS03T`, сетевые (`ethaddr`/`ipaddr`/`serverip`), `phymode=RMII`.
+  - `bootdelay=1`, `product=WS03T`, network ones (`ethaddr`/`ipaddr`/`serverip`), `phymode=RMII`.
 
-Разборы: `custom/app/doc/disasm/c/uboot_bootupdate_annotated.c`, `uboot_sd_recovery.c` (вне git).
+Analyses: `custom/app/doc/disasm/c/uboot_bootupdate_annotated.c`, `uboot_sd_recovery.c` (outside git).
 
-### Развилка `bootcmd`: карта → своё, нет карты → сток
+### The `bootcmd` fork: card → own system, no card → stock
 
-Механизм доведён до рабочего и записан во флеш. После reboot U-Boot сам читает наш `bootcmd`
-из env → `boot.scr` с карты → наш initramfs → наше окружение (без стокового ipcam и вендорских
-дыр). Без карты `fatload boot.scr` сбоит и цепочка уходит в чистый сток. Проверено по SSH:
-с картой — `ipcam`/`system_wapper`/`telnetd` НЕ запущены, `appfs` не смонтирован, `cmdline` без
-`quiet` (= загрузка через наш `boot.scr`), работают наш dropbear:22 и httpd:80.
+The mechanism has been brought to working order and written to flash. After a reboot U-Boot itself reads our `bootcmd`
+from env → `boot.scr` from the card → our initramfs → our environment (without the stock ipcam and vendor
+holes). Without the card `fatload boot.scr` fails and the chain goes to pure stock. Verified over SSH:
+with the card — `ipcam`/`system_wapper`/`telnetd` are NOT running, `appfs` is not mounted, `cmdline` is without
+`quiet` (= booted through our `boot.scr`), our dropbear:22 and httpd:80 are working.
 
-Собранный `boot.scr` (в КОРНЕ карты, исходник — `custom/boot/boot.cmd`):
+The built `boot.scr` (in the ROOT of the card, source — `custom/boot/boot.cmd`):
 
 ```
 echo '=== ST426 boot.scr: karta -> svoe ==='
@@ -149,81 +151,81 @@ fatload mmc 0:1 0xa2000000 uRamdisk_prod
 bootm 0xa1000000 0xa2000000
 ```
 
-**ВАЖНО по формату `boot.scr`:** этот U-Boot **НЕ понимает `#`-комментарии** в скрипте
-(`Unknown command '#'` прерывает `source`) — в `boot.cmd` комментариев быть не должно. И `&&`
-не поддерживается (простой парсер) — только `;`.
+**IMPORTANT about the `boot.scr` format:** this U-Boot **does NOT understand `#` comments** in a script
+(`Unknown command '#'` aborts `source`) — there must be no comments in `boot.cmd`. And `&&`
+is not supported (simple parser) — only `;`.
 
-**Образ для ветки «своё» — `uRamdisk_prod`** (на карте). Стоковое ядро из NOR + внешний
-initramfs с карты. Собран из снятого стокового rootfs + подменённый `/etc/init.d/rcS`
-(монтирует карту и запускает `custom/start.sh` вместо стокового `run.sh`/`ipcam`; `/init`
-оставлен стоковым busybox, поэтому inittab с `login` на ttyS0 жив). Критично: initramfs
-сжимать **xz со словарём 1MiB** (`xz --check=crc32 --lzma2=preset=9e,dict=1MiB`), затем
-`mkimage -A arm -O linux -T ramdisk -C none`. Ядро этого образа **без CONFIG_RD_GZIP**
-(gzip → `compression method gzip not configured`), а большой словарь xz → `XZ decompressor
-ran out of memory` + panic. Всё это делает
+**The image for the "own system" branch is `uRamdisk_prod`** (on the card). Stock kernel from NOR + an external
+initramfs from the card. Built from the extracted stock rootfs + a replaced `/etc/init.d/rcS`
+(it mounts the card and runs `custom/start.sh` instead of the stock `run.sh`/`ipcam`; `/init`
+is left as the stock busybox, so the inittab with `login` on ttyS0 is alive). Critical: the initramfs
+must be compressed with **xz with a 1MiB dictionary** (`xz --check=crc32 --lzma2=preset=9e,dict=1MiB`), then
+`mkimage -A arm -O linux -T ramdisk -C none`. The kernel of this image is **without CONFIG_RD_GZIP**
+(gzip → `compression method gzip not configured`), and a large xz dictionary → `XZ decompressor
+ran out of memory` + panic. All of this is done by
 [custom/boot/build.sh](../custom/boot/build.sh).
 
-Что выяснено про парсер этого U-Boot:
+What has been found out about this U-Boot's parser:
 
-- приглашение — `U-Boot> `; autoboot прерывается клавишей в окне `bootdelay=1` (нужен рабочий TX!);
-- `U-Boot` простой (НЕ hush): **нет `if/then`, нет `&&`, не раскрывается `$?`**; команды — через `;`;
-- **сбой команды НЕ прерывает цепочку `;`** — следующая всё равно выполняется (проверено: `fatload`
-  несуществующего файла → дальше `echo` отработал);
-- `fatls mmc 0:1` и `fatload mmc 0:1 <addr> <файл>` читают нашу карту (FAT p1) — работает;
-- `source <addr>` по невалидному образу безопасно сбоит (`Wrong image format`) и идёт дальше;
-- `mmcinfo`: карта видна как `FH_MMC`, SD 2.0, 125 GB.
+- the prompt is `U-Boot> `; autoboot is interrupted by a key within the `bootdelay=1` window (a working TX is needed!);
+- the `U-Boot` one is simple (NOT hush): **no `if/then`, no `&&`, `$?` is not expanded**; commands are separated by `;`;
+- **a failed command does NOT abort a `;` chain** — the next one is executed anyway (verified: `fatload`
+  of a nonexistent file → the following `echo` ran);
+- `fatls mmc 0:1` and `fatload mmc 0:1 <addr> <file>` read our card (FAT p1) — works;
+- `source <addr>` on an invalid image fails safely (`Wrong image format`) and goes on;
+- `mmcinfo`: the card is seen as `FH_MMC`, SD 2.0, 125 GB.
 
-Отсюда рабочая конструкция (НЕ использует `if`/`&&`, опирается на «сбой не рвёт цепочку»):
+Hence the working construction (does NOT use `if`/`&&`, relies on "a failure does not break the chain"):
 
 ```
 bootsd = fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000
 bootcmd = run bootsd; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000
 ```
 
-- **карта с `boot.scr`**: `fatload` ок → `source` исполняет скрипт → он грузит своё ядро (`bootm`),
-  и управление в сток НЕ возвращается;
-- **нет карты / нет `boot.scr`**: `fatload` сбоит, `source` по мусору сбоит, цепочка доходит до
-  стокового `sf read`+`bootm` → **чистый сток**.
+- **card with `boot.scr`**: `fatload` ok → `source` executes the script → it loads its own kernel (`bootm`),
+  and control does NOT return to stock;
+- **no card / no `boot.scr`**: `fatload` fails, `source` on garbage fails, the chain reaches
+  the stock `sf read`+`bootm` → **pure stock**.
 
-Проверено прямым прогоном `run bc` без `boot.scr`: `Unable to read "boot.scr"` → `Wrong image
-format` → `## Booting kernel ... Starting kernel` — ушло в сток, как и задумано.
+Verified by a direct run of `run bc` without `boot.scr`: `Unable to read "boot.scr"` → `Wrong image
+format` → `## Booting kernel ... Starting kernel` — it went to stock, as intended.
 
-`boot.scr` собирается на хосте: `mkimage -A arm -O linux -T script -C none -a 0 -e 0 -d boot.cmd boot.scr`
-(нужен `u-boot-tools`).
+`boot.scr` is built on the host: `mkimage -A arm -O linux -T script -C none -a 0 -e 0 -d boot.cmd boot.scr`
+(`u-boot-tools` is needed).
 
-### Запись env во флеш: защита — в коде U-Boot, не аппаратный WP#
+### Writing env to flash: the protection is in the U-Boot code, not a hardware WP#
 
-`saveenv` из U-Boot **молча не работает**: печатает `Saving Environment... Erasing SPI flash...`
-и возвращает приглашение, но ничего не пишет (U-Boot 2010 не проверяет код возврата erase).
-`sf erase` падает с `SPI flash erase failed` на **любом** адресе; `sf protect off` пишет
-статусный регистр (`cmd:0x1, val:0x0`), но erase всё равно не идёт. Поначалу похоже на
-аппаратный WP#-пин.
+`saveenv` from U-Boot **silently does not work**: it prints `Saving Environment... Erasing SPI flash...`
+and returns the prompt, but writes nothing (U-Boot 2010 does not check the return code of erase).
+`sf erase` fails with `SPI flash erase failed` at **any** address; `sf protect off` writes
+the status register (`cmd:0x1, val:0x0`), but erase still does not go through. At first it looks like
+a hardware WP# pin.
 
-**На деле WP# НЕ активен.** Если бы он был — не писались бы `config`/`appfs` из Linux, а они
-пишутся (jffs2 config монтируется rw, запись проверена; `appfs`/`config` менялись между дампами).
-Значит защита — **в коде U-Boot** (команда `sf` с `SW:WR, HW:RO`), а не в железе. Из рабочего
-Linux раздел `uboot` (`mtd0`) пишется штатно через mtd.
+**In fact WP# is NOT active.** If it were, `config`/`appfs` could not be written from Linux, yet they
+are (the jffs2 config is mounted rw, writing verified; `appfs`/`config` changed between dumps).
+So the protection is **in the U-Boot code** (the `sf` command with `SW:WR, HW:RO`), not in hardware. From a running
+Linux the `uboot` partition (`mtd0`) is written normally through mtd.
 
-**Как записан наш `bootcmd`** (из Linux, НЕ `saveenv`):
+**How our `bootcmd` was written** (from Linux, NOT `saveenv`):
 
-1. снять `mtd0` (`base64 /dev/mtd0` по SSH, dropbear без scp);
-2. в копии заменить env-блок `@0x3f000` (4K): тело `key=value\0...\0\0` + `0xff`-добивка,
-   пересчитать CRC32 (LE, zlib) по телу, положить в первые 4 байта. Всё вне env-блока — байт-в-байт
-   как было (env делит 64K-блок `0x30000` с кодом U-Boot, но перезаписывается тем же содержимым);
-3. залить на камеру и `flashcp -v mtd0_newenv.bin /dev/mtd0` — erase+write+verify, md5 сверить.
+1. read `mtd0` (`base64 /dev/mtd0` over SSH, dropbear has no scp);
+2. in the copy replace the env block `@0x3f000` (4K): body `key=value\0...\0\0` + `0xff` padding,
+   recompute the CRC32 (LE, zlib) over the body, put it into the first 4 bytes. Everything outside the env block is byte for byte
+   as it was (env shares the 64K block `0x30000` with U-Boot code, but that is rewritten with the same content);
+3. upload to the camera and `flashcp -v mtd0_newenv.bin /dev/mtd0` — erase+write+verify, compare md5.
 
-⚠️ `sf probe 0 0 0` (с аргументами режима) **вешает U-Boot намертво** — только `sf probe 0`.
+⚠️ `sf probe 0 0 0` (with mode arguments) **hangs U-Boot hard** — only `sf probe 0`.
 
-**Откат** к стоковой загрузке: `flashcp` обратно `dump/mtd_uboot.bin` (стоковый env), либо
-весь флеш программатором из полного дампа.
+**Rollback** to the stock boot: `flashcp` `dump/mtd_uboot.bin` back (stock env), or
+the whole flash with a programmer from the full dump.
 
-## Доступ root
+## Root access
 
-Стоковый вход по UART неудобен: на `ttyS0` висит `/bin/login` (`IPCam login:`), но приложение
-Tuya непрерывно спамит в консоль, а пароль root неизвестен (хеш см. ниже).
+The stock entry over UART is inconvenient: `/bin/login` hangs on `ttyS0` (`IPCam login:`), but the Tuya
+application continuously spams the console, and the root password is unknown (for the hash see below).
 
-**Рабочий способ — загрузка в root-shell через U-Boot** (ничего не пишется во флеш, только env в RAM).
-Прервать autoboot (пробел) и выполнить:
+**A working way is booting into a root shell through U-Boot** (nothing is written to flash, only env in RAM).
+Interrupt autoboot (space) and run:
 
 ```
 setenv bootargs mem=38400K console=ttyS0,115200 rdinit=/bin/sh mtdparts=spi0.0:256K(uboot),2304K(kernel),5056K(appfs),512K(config),64K(data)
@@ -232,25 +234,25 @@ sf read 0xa1000000 0x40000 0x240000
 bootm 0xa1000000
 ```
 
-- Даёт root-shell **без пароля** и **без запуска приложения Tuya**.
-- Нужен именно `rdinit=/bin/sh` — обычный `init=/bin/sh` не работает, потому что rootfs
-  это initramfs (у него свой `/init -> sbin/init`).
-- `mtdparts=` — штатная разметка; без неё ядро возьмёт свою и номера `mtdblockN` не совпадут
-  (см. «Цепочка старта»). С ней ядро пишет `5 cmdlinepart partitions
+- Gives a root shell **without a password** and **without starting the Tuya application**.
+- It has to be `rdinit=/bin/sh` — the usual `init=/bin/sh` does not work, because the rootfs
+  is an initramfs (it has its own `/init -> sbin/init`).
+- `mtdparts=` is the standard layout; without it the kernel takes its own and the `mtdblockN` numbers will not match
+  (see "Startup chain"). With it the kernel prints `5 cmdlinepart partitions
   found`, `/proc/mtd` — `mtd0 uboot 0x40000`, `mtd1 kernel 0x240000`, `mtd2 appfs 0x4f0000`,
-  `mtd3 config 0x80000`, `mtd4 data 0x10000` (erasesize 64K); `mtdblock2` монтируется как
-  squashfs, `mtdblock3` — как jffs2 (содержимое = `dump/config/`).
-- `/proc` и `/sys` в таком shell не смонтированы (он стартует до rcS) — смонтировать вручную:
+  `mtd3 config 0x80000`, `mtd4 data 0x10000` (erasesize 64K); `mtdblock2` mounts as
+  squashfs, `mtdblock3` as jffs2 (contents = `dump/config/`).
+- `/proc` and `/sys` are not mounted in such a shell (it starts before rcS) — mount them by hand:
   `mount -t proc proc /proc; mount -t sysfs sys /sys`.
-- `/dev` пустой по `mtd*`: udev не запущен, а `devtmpfs` в ядре нет (`No such device`).
-  Узлы создавать руками: `mknod /dev/mtdblockN b 31 N`, `mknod /dev/mtdN c 90 $((2*N))`.
-- В busybox initramfs нет `head` (и, вероятно, других апплетов) — не рассчитывать на полный набор.
+- `/dev` has no `mtd*`: udev is not running, and the kernel has no `devtmpfs` (`No such device`).
+  Create the nodes by hand: `mknod /dev/mtdblockN b 31 N`, `mknod /dev/mtdN c 90 $((2*N))`.
+- The initramfs busybox has no `head` (and probably lacks other applets) — do not count on a full set.
 
-### Штатная загрузка с shell (без пароля)
+### Normal boot with a shell (no password)
 
-Initramfs живёт в RAM и доступен на запись, а `/bin/sh` при `rdinit=` — это PID 1. Значит, можно
-загрузиться в rdinit-shell (bootargs как выше, с `mtdparts=`), поправить inittab в памяти и
-передать управление штатному init:
+The initramfs lives in RAM and is writable, and `/bin/sh` with `rdinit=` is PID 1. So one can
+boot into the rdinit shell (bootargs as above, with `mtdparts=`), fix inittab in memory and
+hand control over to the standard init:
 
 ```
 sed -i 's|^ttyS0::respawn:/bin/login|ttyS0::respawn:-/bin/sh|' /etc/inittab
@@ -258,105 +260,105 @@ grep ttyS0 /etc/inittab
 exec /sbin/init
 ```
 
-Перед `exec` ничего не монтировать: дальше всё делает rcS (`mount -a`, udev, appfs, `run.sh`).
-Загрузка идёт штатно, а на UART будет shell без пароля. Флеш не меняется: после перезагрузки
-снова `login`.
+Do not mount anything before `exec`: rcS does everything from there (`mount -a`, udev, appfs, `run.sh`).
+The boot proceeds normally, and UART will have a shell without a password. The flash is not changed: after a reboot
+it is `login` again.
 
-Корень: `/bin`, `/sbin`, `/lib`, `/etc`, `/usr`, `/nfsroot`, `/init -> sbin/init`.
-`/etc/passwd`: `root:x:0:0::/root:/bin/sh` (root не заблокирован). Хеш пароля root (SHA-512)
-есть в initramfs; по типовым паролям не подобран.
-`telnetd -p 2360` поднимается приложением (нужен тот же пароль).
+Root: `/bin`, `/sbin`, `/lib`, `/etc`, `/usr`, `/nfsroot`, `/init -> sbin/init`.
+`/etc/passwd`: `root:x:0:0::/root:/bin/sh` (root is not locked). The root password hash (SHA-512)
+is in the initramfs; it was not guessed with common passwords.
+`telnetd -p 2360` is brought up by the application (the same password is needed).
 
-## Запуск приложения (`appfs`, `/usr/app`)
+## Application startup (`appfs`, `/usr/app`)
 
-`run.sh` (точка входа после rcS):
+`run.sh` (entry point after rcS):
 
-1. Монтирует JFFS2 config (`mtdblock3`) в `/tmp/etc/config`, при порче форматирует.
-   Затем `import_custom` (скрипт в `bin/`): распаковывает `/tmp/custom.tgz` и `/tmp/config.tgz`,
-   если они есть, и копирует конфиги из `custom/config` в config. Ничего не запускает — как хук
-   для своего скрипта не годится.
-2. `driver/load_driver.sh`: `insmod` модулей Fullhan —
-   `vmm` (mmz, резерв видеопамяти), `xbus_rpc` + `rtthread_arc.bin` (сопроцессор ARC),
-   `media_process`, `isp`, `enc`, `jpeg`, `nna` (NPU), `motor` (PTZ). GPIO: сброс сенсора — 13, Wi-Fi — 47.
-3. Сеть (`network.sh`), Wi-Fi (`insmod atbm603x_comb_wifi.ko`).
-4. `telnetd -p 2360 &`, `system_wapper &` (копируется в `/tmp` и запускается **до** проверки `debug`,
-   поэтому работает и в debug-режиме). Это служебный хук вендора для тестового доступа, см. раздел «`system_wapper`» ниже.
-   Сам `reboot` и `/dev/watchdog` он не импортирует.
-5. **Если есть `/tmp/etc/config/debug` — выходит, приложение `ipcam` не запускается.**
-   Это штатная точка входа: положив файл `debug` в раздел config, можно остановиться
-   до вендорского приложения, оставив поднятыми драйверы, сеть и Wi-Fi.
-6. Иначе распаковывает `ipcam.lzma` в `/tmp/ipcam` и запускает; после выхода — `reboot`.
+1. Mounts the JFFS2 config (`mtdblock3`) at `/tmp/etc/config`, formats it if corrupted.
+   Then `import_custom` (a script in `bin/`): unpacks `/tmp/custom.tgz` and `/tmp/config.tgz`
+   if present, and copies configs from `custom/config` into config. Runs nothing — it is not suitable as a hook
+   for your own script.
+2. `driver/load_driver.sh`: `insmod` of the Fullhan modules —
+   `vmm` (mmz, video memory reservation), `xbus_rpc` + `rtthread_arc.bin` (ARC coprocessor),
+   `media_process`, `isp`, `enc`, `jpeg`, `nna` (NPU), `motor` (PTZ). GPIO: sensor reset — 13, Wi-Fi — 47.
+3. Network (`network.sh`), Wi-Fi (`insmod atbm603x_comb_wifi.ko`).
+4. `telnetd -p 2360 &`, `system_wapper &` (copied to `/tmp` and started **before** the `debug` check,
+   so it works in debug mode too). This is the vendor's service hook for test access, see the "`system_wapper`" section below.
+   It does not import `reboot` or `/dev/watchdog` itself.
+5. **If `/tmp/etc/config/debug` exists, it exits and the `ipcam` application is not started.**
+   This is a standard entry point: by putting a `debug` file into the config partition one can stop
+   before the vendor application, leaving the drivers, network and Wi-Fi up.
+6. Otherwise it unpacks `ipcam.lzma` into `/tmp/ipcam` and runs it; after it exits — `reboot`.
 
-### `system_wapper`: удалённое выполнение команд без аутентификации
+### `system_wapper`: remote command execution without authentication
 
-Разобран дизассемблированием (`appfs/bin/system_wapper`, 9.5 КБ, uClibc, stripped).
+Analysed by disassembly (`appfs/bin/system_wapper`, 9.5 KB, uClibc, stripped).
 
-- Слушает **UDP 6789 на всех интерфейсах** (`INADDR_ANY`, `SO_REUSEADDR`).
-- Аутентификации, шифрования и проверки источника нет.
-- Команду из пакета выполняет от **root** одним из двух способов:
-  - `vfork` + `execl("/bin/sh", "sh", "-c", cmd)`, в ответ отправляет код возврата;
-  - `popen(cmd, "r")`, в ответ отправляет вывод (до ~10 КБ).
-- Может выполнять команду синхронно или в отдельном потоке. Ответ уходит на адрес отправителя.
+- Listens on **UDP 6789 on all interfaces** (`INADDR_ANY`, `SO_REUSEADDR`).
+- There is no authentication, encryption or source check.
+- Executes the command from the packet as **root** in one of two ways:
+  - `vfork` + `execl("/bin/sh", "sh", "-c", cmd)`, sends the exit code in reply;
+  - `popen(cmd, "r")`, sends the output in reply (up to ~10 KB).
+- Can execute a command synchronously or in a separate thread. The reply goes to the sender's address.
 
-Назначение вендора: «system() wrapper». Единственный клиент — вендорский `ipcam`:
-он шлёт готовую строку шелла на `127.0.0.1:6789` (формат `"%s"`, строки клиента помечены
-префиксом `wagent`), а `system_wapper` исполняет её от root. Так приложение размером
-~6 МБ обходится без `fork` из своего процесса. Сам `ipcam` стучится только на loopback —
-дыра не в клиенте, а в сервере: сокет привязан к `0.0.0.0`, поэтому ту же команду может
-прислать любой узел сети (LAN или Wi-Fi) и получить root-шелл без пароля.
+The vendor's purpose: a "system() wrapper". The only client is the vendor `ipcam`:
+it sends a ready shell line to `127.0.0.1:6789` (format `"%s"`, the client's strings are marked
+with the `wagent` prefix), and `system_wapper` executes it as root. This way an application of
+~6 MB does without `fork` from its own process. `ipcam` itself knocks only on loopback —
+the hole is not in the client but in the server: the socket is bound to `0.0.0.0`, so any host on the network
+(LAN or Wi-Fi) can send the same command and get a root shell without a password.
 
-Что `ipcam` гоняет через wagent: настройка сети (`ifconfig`/`route`/DNS),
-Wi-Fi STA и AP (`wpa_supplicant`/`wpa_cli`/`hostapd`/`udhcpd`, тюнинг `iwpriv`),
-монтирование SD (`mount -t vfat /dev/mmcblk0p1`), tmpfs для www, обновление
+What `ipcam` runs through wagent: network setup (`ifconfig`/`route`/DNS),
+Wi-Fi STA and AP (`wpa_supplicant`/`wpa_cli`/`hostapd`/`udhcpd`, `iwpriv` tuning),
+SD mounting (`mount -t vfat /dev/mmcblk0p1`), tmpfs for www, updating
 (`mv ...;sync;rm -rf`), `reboot`, `drop_caches`.
 
-Второй открытый вход: `telnetd -p 2360`, защищён только паролем root.
+The second open entrance: `telnetd -p 2360`, protected only by the root password.
 
-Решение для этого проекта: **от `ipcam` отказываемся, поднимаем своё приложение.**
-Тогда у `system_wapper` не остаётся ни одного клиента, и он выкидывается целиком —
-терять нечего. В своей точке входа (взамен вендорского `run.sh`):
+The decision for this project: **we give up `ipcam` and bring up our own application.**
+Then `system_wapper` has not a single client left, and it is thrown out entirely —
+there is nothing to lose. In our own entry point (in place of the vendor `run.sh`):
 
-- не копировать и не запускать `system_wapper` (убрать `cp .../system_wapper /tmp/`
-  и `/tmp/system_wapper &`);
-- убрать `telnetd -p 2360 &` (при нужде — свой telnet/dropbear с нормальной аутентификацией);
-- все команды, которые `ipcam` слал через wagent, своё приложение вызывает напрямую
-  (`system()`/`fork+exec` или прямо в скрипте) — прослойка не нужна.
+- do not copy or run `system_wapper` (remove `cp .../system_wapper /tmp/`
+  and `/tmp/system_wapper &`);
+- remove `telnetd -p 2360 &` (if needed — own telnet/dropbear with proper authentication);
+- all the commands `ipcam` sent through wagent our application calls directly
+  (`system()`/`fork+exec` or straight in a script) — no intermediate layer is needed.
 
-В своей загрузке с карты ни того, ни другого нет: стоковый `run.sh` не выполняется.
+In our own boot from the card there is neither of the two: the stock `run.sh` is not executed.
 
-Проверка с ПК, что порт закрыт: `nmap -sU -p 6789 <IP камеры>`.
+Checking from a PC that the port is closed: `nmap -sU -p 6789 <camera IP>`.
 
 ### Watchdog
 
-Драйвер `fh_wdt` встроен в ядро, устройство — `/dev/watchdog` (misc 10:130). Ядро его
-само **не взводит** (в `rdinit`-shell камера не перезагружается). Открывает и кормит его
-приложение `ipcam` (строки `open watchdog`, `feed watchdog`, `watchdog enabled, timeout=%d`).
-Значит, при остановке до `ipcam` (файл `debug`) watchdog не активен; если же его открыть
-самому — кормить записью в `/dev/watchdog` или закрывать с magic close (`V`).
+The `fh_wdt` driver is built into the kernel, the device is `/dev/watchdog` (misc 10:130). The kernel
+itself **does not arm** it (in the `rdinit` shell the camera does not reboot). It is opened and fed by
+the `ipcam` application (strings `open watchdog`, `feed watchdog`, `watchdog enabled, timeout=%d`).
+So when stopping before `ipcam` (the `debug` file) the watchdog is not active; but if you open it
+yourself, feed it by writing to `/dev/watchdog` or close it with magic close (`V`).
 
-В своей загрузке таймер взводит и кормит `bin/wdog` ([`wdog.c`](../custom/app/src/plat/wdog.c)), зависшая камера
-сбрасывается за ~35 с. Снять на ходу — `kill -INT $(pidof wdog)`, не взводить — файл `custom/etc/wdog.off`
-на карте. После `kill -9` камера сбросится.
+In our own boot the timer is armed and fed by `bin/wdog` ([`wdog.c`](../custom/app/src/plat/wdog.c)), a hung camera
+is reset within ~35 s. To stop it on the fly — `kill -INT $(pidof wdog)`, to keep it from arming — the file `custom/etc/wdog.off`
+on the card. After `kill -9` the camera will reset.
 
-## Стоковые модули ядра (`appfs/driver/`)
+## Stock kernel modules (`appfs/driver/`)
 
-Все `.ko` собраны под **Linux 4.9.129, `preempt mod_unload ARMv7 p2v8`** — vermagic должен
-совпадать байт в байт, своё ядро этой же версии и с той же конфигурацией, иначе `insmod`
-откажет. Лицензии: `vmm`, `xbus_rpc`, `motor` — GPL; `media_process`, `isp`, `enc`, `jpeg`,
-`nna`, `bgm` — **Proprietary** (исходников не будет, только готовые бинарники + их API через
-`libmpp`-аналог Fullhan).
+All `.ko` are built for **Linux 4.9.129, `preempt mod_unload ARMv7 p2v8`** — vermagic must
+match byte for byte, your own kernel of the same version and with the same configuration, otherwise `insmod`
+will refuse. Licences: `vmm`, `xbus_rpc`, `motor` — GPL; `media_process`, `isp`, `enc`, `jpeg`,
+`nna`, `bgm` — **Proprietary** (there will be no sources, only the ready binaries + their API through
+Fullhan's `libmpp` analogue).
 
-Порядок загрузки задан в `driver/load_driver.sh` и
-обусловлен зависимостями (`depends=` из `.modinfo`):
+The load order is set in `driver/load_driver.sh` and
+is determined by the dependencies (`depends=` from `.modinfo`):
 
 ```
-vmm            depends=            — первый: резервирует видеопамять
-  GPIO 13 ← 0  (сброс сенсора, удерживается)
-  GPIO 47 ← 1  (сброс Wi-Fi)
-xbus_rpc       depends=            — поднимает сопроцессор ARC, грузит в него rtthread_arc.bin
-  GPIO 13 ← 1  (сенсор выведен из сброса)
-  GPIO 47 ← 0  (Wi-Fi выведен из сброса)
-media_process  depends=xbus_rpc    — ядро MPP; от него зависят все остальные
+vmm            depends=            — first: reserves video memory
+  GPIO 13 ← 0  (sensor reset, held)
+  GPIO 47 ← 1  (Wi-Fi reset)
+xbus_rpc       depends=            — brings up the ARC coprocessor, loads rtthread_arc.bin into it
+  GPIO 13 ← 1  (sensor released from reset)
+  GPIO 47 ← 0  (Wi-Fi released from reset)
+media_process  depends=xbus_rpc    — MPP core; all the others depend on it
 isp            depends=media_process
 enc            depends=media_process
 jpeg           depends=media_process
@@ -364,279 +366,279 @@ nna            depends=media_process
 motor          depends=
 ```
 
-Сброс сенсора разведён вокруг `xbus_rpc` намеренно: GPIO 13 держится в 0, пока поднимается
-ARC-сопроцессор, и отпускается только после — к моменту инициализации ISP сенсор уже вышел
-из сброса и успел стабилизировать тактирование.
+The sensor reset is deliberately spread around `xbus_rpc`: GPIO 13 is held at 0 while the
+ARC coprocessor is being brought up, and released only afterwards — by the time of ISP initialisation the sensor is already
+out of reset and has had time to stabilise its clocking.
 
-### Назначение и параметры
+### Purpose and parameters
 
-| Модуль | Узел / интерфейс | Назначение | Параметры загрузки |
+| Module | Node / interface | Purpose | Load parameters |
 |---|---|---|---|
-| `vmm.ko` | `/dev/vmm_userdev`, `/dev/vmm_map`, proc-запись `mmz` | **M**edia **M**emory **Z**one: непрерывная физическая память под кадры/потоки, вне управления ядром. Экспортирует `fh_mmb_alloc`/`fh_mmb_free`, `mmz_map`, `mmz_flush_dcache_*` | **`mmz=anonymous,0,0xA2580000,26624K anony=1`**. Формат (из `.modinfo`): `vmm=name,0,start,size,type,eqsize:[others]`. Есть ещё необъявленный в скрипте `checkaddr:int` |
-| `xbus_rpc.ko` | `/dev/rtxbus` | Загрузчик и RPC-транспорт для **второго ядра — ARC** (`rtthread_arc.bin`, RT-Thread, «softcore V1.1.1 17.0.3(build 009)»). Шина команд ARM↔ARC через прерывания (`fh_pmu_arxc_kickoff`, `xbus_irq`, `xbus_intr_register_cb`) | **`fn=rtthread_arc.bin fa=0xbff80000`** (`fn` — имя файла, `fa` — адрес загрузки). Также поддерживает `timeout:uint`, `checkcrc:uint` (проверка CRC32 прошивки), `policy:uint` (политика загрузки), `rx_thread_prio:uint` |
-| `media_process.ko` | `/dev/media_process` | Ядро медиа-подсистемы (MPP). Общие службы для всех: тактирование (`fh_clk_*`), выделение памяти (`media_malloc`), регистрация объектов (`media_object_register`), раздача IRQ (`media_get_irq_offset`), rate control энкодера (`fh_fw_rc_*`), chip-id (`fh_get_chip_info`), AES. **От него зависят isp/enc/jpeg/nna/bgm** | нет |
-| `isp.ko` | `/dev/isp`, `/proc/driver/isp`, `/proc/driver/vpu`, `/proc/driver/pinctrl`, `/proc/driver/pwm`, `/proc/driver/clock` | ISP + приём с MIPI CSI (`mipi_proc_help`) + VPU. Тракт от сенсора до YUV: автоэкспозиция/баланс белого, статистика (`ispfb_get_stat`), recovery по сбою (`isp_driver_reset_*`, `isp_driver_recover_hw_reg`) | `vpu_mode:string` (не задаётся при insmod; команды — через `/proc/driver/vpu`, `echo help`) |
-| `enc.ko` | `/dev/enc`, `/proc/driver/enc` | Видеоэнкодер H.264/H.265 (`ENC_CORE`, `fh_register_hevc_callback`, VEU, `fh_rc_*` — rate control, GOP, QP) | `enc_mode:string` (аналогично — через proc) |
-| `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Аппаратный JPEG-энкодер (снапшоты, превью) | `jpeg_mode:string` |
-| `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Исполняет `model/persondet.nbg` — детектор человека в собственном формате Fullhan (не VeriSilicon NBG) | `nna_mode:string` |
-| `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | Шаговые двигатели PTZ. Управляется ioctl'ами (см. ниже). GPL, `author=wangyx@fullhan.com` | нет |
-| `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: сравнение кадра с опорным для детекции движения. Гауссовы смеси (`bgm_*GauAttr`) в коде есть, но в FH8852V201 выключены по версии блока. **Стоком не загружается** — `load_driver.sh` его не трогает, хотя `ipcam` его ищет (`check_bgm_device`, API `FH_BGM_ADV_*`) и, не найдя, работает без него | `bgm_mode:string` |
+| `vmm.ko` | `/dev/vmm_userdev`, `/dev/vmm_map`, proc entry `mmz` | **M**edia **M**emory **Z**one: contiguous physical memory for frames/streams, outside kernel management. Exports `fh_mmb_alloc`/`fh_mmb_free`, `mmz_map`, `mmz_flush_dcache_*` | **`mmz=anonymous,0,0xA2580000,26624K anony=1`**. Format (from `.modinfo`): `vmm=name,0,start,size,type,eqsize:[others]`. There is also `checkaddr:int`, not declared in the script |
+| `xbus_rpc.ko` | `/dev/rtxbus` | Loader and RPC transport for the **second core — ARC** (`rtthread_arc.bin`, RT-Thread, "softcore V1.1.1 17.0.3(build 009)"). ARM↔ARC command bus through interrupts (`fh_pmu_arxc_kickoff`, `xbus_irq`, `xbus_intr_register_cb`) | **`fn=rtthread_arc.bin fa=0xbff80000`** (`fn` — file name, `fa` — load address). Also supports `timeout:uint`, `checkcrc:uint` (CRC32 check of the firmware), `policy:uint` (load policy), `rx_thread_prio:uint` |
+| `media_process.ko` | `/dev/media_process` | Core of the media subsystem (MPP). Common services for all: clocking (`fh_clk_*`), memory allocation (`media_malloc`), object registration (`media_object_register`), IRQ dispatch (`media_get_irq_offset`), encoder rate control (`fh_fw_rc_*`), chip id (`fh_get_chip_info`), AES. **isp/enc/jpeg/nna/bgm depend on it** | none |
+| `isp.ko` | `/dev/isp`, `/proc/driver/isp`, `/proc/driver/vpu`, `/proc/driver/pinctrl`, `/proc/driver/pwm`, `/proc/driver/clock` | ISP + reception from MIPI CSI (`mipi_proc_help`) + VPU. The path from sensor to YUV: auto exposure/white balance, statistics (`ispfb_get_stat`), recovery on failure (`isp_driver_reset_*`, `isp_driver_recover_hw_reg`) | `vpu_mode:string` (not set at insmod; commands — through `/proc/driver/vpu`, `echo help`) |
+| `enc.ko` | `/dev/enc`, `/proc/driver/enc` | H.264/H.265 video encoder (`ENC_CORE`, `fh_register_hevc_callback`, VEU, `fh_rc_*` — rate control, GOP, QP) | `enc_mode:string` (likewise — through proc) |
+| `jpeg.ko` | `/dev/jpeg`, `/proc/driver/jpeg` | Hardware JPEG encoder (snapshots, previews) | `jpeg_mode:string` |
+| `nna.ko` | `/dev/nna` | **N**eural **N**etwork **A**ccelerator (NPU). Runs `model/persondet.nbg` — a human detector in Fullhan's own format (not VeriSilicon NBG) | `nna_mode:string` |
+| `motor.ko` | `/dev/motor-0` (pan), `/dev/motor-1` (tilt) | PTZ stepper motors. Controlled by ioctls (see below). GPL, `author=wangyx@fullhan.com` | none |
+| `bgm.ko` | `/dev/bgm` | **B**ack**g**round **M**odeling: comparison of a frame with a reference one for motion detection. Gaussian mixtures (`bgm_*GauAttr`) are in the code, but in FH8852V201 they are disabled by the block version. **Not loaded by stock** — `load_driver.sh` does not touch it, although `ipcam` looks for it (`check_bgm_device`, API `FH_BGM_ADV_*`) and, not finding it, works without it | `bgm_mode:string` |
 
-#### PTZ: драйвер `motor.ko`
+#### PTZ: the `motor.ko` driver
 
-Декомпилирован целиком (`custom/tools/ghidra_decomp.sh dump/appfs/driver/motor.ko`), числа `ipcam` —
-из `p_ptz_init` и соседних функций.
+Decompiled in full (`custom/tools/ghidra_decomp.sh dump/appfs/driver/motor.ko`), the `ipcam` numbers —
+from `p_ptz_init` and neighbouring functions.
 
-| ioctl | Данные | Что делает |
+| ioctl | Data | What it does |
 |---|---|---|
-| `0x40106da1` SET_GPIO | 4 × int | выводы обмоток, порядок — порядок фаз |
-| `0x40106da3` SET_DRV_CONFIG | enable, reverse, период нс, шаги | начать ход; `enable=0` — остановить. Период 100000..10000000 |
-| `0x80046da5` GET_IS_MOVING | int | 1 — едет |
-| `0x40046da6` SET_MAX_STEP | int | верхний предел счётчика; **пока не задан, он 0, и вверх мотор не едет** |
-| `0x80046da7` / `0x40046da9` | int | прочитать / задать счётчик положения |
-| `0x40046da8` CALL_POS | int | ехать в положение |
+| `0x40106da1` SET_GPIO | 4 × int | winding pins, the order is the phase order |
+| `0x40106da3` SET_DRV_CONFIG | enable, reverse, period ns, steps | start a travel; `enable=0` — stop. Period 100000..10000000 |
+| `0x80046da5` GET_IS_MOVING | int | 1 — moving |
+| `0x40046da6` SET_MAX_STEP | int | upper limit of the counter; **while not set it is 0, and the motor does not go up** |
+| `0x80046da7` / `0x40046da9` | int | read / set the position counter |
+| `0x40046da8` CALL_POS | int | go to a position |
 
-- **Выводы:** pan — GPIO **38, 37, 42, 41**; tilt — GPIO **0, 1, 2, 3**.
-- **Скорость:** период = 6.5 мс − 0.5 мс × скорость. Стоковые 9 и 6 — это 2 мс (pan) и 3.5 мс (tilt);
-  хоминг сток делает на 1.5 мс, быстрее не ездит.
-- Ход асинхронный, по таймеру ядра; дойдя, драйвер сам обесточивает обмотки. Счётчик живёт в ядре и
-  переживает перезапуск приложения. Концевиков нет.
-- Направления у нормально стоящей камеры: счётчик pan растёт вправо, tilt — вверх.
-- Текстовый `write()` тоже есть, но им одним не обойтись: предел через него не задать. Его формат —
-  `22,g1,g2,g3,g4` (выводы; 22 здесь — код команды, а не GPIO) и `0,enable,reverse,шаги,период`.
-- **Пока мотор крутится, теряется до 40 % кадров** (пропуски до 0.17 с), после остановки сразу снова 25 к/с.
-  Похоже на помехи от моторов на MIPI, как у V851SE; причина не доказана.
+- **Pins:** pan — GPIO **38, 37, 42, 41**; tilt — GPIO **0, 1, 2, 3**.
+- **Speed:** period = 6.5 ms − 0.5 ms × speed. The stock 9 and 6 are 2 ms (pan) and 3.5 ms (tilt);
+  stock does homing at 1.5 ms, it never goes faster.
+- The travel is asynchronous, on a kernel timer; on arrival the driver itself de-energises the windings. The counter lives in the kernel and
+  survives an application restart. There are no limit switches.
+- Directions of a normally standing camera: the pan counter grows to the right, tilt — upwards.
+- There is also a text `write()`, but it alone is not enough: the limit cannot be set through it. Its format is
+  `22,g1,g2,g3,g4` (pins; 22 here is the command code, not a GPIO) and `0,enable,reverse,steps,period`.
+- **While a motor is running, up to 40 % of frames are lost** (gaps of up to 0.17 s), after it stops it is 25 fps again at once.
+  Looks like interference from the motors on MIPI, as on V851SE; the cause is not proven.
 
-Реализация: [`hal_ptz.c`](../custom/app/src/hal/hal_ptz.c), пробник без `vrec` — `ptzprobe`
-([`ptzprobe.c`](../custom/app/src/plat/ptzprobe.c)). Команды и пресеты — `ptz` в HTTP API и стрелки на странице.
-Если камера стоит вверх ногами, в `vrec.conf` нужен `rotate=1`: он поворачивает картинку на 180° и меняет
-направления обеих осей. Переключатель на странице применяет его на ходу, без перезапуска `vrec` (`hal_vi_rotate`);
-вместе с другими настройками — с перезапуском, как раньше.
+Implementation: [`hal_ptz.c`](../custom/app/src/hal/hal_ptz.c), probe without `vrec` — `ptzprobe`
+([`ptzprobe.c`](../custom/app/src/plat/ptzprobe.c)). Commands and presets — `ptz` in the HTTP API and the arrows on the web page.
+If the camera stands upside down, `rotate=1` is needed in `vrec.conf`: it rotates the picture by 180° and swaps
+the directions of both axes. The switch on the web page applies it on the fly, without restarting `vrec` (`hal_vi_rotate`);
+together with other settings — with a restart, as before.
 
-### Карта памяти (сходится с `mem=38400K` в bootargs)
+### Memory map (matches `mem=38400K` in bootargs)
 
 ```
-0xA0000000  ─┬─ начало DDR
-             │   ядро: mem=38400K (37.5 МиБ)
-0xA2580000  ─┼─ mmz: anonymous, 26624K (26 МиБ)       ← параметр vmm.ko
-0xA3F80000  ─┼─ (хвост ~0.5 МиБ)
-0xA4000000  ─┴─ конец 64 МиБ
-0xBFF80000      адрес загрузки прошивки ARC (fa=)     ← отдельное окно, не в этих 64 МиБ
+0xA0000000  ─┬─ start of DDR
+             │   kernel: mem=38400K (37.5 MiB)
+0xA2580000  ─┼─ mmz: anonymous, 26624K (26 MiB)       ← vmm.ko parameter
+0xA3F80000  ─┼─ (tail ~0.5 MiB)
+0xA4000000  ─┴─ end of 64 MiB
+0xBFF80000      ARC firmware load address (fa=)        ← a separate window, not in these 64 MiB
 ```
 
-То есть `0xA2580000` — ровно граница `mem=38400K`: видеопамять начинается там, где
-заканчивается память ядра. **При смене `mem=` в bootargs обязательно пересчитать `mmz=`**,
-иначе либо наложение на ядро, либо потеря памяти.
+That is, `0xA2580000` is exactly the `mem=38400K` boundary: video memory starts where
+kernel memory ends. **When changing `mem=` in bootargs be sure to recalculate `mmz=`**,
+otherwise it either overlaps the kernel or memory is lost.
 
-### Сенсор
+### Sensor
 
-`appfs/sensor/` содержит MIPI-профили (`*_mipi_attr.hex`, плюс `_night_` и `_whitelight_`
-варианты) на четыре сенсора: **cv2003**, gc2053, gc2063, gc2083 — один appfs на несколько
-ревизий платы. Отдельных `libsns*.so` нет: драйверы сенсоров **статически влинкованы в
-`ipcam`** (`cv2003_mipi_sensor_if`, `gc2053_mipi_sensor_if`, …), строка версии —
-`cv2003 20231011 1lane` (MIPI, одна линия). Сброс — GPIO 13, шина — `/dev/i2c-0`.
+`appfs/sensor/` holds MIPI profiles (`*_mipi_attr.hex`, plus `_night_` and `_whitelight_`
+variants) for four sensors: **cv2003**, gc2053, gc2063, gc2083 — one appfs for several
+board revisions. There are no separate `libsns*.so`: the sensor drivers are **statically linked into
+`ipcam`** (`cv2003_mipi_sensor_if`, `gc2053_mipi_sensor_if`, …), the version string is
+`cv2003 20231011 1lane` (MIPI, one lane). Reset — GPIO 13, bus — `/dev/i2c-0`.
 
-#### Доступ по I2C
+#### I2C access
 
-Драйвер — обычный Linux `i2c-dev`, без своих ioctl. `SensorDevice_Init(addr, mode)`:
+The driver is the ordinary Linux `i2c-dev`, without ioctls of its own. `SensorDevice_Init(addr, mode)`:
 `open("/dev/i2c-0", O_RDWR)` → `ioctl(I2C_TENBIT=0x0704, 0)` → `ioctl(I2C_SLAVE=0x0706, addr)`.
-Обмен — через `ioctl(I2C_RDWR=0x0707)` двумя сообщениями (write reg → read data).
+The exchange goes through `ioctl(I2C_RDWR=0x0707)` with two messages (write reg → read data).
 
-| Параметр | Значение |
+| Parameter | Value |
 |---|---|
-| Шина | `/dev/i2c-0` |
-| Адрес (7 бит) | **0x35**, запасной **0x36** (в прошивке лежат 8-битные `0x6a`/`0x6c`, код делит на 2) |
-| Ширина регистра | **16 бит**, старший байт первым |
-| Ширина данных | **8 бит** |
-| Reset | GPIO 13 (low → пауза → high, см. `load_driver.sh`) |
+| Bus | `/dev/i2c-0` |
+| Address (7 bit) | **0x35**, alternate **0x36** (the firmware holds 8-bit `0x6a`/`0x6c`, the code divides by 2) |
+| Register width | **16 bit**, high byte first |
+| Data width | **8 bit** |
+| Reset | GPIO 13 (low → pause → high, see `load_driver.sh`) |
 
-`mode` в `SensorDevice_Init` кодирует ширины: 0 = reg 8/data 8, 1 = reg 8/data 16,
-**2 = reg 16/data 8** (режим cv2003), 3 = reg 16/data 16; при `mode > 3` вместо I2C
-используется `/dev/spi1`. Запись в режиме 2 — одна посылка из 3 байт:
+`mode` in `SensorDevice_Init` encodes the widths: 0 = reg 8/data 8, 1 = reg 8/data 16,
+**2 = reg 16/data 8** (the cv2003 mode), 3 = reg 16/data 16; with `mode > 3` `/dev/spi1`
+is used instead of I2C. A write in mode 2 is a single 3-byte transfer:
 `[reg_hi, reg_lo, data]`.
 
-**Детекция (`FHAdv_MS_sensor_ProbeAndCreate`).** Порядок перебора в таблице
+**Detection (`FHAdv_MS_sensor_ProbeAndCreate`).** The order of trying in the table
 `@0x5b48d0`: `CV2003_MIPI` → `GC2083_MIPI` → `GC2063_MIPI` → `GC2053_MIPI`.
-Для cv2003 проба идёт по обоим адресам (0x35, затем 0x36) и сверяет два ID-регистра:
+For cv2003 the probe goes over both addresses (0x35, then 0x36) and checks two ID registers:
 
 ```
-reg 0x307a  ==  0x02  или  0x20     (pid1)
+reg 0x307a  ==  0x02  or  0x20     (pid1)
 reg 0x3138  ==  0x03                (pid2)
 ```
 
-Отладочный вывод стока — `addr=0x%x,pid1=%x,pid2=%x`. Проверить вручную из shell
-(после `insmod` драйверов и снятия reset) можно так:
+The stock debug output is `addr=0x%x,pid1=%x,pid2=%x`. To check by hand from a shell
+(after `insmod` of the drivers and releasing reset) you can do this:
 
 ```sh
-i2cget -y 0 0x35 0x307a w   # если есть i2c-tools; иначе — своя утилита на I2C_RDWR
+i2cget -y 0 0x35 0x307a w   # if i2c-tools are present; otherwise — own utility on I2C_RDWR
 ```
 
-#### Последовательность инициализации
+#### Initialisation sequence
 
-Таблицы регистров влинкованы в `ipcam` как `Sensor_Cfg_CV2003_MIPI_1080P{15,20,25,30}`
-(по 208 байт = **52 пары** `{u16 reg, u16 val}`, последняя пара `{0x3000, 0x00}` —
-останов/запуск стрима). Таблица режимов — `@0x5b8fb0`, шаг 20 байт:
-id `0x201…0x204`, число регистров 52, указатель на таблицу, указатель на геометрию.
+The register tables are linked into `ipcam` as `Sensor_Cfg_CV2003_MIPI_1080P{15,20,25,30}`
+(208 bytes each = **52 pairs** `{u16 reg, u16 val}`, the last pair `{0x3000, 0x00}` —
+stream stop/start). The mode table is `@0x5b8fb0`, stride 20 bytes:
+id `0x201…0x204`, number of registers 52, pointer to the table, pointer to the geometry.
 
-| Режим | id | Разрешение | VTS (рег. 0x3021:0x3020) | 0x3025:0x3024 |
+| Mode | id | Resolution | VTS (reg. 0x3021:0x3020) | 0x3025:0x3024 |
 |---|---|---|---|---|
 | 1080P15 | 0x201 | 1920×1080@15 | 2250 | 960 |
 | 1080P20 | 0x202 | 1920×1080@20 | 2250 | 720 |
 | 1080P25 | 0x203 | 1920×1080@25 | 2700 | 720 |
 | 1080P30 | 0x204 | 1920×1080@30 | 2250 | 720 |
 
-Геометрия хранится в полустроках: поле структуры (1125 для 15/20/30 fps, 1350 для 25)
-ровно вдвое меньше значения в регистрах — сходится, таблицы прочитаны верно.
-Режимы отличаются лишь 16 регистрами из 56 уникальных; остальные 40 совпадают во всех
-четырёх таблицах. Различия: 0x3020/0x3021 (VTS), 0x3024/0x3025, 0x3030/0x3031, 0x3908,
-плюс пара 15/20 fps использует блок 0x303c–0x303f и 0x301c, а пара 25/30 fps — 0x3034–0x3037
-(одинаковые значения внутри каждой пары). 1080P25 и 1080P30 различаются **только** VTS
-(0x3020/0x3021), 1080P15 и 1080P20 — только 0x3024/0x3025.
+The geometry is stored in half-lines: the structure field (1125 for 15/20/30 fps, 1350 for 25)
+is exactly half the value in the registers — it matches, the tables are read correctly.
+The modes differ in only 16 registers out of 56 unique ones; the other 40 are the same in all
+four tables. Differences: 0x3020/0x3021 (VTS), 0x3024/0x3025, 0x3030/0x3031, 0x3908,
+plus the 15/20 fps pair uses block 0x303c–0x303f and 0x301c, and the 25/30 fps pair — 0x3034–0x3037
+(identical values within each pair). 1080P25 and 1080P30 differ **only** in VTS
+(0x3020/0x3021), 1080P15 and 1080P20 — only in 0x3024/0x3025.
 
-Полные дампы всех четырёх таблиц выгружены в
+Full dumps of all four tables are exported to
 [custom/sensor/cv2003_regs.txt](../custom/sensor/cv2003_regs.txt).
 
-Задействованные банки регистров: `0x30xx` (тайминги, VTS/HTS, exposure/gain),
+Register banks involved: `0x30xx` (timings, VTS/HTS, exposure/gain),
 `0x31xx`, `0x33xx`, `0x34xx`, `0x35xx`, `0x36xx`, `0x38xx`, `0x39xx` (MIPI).
-Зеркало/переворот — reg `0x3028` (бит 1 — flip, бит 0 — mirror; в аргументе стокового `set_flipmirror` наоборот).
-Вместе с ним меняется байеровский шаблон ISP: 0 без отражений, 2 при обоих.
+Mirror/flip is reg `0x3028` (bit 1 — flip, bit 0 — mirror; in the argument of stock `set_flipmirror` it is the other way round).
+Together with it the ISP Bayer pattern changes: 0 without reflections, 2 with both.
 
-### Прочие узлы, которые открывает `ipcam`
+### Other nodes `ipcam` opens
 
-`/dev/fh_sadc` (АЦП), `/dev/fh_tsensor` (датчик температуры кристалла), `/dev/crypto`,
+`/dev/fh_sadc` (ADC), `/dev/fh_tsensor` (die temperature sensor), `/dev/crypto`,
 `/dev/spi1`, `/dev/atbm_ioctl` (Wi-Fi ATBM603x), `/dev/watchdog`, `/dev/mem`.
 
-## Параметры железа из стокового `config`
+## Hardware parameters from the stock `config`
 
-Раздел `config` (JFFS2) хранит настройки вендора в текстовом виде — это готовые числа по
-железу, снимать их с платы не нужно. Файлы — `hw.conf`, `ipcam.conf`, `ptz.conf`.
+The `config` partition (JFFS2) stores the vendor settings as text — these are ready-made hardware
+numbers, there is no need to take them off the board. The files are `hw.conf`, `ipcam.conf`, `ptz.conf`.
 
 ### PTZ — `hw.conf`, `ptz.conf`
 
-| Ключ | `st426` | `st515` | Что это |
+| Key | `st426` | `st515` | What it is |
 |---|---|---|---|
-| `max_ptz_horizontal_step` | **8000** | **2770** | полный ход pan в шагах (замер `st426`: ~8200 от упора до упора) |
-| `max_ptz_vertical_step` | 1200 | 1200 | ход tilt; на деле упор на ~1115, поэтому в проекте предел 1100 |
-| `ptz_horizontal_speed` / `ptz_vertical_speed` | 9 / 6 | 9 / 6 | скорости вендора |
-| `ptz_home_pos` | 4849,1003 | 1144,815 | стоковое исходное положение (pan, tilt) |
-| `ptz_horizontal_convert` / `ptz_vertical_convert` | 0 / 0 | 0 / **1** | инверсия направлений |
-| `hardware_change_lamp_mode` | 0 | **1** | режим ламп; что меняет, не разобрано |
-| `ptz_support` | 1 | 1 | платформа есть |
+| `max_ptz_horizontal_step` | **8000** | **2770** | full pan travel in steps (measured on `st426`: ~8200 from stop to stop) |
+| `max_ptz_vertical_step` | 1200 | 1200 | tilt travel; in fact the end stop is at ~1115, so the limit in the project is 1100 |
+| `ptz_horizontal_speed` / `ptz_vertical_speed` | 9 / 6 | 9 / 6 | vendor speeds |
+| `ptz_home_pos` | 4849,1003 | 1144,815 | stock home position (pan, tilt) |
+| `ptz_horizontal_convert` / `ptz_vertical_convert` | 0 / 0 | 0 / **1** | direction inversion |
+| `hardware_change_lamp_mode` | 0 | **1** | lamp mode; what it changes has not been analysed |
+| `ptz_support` | 1 | 1 | the pan/tilt platform is present |
 
-**Ход pan у камер разный, а концевиков нет:** с чужим значением мотор бьёт в упор. При запуске
-`start.local.sh` читает `hw.conf` своей камеры и дописывает `ptz_pan_steps` и `ptz_tilt_steps` в `vrec.conf`,
-если их там ещё нет. Поэтому `vrec.conf` с одной камеры на другую переносить нельзя.
+**The pan travel differs between the cameras, and there are no limit switches:** with another camera's value the motor hits the end stop. At startup
+`start.local.sh` reads the `hw.conf` of its own camera and appends `ptz_pan_steps` and `ptz_tilt_steps` to `vrec.conf`
+if they are not there yet. Therefore `vrec.conf` must not be moved from one camera to another.
 
-Пресетов в `ptz.conf` 256 слотов, все пустые; есть патрулирование по расписанию (не наша задача).
+There are 256 preset slots in `ptz.conf`, all empty; there is scheduled patrol (not our task).
 
-### Видео — `ipcam.conf`
+### Video — `ipcam.conf`
 
-У обеих камер одинаково.
+The same on both cameras.
 
-| Ключ | Значение |
+| Key | Value |
 |---|---|
-| `venc_width0` × `venc_height0` | **2560 × 1440** (4 МП), `venc_bitrate0=512` |
+| `venc_width0` × `venc_height0` | **2560 × 1440** (4 MP), `venc_bitrate0=512` |
 | `venc_width1` × `venc_height1` | 640 × 480, `venc_bitrate1=256` |
-| `img_mirror`, `img_flip` | **1, 1** — картинка перевёрнута по обеим осям |
+| `img_mirror`, `img_flip` | **1, 1** — the picture is flipped on both axes |
 | `img_rotate` | 0 |
 
-Сенсор cv2003 даёт только **1080p**, а 1440p в стоке — апскейл (вход ISP 1920×1080, подтверждено
-и по спектру кадра). Поэтому своё приложение пишет 1080p.
+The cv2003 sensor gives only **1080p**, and 1440p in stock is an upscale (ISP input 1920×1080, confirmed
+also by the frame spectrum). That is why our application writes 1080p.
 
-### Звук и подсветка
+### Audio and illumination
 
-Железо есть, и сток им пользуется (значения `st426`; ключи ламп, IR-cut и фоторезистора у `st515` те же):
+The hardware is there, and stock uses it (values of `st426`; the lamp, IR-cut and photoresistor keys on `st515` are the same):
 
 ```
 audio_enable=1   aenc_type=4   aenc_samplerate=8000   ai_volume=80   ao_volume=100
 lamp_type=2      infraredlamp_level=1   whitelamp_level=1   ircut_convert=0
-photoresistor_type=1   photoresistor_level=0          ← датчик освещённости есть
+photoresistor_type=1   photoresistor_level=0          ← there is a light sensor
 led_brightness=40      max_led_brightness=85
 img_day_night_lux=3    img_ircut_delay=5   img_day_night_mode=0
 ```
 
-Микрофон, динамик, ИК, белый свет и фоторезистор сток считает установленными. Выводы света сняты
-из `ipcam`: IR-cut — GPIO 4/40, ИК — PWM0, белый — PWM1, фоторезистор — SADC, канал 1. Подробно —
-[stock-architecture.md](../custom/app/doc/stock-architecture.md), раздел 3.7.
+Stock considers the microphone, speaker, IR, white light and photoresistor installed. The light pins were taken
+from `ipcam`: IR-cut — GPIO 4/40, IR — PWM0, white — PWM1, photoresistor — SADC, channel 1. Details —
+[stock-architecture.md](../custom/app/doc/stock-architecture.md), section 3.7.
 
-### Как `ipcam` работает с GPIO
+### How `ipcam` works with GPIO
 
-Через `sysfs`, а не через `/dev/mem`: в бинарнике есть `/sys/class/gpio/export`,
-`/sys/class/gpio/GPIO%d/value`, `/sys/class/gpio/GPIO%d/direction` (имя каталога —
-`GPIO<N>`, не `gpio<N>`). Моторы — исключение: их выводы держит `motor.ko`.
+Through `sysfs`, not through `/dev/mem`: the binary contains `/sys/class/gpio/export`,
+`/sys/class/gpio/GPIO%d/value`, `/sys/class/gpio/GPIO%d/direction` (the directory name is
+`GPIO<N>`, not `gpio<N>`). The motors are an exception: their pins are held by `motor.ko`.
 
-## Чего нет в стоковом busybox
+## What the stock busybox lacks
 
-Важно для точки входа и `local_early`: они работают
-**до** того, как `start.sh` поставит свой busybox, то есть только этими утилитами.
+Important for the entry point and `local_early`: they run
+**before** `start.sh` puts in place its own busybox, that is, only with these utilities.
 
-| Нет | Есть |
+| Missing | Present |
 |---|---|
 | `cut`, `tr`, `head`, `readlink`, `iwconfig`, `fuser`, `id`, `base64`, `uudecode`, `md5sum`, `cksum`, `od`, `uname`, `uptime` | `awk`, `sed`, `grep`, `df`, `free`, `lsmod`, `dmesg`, `ifconfig`, `route`, `netstat`, `ps`, `date`, `insmod`, `mount`, `kill`, `killall`, `dd`, `printf`, `tftp`, `ftpget`, `udhcpc` |
 
-Отсюда правила для кода, который выполняется до своего busybox:
+Hence the rules for code that runs before our own busybox:
 
-- первое слово из `/proc/uptime` — builtin `read`, а не `cut`;
-- имя процесса — `cat /proc/N/comm` (обрезано до 15 символов), а не `readlink /proc/N/exe`;
-- `ls -l /proc/N/exe` ссылку показывает, но `readlink` её прочитать нечем.
+- the first word of `/proc/uptime` — builtin `read`, not `cut`;
+- the process name — `cat /proc/N/comm` (truncated to 15 characters), not `readlink /proc/N/exe`;
+- `ls -l /proc/N/exe` shows the link, but there is no `readlink` to read it with.
 
-Заодно: залить бинарник на камеру по telnet нечем (`base64`/`uudecode` нет), а `tftp` с камеры
-упирается в NAT, если хост не в её подсети. Рабочий путь — вынуть карту и `deploy.sh --local`.
+Also: there is nothing to upload a binary to the camera with over telnet (no `base64`/`uudecode`), and `tftp` from the camera
+runs into NAT if the host is not in its subnet. The working way is to pull out the card and run `deploy.sh --local`.
 
-## Тулчейны и ABI
+## Toolchains and ABI
 
-- **Тулчейн.** Нужны два, под разные задачи:
+- **Toolchain.** Two are needed, for different tasks:
 
-  | Задача | Чем собирать |
+  | Task | What to build with |
   |---|---|
-  | Приложение (видеотракт, SDK Fullhan) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3.0 + musl — [готовый тулчейн OpenIPC](https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz), 97 МБ |
-  | Свои утилиты (busybox, dropbear, jsonfilter) | любой статический; годится уже собранный `arm-openipc-linux-musleabihf-` из `openipc_v851se/firmware/output/host/bin` |
-  | Модули ядра (если понадобятся) | только вендорский `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — vermagic должен совпадать |
+  | Application (video pipeline, Fullhan SDK) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3.0 + musl — [ready OpenIPC toolchain](https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz), 97 MB |
+  | Own utilities (busybox, dropbear, jsonfilter) | any static one; the already built `arm-openipc-linux-musleabihf-` from `openipc_v851se/firmware/output/host/bin` will do |
+  | Kernel modules (if needed) | only the vendor `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — vermagic must match |
 
-  Стоковое окружение: rootfs на **uClibc 0.9.33.2** (классический, не uClibc-ng)
+  Stock environment: rootfs on **uClibc 0.9.33.2** (classic, not uClibc-ng)
   (`/lib/libuClibc-0.9.33.2.so`, `ld-uClibc.so.0`), `libstdc++.so.6.0.22` (gcc 6.x),
-  `libgcc_s`, `libatomic`; ABI — **ARMv7-A, hard-float (EABI5, VFPv4 + NEON)**, как у `ipcam`.
-  Ядро собрано `gcc 6.5.0 (arm_multilib_uclibc_20200924)`.
+  `libgcc_s`, `libatomic`; ABI — **ARMv7-A, hard-float (EABI5, VFPv4 + NEON)**, as with `ipcam`.
+  The kernel is built with `gcc 6.5.0 (arm_multilib_uclibc_20200924)`.
 
-  **Но линковаться со стоком не нужно и нельзя.** `readelf` по файлам:
+  **But linking against stock is neither needed nor possible.** `readelf` on the files:
 
   ```
-  ipcam (из bin/ipcam.lzma):  hard-float ABI, VFPv4, NEONv1, Tag_ABI_VFP_args: VFP registers
+  ipcam (from bin/ipcam.lzma):  hard-float ABI, VFPv4, NEONv1, Tag_ABI_VFP_args: VFP registers
                               NEEDED: libpthread libm libdl librt libstdc++ libresolv libgcc_s libc.so.0
-                              ← ни одной библиотеки MPP: SDK влинкован статически
-  19 библиотек OpenIPC:       soft-float ABI, Tag_CPU_name: "ARM v4T"
+                              ← not a single MPP library: the SDK is linked statically
+  19 OpenIPC libraries:         soft-float ABI, Tag_CPU_name: "ARM v4T"
   ```
 
-  Смешать не выйдет: линкер отвечает `uses VFP register arguments, <obj> does not`, а multilib
-  в тулчейне нет (`-print-multi-lib` → `.;`). Поэтому приложение собирается **soft-float
-  целиком**, с musl из тулчейна OpenIPC, и от стокового rootfs не зависит.
-  Тулчейны OpenIPC требуют GLIBC 2.38 — запускать в контейнере `openipc-build:24.04`
-  (на хосте 2.31, напрямую падают: `GLIBC_2.34 not found`).
+  Mixing will not work: the linker answers `uses VFP register arguments, <obj> does not`, and the toolchain has
+  no multilib (`-print-multi-lib` → `.;`). Therefore the application is built **entirely
+  soft-float**, with musl from the OpenIPC toolchain, and does not depend on the stock rootfs.
+  The OpenIPC toolchains require GLIBC 2.38 — run them in the `openipc-build:24.04` container
+  (the host has 2.31, run directly they fail: `GLIBC_2.34 not found`).
 
-  Скачивание и сборка — [BUILD.md](../BUILD.md).
+  Downloading and building — [BUILD.md](../BUILD.md).
 
-  **Линковка с библиотеками SDK проверена:** пробный `FH_SYS_Init` + `libdsp.so` + `libvmm.so`
-  дают рабочий ARM-бинарник (soft-float, `ld-musl-arm.so.1`), ошибки `uses VFP register
-  arguments` нет. Что выяснилось попутно:
+  **Linking with the SDK libraries has been verified:** a trial `FH_SYS_Init` + `libdsp.so` + `libvmm.so`
+  give a working ARM binary (soft-float, `ld-musl-arm.so.1`), there is no `uses VFP register
+  arguments` error. What came to light along the way:
 
-  - символы разложены не по смыслу имён: `FH_SYS_Init` — в `libdsp.so`, `libvmm.so` даёт
-    только `FH_SYS_Vmm*`/`Mmap`, а `buffer_malloc_withname*` — снова в `libvmm.so`.
-    Искать символ по всем `.so` (`readelf --dyn-syms`), порядок `-l` задавать вручную:
-    `libdsp.so` своих зависимостей в `NEEDED` не объявляет;
-  - библиотеки требуют `libc.so.0` (uClibc), musl ставит `libc.so` — закрывается симлинком
-    `libc.so.0 → libc.so`, ровно как OpenIPC делает для Goke;
-  - пакет OpenIPC `uclibc-compat` (обёртки ABI поверх musl) для Fullhan **не нужен** — в
-    `fh8852v200_lite_defconfig` его нет. Если на живой камере полезут странности со
-    `stat`/`mmap` из библиотек — смотреть туда.
-- **SDK**: видеотракт — проприетарные модули Fullhan FH8852 (MPP Fullhan, не HiSilicon `ot_*`/`mpp`).
-  API берётся из заголовков/библиотек Fullhan либо реверсом стоковых `.so` из `appfs`/initramfs.
+  - the symbols are not distributed according to their names: `FH_SYS_Init` is in `libdsp.so`, `libvmm.so` provides
+    only `FH_SYS_Vmm*`/`Mmap`, while `buffer_malloc_withname*` is again in `libvmm.so`.
+    Look for a symbol in all the `.so` files (`readelf --dyn-syms`), set the `-l` order by hand:
+    `libdsp.so` does not declare its dependencies in `NEEDED`;
+  - the libraries require `libc.so.0` (uClibc), musl provides `libc.so` — covered by a symlink
+    `libc.so.0 → libc.so`, exactly as OpenIPC does for Goke;
+  - the OpenIPC package `uclibc-compat` (ABI wrappers over musl) is **not needed** for Fullhan — it is not
+    in `fh8852v200_lite_defconfig`. If oddities with `stat`/`mmap` from the libraries show up
+    on a live camera — look there.
+- **SDK**: the video pipeline is the proprietary Fullhan FH8852 modules (Fullhan MPP, not HiSilicon `ot_*`/`mpp`).
+  The API is taken from Fullhan headers/libraries or by reverse engineering the stock `.so` files from `appfs`/initramfs.
 
-## Прежний способ: файл `debug` и хук `config/init`
+## The old method: the `debug` file and the `config/init` hook
 
-Первая точка входа проекта. Сейчас не используется, её заменила развилка `bootcmd`: она не оставляет
-работать ни `system_wapper`, ни вендорский `telnetd`, и для отката достаточно вынуть карту.
+The first entry point of the project. Not used now, it was replaced by the `bootcmd` fork: the fork leaves
+neither `system_wapper` nor the vendor `telnetd` running, and for rollback it is enough to pull out the card.
 
-Стоковый `run.sh` перед запуском `ipcam` проверяет файл в разделе config:
+The stock `run.sh` checks for a file in the config partition before starting `ipcam`:
 
 ```sh
 if [ -f ${configdir}/debug ] ; then
@@ -644,8 +646,8 @@ if [ -f ${configdir}/debug ] ; then
 fi
 ```
 
-Проверка стоит после драйверов, сети, Wi-Fi, `telnetd` и `system_wapper`. С пустым файлом `debug` камера
-поднимает всё это и не запускает `ipcam`. Создать его можно из root-shell:
+The check comes after the drivers, network, Wi-Fi, `telnetd` and `system_wapper`. With an empty `debug` file the camera
+brings all of that up and does not start `ipcam`. It can be created from a root shell:
 
 ```
 mkdir -p /tmp/etc/config
@@ -654,10 +656,10 @@ touch /tmp/etc/config/debug
 sync; umount /tmp/etc/config
 ```
 
-В config должен оставаться `.tag`: без него `run.sh` считает раздел испорченным и стирает его. Вернуть
-обычный запуск — удалить `debug`.
+`.tag` must remain in config: without it `run.sh` considers the partition corrupted and erases it. To restore
+the normal startup — delete `debug`.
 
-Для автозапуска своего кода в `run.sh` пересобранного appfs был врезан вызов `config/init`
+To autostart own code, a call to `config/init` was inserted into the `run.sh` of the rebuilt appfs
 ([config-init.sh](../custom/config-init.sh)):
 
 ```sh
@@ -666,11 +668,11 @@ if [ -x ${configdir}/init ] ; then
 fi
 ```
 
-Appfs пересобирается с теми же параметрами, что у стока: `mksquashfs <дерево> appfs_new.bin -comp xz -b 65536
--noappend -all-root`, размер раздела — 5177344 байта.
+Appfs is rebuilt with the same parameters as stock: `mksquashfs <tree> appfs_new.bin -comp xz -b 65536
+-noappend -all-root`, the partition size is 5177344 bytes.
 
-Полезное, что выяснилось попутно:
+Useful things that came to light along the way:
 
-- `loadavg` около 1.0 без нагрузки — это поток ядра `[xbus-rx]` (сопроцессор ARC), так и должно быть;
-- стоковый `telnetd` слушает IPv6-сокет и виден только в `/proc/net/tcp6`;
-- `wlan0` без `ipcam` остаётся `DOWN`: сеть Wi-Fi поднимает он.
+- `loadavg` around 1.0 without load is the kernel thread `[xbus-rx]` (ARC coprocessor), this is as it should be;
+- the stock `telnetd` listens on an IPv6 socket and is visible only in `/proc/net/tcp6`;
+- `wlan0` stays `DOWN` without `ipcam`: it is `ipcam` that brings up the Wi-Fi network.

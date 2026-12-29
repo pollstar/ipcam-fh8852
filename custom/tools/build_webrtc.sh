@@ -1,15 +1,15 @@
 #!/bin/sh
-# mbedTLS и libsrtp (WebRTC внутри vrec) для этой камеры — ROADMAP 4.7. Обёртка над общим
-# ipcam-core/tools/build_webrtc.sh, устроена как build_live555.sh рядом.
+# mbedTLS and libsrtp (WebRTC inside vrec) for this camera — ROADMAP 4.7. Wrapper over the common
+# ipcam-core/tools/build_webrtc.sh, arranged like build_live555.sh next to it.
 #
-#   custom/tools/build_webrtc.sh            сборка в контейнере openipc-build:24.04
-#   custom/tools/build_webrtc.sh --inner    то же без контейнера (вызывается внутри него)
+#   custom/tools/build_webrtc.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_webrtc.sh --inner    the same without a container (called inside it)
 #
-# Достаточно одного раза: `build.sh clean` результат не трогает.
-# ARCH держать равным ARCHFLAGS из custom/app/Makefile: библиотеки линкуются в vrec, ABI обязан совпасть.
-# Архивы исходников — в ../openipc_v851se/sdk/dl (DL=<каталог> — взять из другого места).
+# Once is enough: `build.sh clean` does not touch the result.
+# Keep ARCH equal to ARCHFLAGS from custom/app/Makefile: the libraries are linked into vrec, the ABI must match.
+# The source archives are in ../openipc_v851se/sdk/dl (DL=<directory> — take from elsewhere).
 #
-# Результат: custom/app/out/webrtc/{lib,include,cppflags}.
+# Result: custom/app/out/webrtc/{lib,include,cppflags}.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)

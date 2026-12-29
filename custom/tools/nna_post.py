@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Кадры для nnaprobe и разбор результата сети persondet.nbg (ST426) на ПК.
+"""Frames for nnaprobe and parsing of the persondet.nbg network result (ST426) on a PC.
 
-    nna_post.py prep КАРТИНКА ВЫХОД.raw [--bgr]     вписать в 512x288 с серыми полями, RGBA
-    nna_post.py view КАДР.raw РИСУНОК.png           кадр с камеры (npuprobe) — в картинку
-    nna_post.py show МОДЕЛЬ КАДР.raw КАДР.raw.out РИСУНОК.png [ПОРОГ]
+    nna_post.py prep PICTURE OUTPUT.raw [--bgr]     fit into 512x288 with gray borders, RGBA
+    nna_post.py view FRAME.raw DRAWING.png          a frame from the camera (npuprobe) — into a picture
+    nna_post.py show MODEL FRAME.raw FRAME.raw.out DRAWING.png [THRESHOLD]
 
-Разбор — как в стоковом ipcam (POST_PROCESSOR_Process): якоря, порядок и масштабы берутся из
-секции 4 самой модели, рамка — обычный SSD с дисперсиями 0.1 и 0.2. На камере то же делает nna_post.c.
+Parsing is as in the stock ipcam (POST_PROCESSOR_Process): anchors, order and scales are taken from
+section 4 of the model itself, the box is ordinary SSD with variances 0.1 and 0.2. On the camera nna_post.c does the same.
 """
 import math
 import struct
@@ -95,7 +95,7 @@ def decode(model, out, thr):
                                     found.append((score, cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2))
                                 a += 1
         stat.append('%d px: %.3f' % (sizes[0], best))
-    found.sort(key=lambda f: -f[0])     # равные — в порядке якорей, как в nna_post.c
+    found.sort(key=lambda f: -f[0])     # equal ones — in anchor order, as in nna_post.c
     keep = []
     for f in found:
         for k in keep:

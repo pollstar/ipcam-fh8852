@@ -1,18 +1,18 @@
 /*
- * Автоматический баланс белого поверх своего ISP.
+ * Automatic white balance on top of our own ISP.
  *
- * Статистика снимается ДО баланса: смена усилений её не меняет (проверено на
- * камере). Поэтому нужные усиления считаются прямо из замера, а плавность
- * нужна только глазу и против дрожания.
+ * The statistics are taken BEFORE the balance: changing the gains does not alter them (checked on
+ * the camera). So the required gains are computed directly from the measurement, and smoothness
+ * is needed only for the eye and against jitter.
  *
- * Среднее по всему кадру не годится: красный предмет в полкадра увёл бы
- * баланс в бирюзовый. Берём только ячейки, похожие на серое, и по ним —
- * медиану, а не среднее.
+ * The average over the whole frame won't do: a red object filling half the frame would pull
+ * the balance to turquoise. We take only cells that look grey and use
+ * their median, not the mean.
  *
- * Что считать серым. Чем теплее свет, тем больше R/G и меньше B/G, а их
- * произведение почти не меняется. Измерено на cv2003 по серой стене: 0.49 и
- * 0.57 (произведение 0.28) под одной лампой, 0.70 и 0.46 (0.32) под другой,
- * тёплой. Отсюда коридор ниже; насыщенный красный (R/G = 1.7) в него не входит.
+ * What counts as grey. The warmer the light, the larger R/G and the smaller B/G, while their
+ * product hardly changes. Measured on cv2003 against a grey wall: 0.49 and
+ * 0.57 (product 0.28) under one lamp, 0.70 and 0.46 (0.32) under another,
+ * warm one. Hence the corridor below; saturated red (R/G = 1.7) does not fall into it.
  */
 
 #include <stdint.h>
@@ -23,11 +23,11 @@
 #include "isp_core.h"
 #include "isp_stat.h"
 
-#define REG_WB_LO	0x570u	/* R | G << 16; в повёрнутом кадре B | G << 16 */
-#define REG_WB_HI	0x574u	/* G | B << 16; в повёрнутом кадре G | R << 16 */
+#define REG_WB_LO	0x570u	/* R | G << 16; in a rotated frame B | G << 16 */
+#define REG_WB_HI	0x574u	/* G | B << 16; in a rotated frame G | R << 16 */
 #define GAIN_ONE	512u
 
-/* Отношения каналов — в долях 1/1024. */
+/* Channel ratios are in units of 1/1024. */
 #define Q		1024u
 #define R_MIN		(Q * 35 / 100)
 #define R_MAX		(Q * 110 / 100)
@@ -36,19 +36,19 @@
 #define PROD_MIN	(Q * 20 / 100)
 #define PROD_MAX	(Q * 42 / 100)
 
-/* Темнее — шум и остаток чёрного; светлее — канал мог упереться в потолок. */
+/* Darker is noise and black residue; lighter, a channel may have hit the ceiling. */
 #define G_MIN		5u
 #define G_MAX		700u
 
-/* Меньше серых ячеек — держим прежние усиления. */
+/* Too few grey cells — keep the previous gains. */
 #define CELLS_MIN	24u
 
-/* За шаг проходим четверть пути; меньше 2% не трогаем. */
+/* A step covers a quarter of the way; less than 2% we leave alone. */
 #define STEP_DIV	4
 #define DEAD_PCT	2
 
 static unsigned cur_r, cur_b;
-static int moving;	/* идём к цели; иначе ждём ухода за зону */
+static int moving;	/* moving to the target; otherwise wait until it leaves the band */
 
 static int cmp_u32(const void *a, const void *b)
 {
@@ -132,8 +132,8 @@ int isp_awb_step(struct isp_awb_info *info)
 	want_r = GAIN_ONE * Q / rs[n / 2];
 	want_b = GAIN_ONE * Q / bs[n / 2];
 
-	/* Начав движение, доходим до 2%; потом трогаемся с места только при
-	 * уходе вдвое дальше, иначе оттенок дышал бы на шуме замера. */
+	/* Once moving, we get to within 2%; after that we start again only on
+	 * a deviation twice as large, otherwise the tint would breathe with measurement noise. */
 	{
 		unsigned pct = moving ? DEAD_PCT : DEAD_PCT * 2;
 

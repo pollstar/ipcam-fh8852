@@ -1,26 +1,26 @@
 #!/tmp/bin/sh
-# <CUSTOM>/svc/udhcpc.script — скрипт событий udhcpc для eth0 (ROADMAP 3.3) и wlan0 (svc/wifi.sh).
-# start.sh копирует его в /tmp/udhcpc.script (на FAT нет прав, могут быть CRLF) и запускает
+# <CUSTOM>/svc/udhcpc.script — udhcpc event script for eth0 (ROADMAP 3.3) and wlan0 (svc/wifi.sh).
+# start.sh copies it to /tmp/udhcpc.script (FAT has no permissions, there may be CRLF) and runs
 #   udhcpc -f -S -i eth0 -s /tmp/udhcpc.script ...  &
-# eth0 — главный канал: маршрут по умолчанию через wlan0 идёт с метрикой 10, а DNS от wlan0 пишется,
-# только пока на eth0 нет адреса.
-# Переменные от udhcpc: interface ip subnet mask broadcast router dns domain lease.
-# /etc/resolv.conf в стоковом rootfs — ссылка на /tmp/resolv.conf.
+# eth0 is the main link: the default route via wlan0 gets metric 10, and DNS from wlan0 is written
+# only while eth0 has no address.
+# Variables from udhcpc: interface ip subnet mask broadcast router dns domain lease.
+# /etc/resolv.conf in the stock rootfs is a link to /tmp/resolv.conf.
 PATH=/tmp/bin:$PATH
 RESOLV=/tmp/resolv.conf
-STATE=/tmp/udhcpc.$interface.ip     # текущий адрес; по нему другие скрипты узнают, что сеть есть
+STATE=/tmp/udhcpc.$interface.ip     # current address; other scripts learn from it that there is a network
 
-log() {     # в syslog (/var/log/messages) и в UART
+log() {     # to syslog (/var/log/messages) and to the UART
     logger -t udhcpc.script "$interface: $*"
-    # uptime через builtin read, а не cut: udhcpc зовёт скрипт со своим окружением, и в
-    # стоковом busybox ST426 нет ни cut, ни tr, ни head (проверено на живой камере).
+    # uptime via builtin read, not cut: udhcpc calls the script with its own environment, and the
+    # stock busybox of ST426 has no cut, tr or head (checked on a live camera).
     read _up _rest < /proc/uptime 2>/dev/null
     echo "[udhcpc $_up] $interface: $*" > /dev/console
 }
 
 case "$1" in
 deconfig)
-    # Адрес потерян или ещё не получен: интерфейс поднят, но без адреса.
+    # Address lost or not yet obtained: the interface is up but without an address.
     ip -4 addr flush dev "$interface"
     ip link set "$interface" up
     [ -f "$STATE" ] && log "address $(cat "$STATE") released"
@@ -28,7 +28,7 @@ deconfig)
     ;;
 
 bound|renew)
-    # busybox udhcpc передаёт длину префикса в $mask; если нет — считаем из $subnet.
+    # busybox udhcpc passes the prefix length in $mask; if not — we compute it from $subnet.
     if [ -z "$mask" ]; then
         mask=0
         for o in $(echo "${subnet:-255.255.255.0}" | tr . ' '); do
@@ -36,7 +36,7 @@ bound|renew)
         done
     fi
     cidr="$ip/$mask"
-    # При renew с тем же адресом ничего не трогаем: смена адреса сбрасывает маршруты.
+    # On renew with the same address we touch nothing: changing the address drops routes.
     if ! ip -4 addr show dev "$interface" | grep -q "inet $cidr "; then
         ip -4 addr flush dev "$interface"
         ip -4 addr add "$cidr" broadcast "${broadcast:-+}" dev "$interface"
@@ -59,15 +59,15 @@ bound|renew)
     old=$(cat "$STATE" 2>/dev/null)
     echo "$ip" > "$STATE"
     read _up _rest < /proc/uptime 2>/dev/null
-    echo "${serverid:--} ${lease:-0} ${_up%.*}" > /tmp/udhcpc.$interface.info   # для страницы
+    echo "${serverid:--} ${lease:-0} ${_up%.*}" > /tmp/udhcpc.$interface.info   # for the page
     rm -f /tmp/udhcpc.$interface.fail
-    # В UART пишем только смену адреса, а не каждое продление аренды.
+    # Only an address change is written to the UART, not every lease renewal.
     if [ "$1" = bound ] || [ "$old" != "$ip" ]; then
         log "$1 $cidr gw ${router:--} dns ${dns:--} lease ${lease}s"
-        # Сертификат HTTPS — с адресами интерфейсов (5.21): новый адрес — перевыпустить, в фоне.
-        # Сертификат перевыпускает svc/https.sh, если он есть на карте (этап 3.3, после 4.7).
-        # CUSTOM — из окружения, иначе от пути скрипта: udhcpc запускает копию из /tmp, поэтому
-        # сначала пробуем переменную, а запасной путь — там же, где лежит эта служба.
+        # HTTPS certificate — with the interface addresses (5.21): new address — reissue, in the background.
+        # The certificate is reissued by svc/https.sh, if it is on the card (stage 3.3, after 4.7).
+        # CUSTOM — from the environment, otherwise from the script path: udhcpc runs a copy from /tmp, so
+        # we try the variable first, and the fallback path is where this service lives.
         if [ "$old" != "$ip" ]; then
             _c=${CUSTOM:-/mnt/sdcard/custom}
             [ -f "$_c/svc/https.sh" ] && (sh "$_c/svc/https.sh" cert < /dev/null > /dev/null 2>&1 &)
@@ -76,7 +76,7 @@ bound|renew)
     ;;
 
 leasefail|nak)
-    # Без кабеля или DHCP leasefail идёт каждые ~25 с: в UART только первый раз до следующего bound.
+    # Without a cable or DHCP, leasefail comes every ~25 s: to the UART only the first time until the next bound.
     if [ ! -f /tmp/udhcpc.$interface.fail ]; then
         touch /tmp/udhcpc.$interface.fail
         log "$1${message:+: $message}, udhcpc keeps retrying"

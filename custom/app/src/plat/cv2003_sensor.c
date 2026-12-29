@@ -1,24 +1,24 @@
 /*
- * cv2003_sensor.c — драйвер сенсора CV2003 (MIPI, 1 lane) для ISP Fullhan.
+ * cv2003_sensor.c — CV2003 sensor driver (MIPI, 1 lane) for the Fullhan ISP.
  *
- * SDK сенсоров не содержит: libisp.so только объявляет isp_core_sensor_install, а сам
- * драйвер — таблица функций struct isp_sensor_if, которую приложение отдаёт в ISP через
- * API_ISP_SensorRegCb(). Весь файл — реализация этой таблицы.
+ * The SDK contains no sensors: libisp.so only declares isp_core_sensor_install, while the
+ * driver itself is a function table struct isp_sensor_if that the application passes to the ISP via
+ * API_ISP_SensorRegCb(). This whole file is an implementation of that table.
  *
- * Откуда взяты числа. Не из догадок: структура стокового драйвера (cv2003_mipi_sensor_if,
- * 124 байта по адресу 0x5b923c в ipcam) разобрана по образу целиком, и она **слот в слот**
- * совпала с isp_sensor_if.h из openfullhan — 31 указатель, data = NULL. То есть заголовок
- * вендора описывает ровно ту сборку ISP, что стоит на этой камере.
+ * Where the numbers come from. Not from guesses: the structure of the stock driver (cv2003_mipi_sensor_if,
+ * 124 bytes at address 0x5b923c in ipcam) was analysed from the image in full, and it matched
+ * isp_sensor_if.h from openfullhan **slot for slot** — 31 pointers, data = NULL. That is, the vendor
+ * header describes exactly the ISP build installed on this camera.
  *
- * Регистровые таблицы и таблица усиления вынесены в текстовые файлы custom/sensor/ и превращаются
- * в заголовки генератором (custom/tools/gen_sensor_regs.py) — руками 208 пар чисел
- * не переписываем.
+ * The register tables and the gain table are moved into text files in custom/sensor/ and turned
+ * into headers by a generator (custom/tools/gen_sensor_regs.py) — we don't retype
+ * 208 pairs of numbers by hand.
  *
- * Что сенсор умеет на самом деле: ТОЛЬКО 1080p. В стоковом ipcam есть ровно четыре таблицы
- * (Sensor_Cfg_CV2003_MIPI_1080P{15,20,25,30}), регистры размера в них дают 1920x1080, и
- * статические ISP_VI_ATTR_S тоже 1920x1080. Стоковые venc_width0=2560x1440 получаются
- * апскейлом в VPSS (канал 2 настраивается на 2560x1440 при ISP 1920x1080) — то есть «4 МП»
- * этой камеры интерполированные. Знать это важно: гнаться за 1440p на входе бессмысленно.
+ * What the sensor can really do: 1080p ONLY. The stock ipcam has exactly four tables
+ * (Sensor_Cfg_CV2003_MIPI_1080P{15,20,25,30}), their size registers give 1920x1080, and the
+ * static ISP_VI_ATTR_S are 1920x1080 too. The stock venc_width0=2560x1440 is obtained
+ * by upscaling in VPSS (channel 2 is set to 2560x1440 with the ISP at 1920x1080) — so the "4 MP"
+ * of this camera are interpolated. This matters: chasing 1440p at the input is pointless.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -34,51 +34,51 @@
 #include "cv2003_regs.h"
 #include "cv2003_again.h"
 
-/* Шина и адрес — подтверждены на живой камере: по этому адресу читается Chip ID. */
+/* Bus and address — confirmed on a live camera: the Chip ID reads at this address. */
 #define CV2003_I2C_BUS   "/dev/i2c-0"
 #define CV2003_I2C_ADDR  0x35
 
-/* Chip ID. Пара 0x3003/0x3002 даёт 0x2004 — это «настоящий» идентификатор модели:
- * его же проверяет сторонний драйвер CV2003 для Hisilicon (OpenIPC/openhisilicon#283),
- * и на нашем сенсоре он читается ровно таким. Пара 0x307a/0x3138 (0x02/0x03) — то, что
- * проверял стоковый ipcam; оставлена как вторая проверка, потому что проверена на живом
- * железе и различает ревизии. Сходятся обе — значит это точно CV2003. */
+/* Chip ID. The pair 0x3003/0x3002 gives 0x2004 — this is the "real" model identifier:
+ * a third-party CV2003 driver for Hisilicon (OpenIPC/openhisilicon#283) checks it too,
+ * and on our sensor it reads exactly like that. The pair 0x307a/0x3138 (0x02/0x03) is what
+ * the stock ipcam checked; kept as a second check because it is verified on live
+ * hardware and tells revisions apart. If both match, it is definitely a CV2003. */
 #define REG_CHIP_ID_HI   0x3003   /* 0x20 */
 #define REG_CHIP_ID_LO   0x3002   /* 0x04 */
-#define REG_CHIP_ID_A    0x307a   /* 0x02 либо 0x20 */
+#define REG_CHIP_ID_A    0x307a   /* 0x02 or 0x20 */
 #define REG_CHIP_ID_B    0x3138   /* 0x03 */
 
-/* Регистры, которыми ISP правит картинку в каждом кадре. Сняты из стокового драйвера:
- * это буквально те адреса, в которые пишут его set_sns_intt / set_sns_gain /
- * set_sns_frame_height (см. doc/fullhan-api.md → «Драйвер сенсора cv2003»). */
-#define REG_EXP_HI       0x304a   /* выдержка, биты 23..16 */
-#define REG_EXP_MID      0x3049   /* биты 15..8  */
-#define REG_EXP_LO       0x3048   /* биты 7..0   */
-#define REG_FRAME_H_HI   0x3021   /* высота кадра (полустроки), старшие 7 бит */
-#define REG_FRAME_H_LO   0x3020   /* младшие 8 бит */
-#define REG_AGAIN_IDX    0x3154   /* индекс в таблице аналогового усиления */
-#define REG_DGAIN_HI     0x314d   /* цифровое усиление, старший байт */
-#define REG_DGAIN_LO     0x314c   /* младший байт */
-#define REG_GAIN_RANGE   0x3804   /* переключение диапазона усиления: 0x10 / 0x15 */
-#define REG_MIRROR_FLIP  0x3028   /* бит 1 — переворот, бит 0 — зеркало */
-#define REG_STREAM       0x3000   /* 0 — поток идёт (так в таблицах), 1 — стоп */
-/* Разрешение передачи по MIPI. Стоковый драйвер пишет сюда 1 в КОНЦЕ set_sns_fmt,
- * после паузы 10 мс, и только после этого сенсор начинает отдавать кадры — см.
- * его код по адресу 0x386810: usleep(10000); Sensor_Write(0x3141, 1).
- * Одного 0x3000=0 недостаточно: с ним регистры отвечают, но приёмник MIPI
- * не видит ни одного кадра (проверено на живой камере). */
+/* Registers the ISP uses to adjust the picture every frame. Taken from the stock driver:
+ * these are literally the addresses written by its set_sns_intt / set_sns_gain /
+ * set_sns_frame_height (see doc/fullhan-api.md → "The cv2003 sensor driver"). */
+#define REG_EXP_HI       0x304a   /* exposure time, bits 23..16 */
+#define REG_EXP_MID      0x3049   /* bits 15..8  */
+#define REG_EXP_LO       0x3048   /* bits 7..0   */
+#define REG_FRAME_H_HI   0x3021   /* frame height (half-lines), upper 7 bits */
+#define REG_FRAME_H_LO   0x3020   /* lower 8 bits */
+#define REG_AGAIN_IDX    0x3154   /* index in the analog gain table */
+#define REG_DGAIN_HI     0x314d   /* digital gain, high byte */
+#define REG_DGAIN_LO     0x314c   /* low byte */
+#define REG_GAIN_RANGE   0x3804   /* gain range switch: 0x10 / 0x15 */
+#define REG_MIRROR_FLIP  0x3028   /* bit 1 — flip, bit 0 — mirror */
+#define REG_STREAM       0x3000   /* 0 — stream running (as in the tables), 1 — stopped */
+/* MIPI transmission enable. The stock driver writes 1 here at the END of set_sns_fmt,
+ * after a 10 ms pause, and only after that does the sensor start delivering frames — see
+ * its code at address 0x386810: usleep(10000); Sensor_Write(0x3141, 1).
+ * 0x3000=0 alone is not enough: with it the registers respond, but the MIPI receiver
+ * sees no frames at all (checked on a live camera). */
 #define REG_MIPI_EN      0x3141
 
-/* Текущее состояние. Драйвер ISP однопоточный по отношению к этим вызовам (зовёт их
- * из своего потока обработки кадра), поэтому блокировок здесь нет — как и в стоковом. */
+/* Current state. The ISP driver is single-threaded with respect to these calls (it makes them
+ * from its frame processing thread), so there are no locks here — same as in the stock one. */
 static struct {
-    int                        fd;        /* дескриптор шины I2C, -1 если закрыта */
-    const struct cv2003_mode  *mode;      /* выбранный режим, NULL до set_sns_fmt */
-    unsigned                   frame_h;   /* текущая высота кадра в строках */
-    unsigned                   intt;      /* последняя выставленная выдержка, строк */
-    unsigned                   again;     /* последнее усиление, U.6 */
-    unsigned                   flipmirror;/* бит0 flip, бит1 mirror */
-    unsigned                   lane_max;  /* сколько линий MIPI разрешил ISP */
+    int                        fd;        /* I2C bus descriptor, -1 if closed */
+    const struct cv2003_mode  *mode;      /* selected mode, NULL before set_sns_fmt */
+    unsigned                   frame_h;   /* current frame height in lines */
+    unsigned                   intt;      /* last exposure time set, lines */
+    unsigned                   again;     /* last gain, U.6 */
+    unsigned                   flipmirror;/* bit0 flip, bit1 mirror */
+    unsigned                   lane_max;  /* how many MIPI lanes the ISP allowed */
 } st = { .fd = -1 };
 
 /* --------------------------------------------------------------------------- I2C */
@@ -92,8 +92,8 @@ static int bus_open(void)
         fprintf(stderr, "cv2003: не открывается %s: %s\n", CV2003_I2C_BUS, strerror(errno));
         return -1;
     }
-    /* Адрес задаём в каждом сообщении I2C_RDWR, но I2C_SLAVE всё равно выставляем:
-     * иначе ядро может отдать шину другому владельцу. */
+    /* The address is given in every I2C_RDWR message, but we still set I2C_SLAVE:
+     * otherwise the kernel may give the bus to another owner. */
     if (ioctl(st.fd, I2C_SLAVE, CV2003_I2C_ADDR) < 0) {
         fprintf(stderr, "cv2003: I2C_SLAVE 0x%02x: %s\n", CV2003_I2C_ADDR, strerror(errno));
         close(st.fd);
@@ -111,7 +111,7 @@ static void bus_close(void)
     }
 }
 
-/* Адрес регистра 16 бит, значение 8 бит — порядок старший байт первым. */
+/* 16-bit register address, 8-bit value — high byte first. */
 static int reg_write(uint16_t addr, uint8_t val)
 {
     if (bus_open() != 0)
@@ -147,8 +147,8 @@ static int reg_read(uint16_t addr, uint8_t *val)
     return 0;
 }
 
-/* Залить таблицу режима. Ошибку возвращаем на первой же неудачной записи: продолжать
- * заливку по мёртвой шине смысла нет, а сенсор в полунастроенном виде только путает. */
+/* Upload a mode table. We return an error on the first failed write: there is no point
+ * continuing over a dead bus, and a half-configured sensor only confuses. */
 static int regs_load(const struct cv2003_reg *regs, unsigned n)
 {
     for (unsigned i = 0; i < n; i++)
@@ -159,9 +159,9 @@ static int regs_load(const struct cv2003_reg *regs, unsigned n)
     return 0;
 }
 
-/* --------------------------------------------------------- методы isp_sensor_if */
+/* --------------------------------------------------------- isp_sensor_if methods */
 
-/* Режим по умолчанию до set_sns_fmt: 25 к/с, как у стока (он зовёт SetSensorFmt(0x203)). */
+/* Default mode before set_sns_fmt: 25 fps, as in stock (it calls SetSensorFmt(0x203)). */
 static const struct cv2003_mode *mode_default(void)
 {
     for (unsigned i = 0; i < CV2003_NMODES; i++)
@@ -176,14 +176,14 @@ static const struct cv2003_mode *mode_current(void)
 }
 
 /*
- * get_vi_attr — какой кадр сенсор отдаёт ISP.
+ * get_vi_attr — which frame the sensor delivers to the ISP.
  *
- * Значения не выдуманы: это ровно те статические ISP_VI_ATTR_S, что лежат в стоковом
- * ipcam (@0x5b8f48..0x5b8f90) и на которые ссылается его таблица режимов. Разобраны
- * по образу пословно, сведены в custom/sensor/cv2003_regs.txt.
+ * The values are not made up: these are exactly the static ISP_VI_ATTR_S stored in the stock
+ * ipcam (@0x5b8f48..0x5b8f90) and referenced by its mode table. Analysed
+ * from the image word by word, collected in custom/sensor/cv2003_regs.txt.
  *
- * Про u16WndWidth: вопреки имени это НЕ ширина, а период строки в тактах (5000/3000/
- * 2500/5141 по режимам, при неизменных 1920 в u16PicWidth). Путать с шириной нельзя.
+ * About u16WndWidth: despite the name it is NOT the width, but the line period in clocks (5000/3000/
+ * 2500/5141 depending on the mode, with an unchanged 1920 in u16PicWidth). Don't confuse it with the width.
  */
 static FH_SINT32 cv2003_get_vi_attr(ISP_VI_ATTR_S *vi_attr)
 {
@@ -193,8 +193,8 @@ static FH_SINT32 cv2003_get_vi_attr(ISP_VI_ATTR_S *vi_attr)
     const struct cv2003_mode *m = mode_current();
 
     memset(vi_attr, 0, sizeof *vi_attr);
-    vi_attr->u16WndHeight   = m->vts;    /* строк в кадре */
-    vi_attr->u16WndWidth    = m->hts;    /* период строки в тактах, не ширина */
+    vi_attr->u16WndHeight   = m->vts;    /* lines per frame */
+    vi_attr->u16WndWidth    = m->hts;    /* line period in clocks, not the width */
     vi_attr->u16InputHeight = m->height;
     vi_attr->u16InputWidth  = m->width;
     vi_attr->u16OffsetX     = 0;
@@ -202,14 +202,14 @@ static FH_SINT32 cv2003_get_vi_attr(ISP_VI_ATTR_S *vi_attr)
     vi_attr->u16PicHeight   = m->height;
     vi_attr->u16PicWidth    = m->width;
     vi_attr->u16FrameRate   = m->fps;
-    vi_attr->enBayerType    = (ISP_BAYER_TYPE)0;   /* у всех четырёх режимов 0 */
+    vi_attr->enBayerType    = (ISP_BAYER_TYPE)0;   /* 0 in all four modes */
     return 0;
 }
 
 /*
- * Зеркало и переворот. В аргументе бит 0 — flip (вертикаль), бит 1 — mirror (горизонталь), так в
- * isp_sensor_if.h; в регистре наоборот. Снято со стокового set_flipmirror (0x386fc0), проверено по кадрам.
- * Отражение сдвигает байеровский шаблон: вместе с ним нужен isp_core_flipmirror().
+ * Mirror and flip. In the argument bit 0 is flip (vertical), bit 1 is mirror (horizontal), as in
+ * isp_sensor_if.h; in the register it is the other way round. Taken from the stock set_flipmirror (0x386fc0), checked on frames.
+ * Mirroring shifts the Bayer pattern: isp_core_flipmirror() is needed along with it.
  */
 static FH_SINT32 cv2003_set_flipmirror(FH_UINT32 sensor_en_stat)
 {
@@ -233,16 +233,16 @@ static FH_SINT32 cv2003_get_flipmirror(FH_UINT32 *sensor_en_stat)
     return 0;
 }
 
-/* Диафрагмы у этой камеры нет — объектив с фиксированным отверстием. Метод обязан
- * существовать (ISP зовёт его не проверяя), поэтому он есть и честно ничего не делает. */
+/* This camera has no iris — a fixed-aperture lens. The method has to
+ * exist (the ISP calls it without checking), so it is there and honestly does nothing. */
 static FH_SINT32 cv2003_set_iris(FH_UINT32 iris)
 {
     (void)iris;
     return 0;
 }
 
-/* init — только открыть шину и убедиться, что сенсор отвечает. Регистры заливает
- * set_sns_fmt: так же разделено и в стоковом драйвере. */
+/* init — only open the bus and make sure the sensor responds. The registers are uploaded
+ * by set_sns_fmt: the stock driver splits it the same way. */
 static FH_SINT32 cv2003_init(FH_VOID)
 {
     if (bus_open() != 0)
@@ -264,11 +264,11 @@ static FH_SINT32 cv2003_init(FH_VOID)
 
 static FH_VOID cv2003_reset(FH_VOID)
 {
-    /* Сброс по питанию дёргает GPIO 13, и делает это не драйвер сенсора, а слой платы:
-     * в стоковом ipcam это p_gpio_write(reset, 0) -> usleep(10000) -> p_gpio_write(1)
-     * ПЕРЕД API_ISP_SetSensorFmt, то есть снаружи этой таблицы методов. Здесь же —
-     * программный сброс: останавливаем поток, чтобы следующая заливка таблицы легла
-     * на остановленный сенсор. */
+    /* The power reset toggles GPIO 13, and it is done not by the sensor driver but by the board layer:
+     * in the stock ipcam it is p_gpio_write(reset, 0) -> usleep(10000) -> p_gpio_write(1)
+     * BEFORE API_ISP_SetSensorFmt, i.e. outside this method table. Here it is
+     * a software reset: stop the stream so that the next table upload lands
+     * on a stopped sensor. */
     (void)reg_write(REG_STREAM, 0x01);
 }
 
@@ -286,11 +286,11 @@ static FH_SINT32 cv2003_deinit(FH_VOID)
 }
 
 /*
- * set_sns_fmt — выбрать режим и залить его таблицу.
+ * set_sns_fmt — select a mode and upload its table.
  *
- * format — значение enum FORMAT (isp/isp_enum.h). Сток зовёт 0x203 (FORMAT_1080P25),
- * либо 0x204 при 30 к/с. Чего нет в cv2003_modes — то отвергаем с внятным сообщением,
- * а не «настраиваем похожее»: молча отданный не тот режим потом ищется часами.
+ * format is a value of enum FORMAT (isp/isp_enum.h). Stock passes 0x203 (FORMAT_1080P25),
+ * or 0x204 at 30 fps. Whatever is not in cv2003_modes is rejected with a clear message
+ * rather than "setting up something similar": a silently delivered wrong mode takes hours to find.
  */
 static FH_SINT32 cv2003_set_sns_fmt(int format)
 {
@@ -315,9 +315,9 @@ static FH_SINT32 cv2003_set_sns_fmt(int format)
     if (regs_load(m->regs, m->nregs) != 0)
         return -1;
 
-    /* Разрешить передачу по MIPI — как стоковый драйвер в конце set_sns_fmt.
-     * Пауза обязательна: сенсору нужно время после заливки таблицы, у стока
-     * ровно 10 мс. */
+    /* Enable MIPI transmission — like the stock driver at the end of set_sns_fmt.
+     * The pause is mandatory: the sensor needs time after the table upload, stock
+     * uses exactly 10 ms. */
     usleep(10000);
     if (reg_write(REG_MIPI_EN, 0x01) != 0) {
         fprintf(stderr, "cv2003: не удалось разрешить передачу (0x%04x)\n",
@@ -332,12 +332,12 @@ static FH_SINT32 cv2003_set_sns_fmt(int format)
     return 0;
 }
 
-/* kick — пустить поток: 0x3000 = 0 (так заканчиваются таблицы режимов).
+/* kick — start the stream: 0x3000 = 0 (this is how the mode tables end).
  *
- * Для сравнения: у стокового драйвера kick — ПУСТАЯ ЗАГЛУШКА (`bx lr`), весь пуск
- * он делает в set_sns_fmt. Мы оставляем запись здесь, потому что так поток можно
- * останавливать и пускать повторно, не перезаливая таблицу; разрешение MIPI
- * (0x3141) при этом уже выставлено в set_sns_fmt, как у стока. */
+ * For comparison: in the stock driver kick is an EMPTY STUB (`bx lr`), it does the whole
+ * start in set_sns_fmt. We keep the write here because this way the stream can be
+ * stopped and started again without re-uploading the table; MIPI enable
+ * (0x3141) is already set in set_sns_fmt by then, as in stock. */
 static FH_SINT32 cv2003_kick(FH_VOID)
 {
     return reg_write(REG_STREAM, 0x00) == 0 ? 0 : -1;
@@ -359,8 +359,8 @@ static FH_SINT32 cv2003_get_sns_reg(FH_UINT16 addr, FH_UINT16 *data)
     return 0;
 }
 
-/* WDR (длинный и короткий кадр) этим сенсором в стоке не используется: в enum FORMAT
- * его режимы — обычные, не FORMAT_WDR_*. Отношение экспозиций держим как 1:1. */
+/* WDR (long and short frame) is not used with this sensor in stock: in enum FORMAT
+ * its modes are ordinary ones, not FORMAT_WDR_*. The exposure ratio is kept at 1:1. */
 static FH_SINT32 cv2003_set_exposure_ratio(FH_UINT32 exposure_ratio)
 {
     (void)exposure_ratio;
@@ -376,10 +376,10 @@ static FH_SINT32 cv2003_get_exposure_ratio(FH_UINT32 *exposure_ratio)
 }
 
 /*
- * get_sensor_attribute — ISP спрашивает по имени. Набор имён вендор нигде не документирует,
- * поэтому отвечаем на то, что можем сказать достоверно, а на незнакомое честно возвращаем
- * ошибку: выдумать число здесь — значит увести AE в сторону и потом это отлаживать.
- * Имена, которые реально спросит ISP, увидим в логе по этому же сообщению.
+ * get_sensor_attribute — the ISP asks by name. The vendor documents the set of names nowhere,
+ * so we answer what we can state reliably, and for an unknown one honestly return
+ * an error: making up a number here means leading AE astray and then debugging it.
+ * The names the ISP actually asks for will show up in the log through this same message.
  */
 static FH_SINT32 cv2003_get_sensor_attribute(char *name, FH_UINT32 *value)
 {
@@ -399,8 +399,8 @@ static FH_SINT32 cv2003_get_sensor_attribute(char *name, FH_UINT32 *value)
     return -1;
 }
 
-/* Сколько линий MIPI разрешил ISP. У платы одна, так что значение только запоминаем
- * и жалуемся, если ISP почему-то решил, что их больше. */
+/* How many MIPI lanes the ISP allowed. The board has one, so we only remember the value
+ * and complain if the ISP has for some reason decided there are more. */
 static FH_SINT32 cv2003_set_lane_num_max(FH_UINT32 lane_num_max)
 {
     st.lane_max = lane_num_max;
@@ -410,13 +410,13 @@ static FH_SINT32 cv2003_set_lane_num_max(FH_UINT32 lane_num_max)
     return 0;
 }
 
-/* Баланс белого сенсор сам не считает — им занимается ISP. Возвращаем нейтральные
- * единичные коэффициенты (U.6) и принимаем чужие, ничего не делая. */
+/* The sensor does not compute white balance itself — the ISP does. Return neutral
+ * unity coefficients (U.6) and accept others', doing nothing. */
 static FH_SINT32 cv2003_get_awb_gain(FH_UINT32 *awb_gain)
 {
     if (!awb_gain)
         return -1;
-    /* SENSOR_AWB_GAIN_SIZE == 12 байт == три слова: r, g, b */
+    /* SENSOR_AWB_GAIN_SIZE == 12 bytes == three words: r, g, b */
     awb_gain[0] = awb_gain[1] = awb_gain[2] = 64;
     return 0;
 }
@@ -433,9 +433,9 @@ static FH_SINT32 cv2003_common_if(unsigned int cmd,
 {
     (void)data0;
     (void)data1;
-    /* Из enum COMMON_IF_CMD нам нечего добавить: CMD_INIT делает init(), остальное
-     * (map intt/gain, BLC, GPIO) ISP берёт из своих настроек. Молча отвечаем «ок»
-     * на CMD_INIT и сообщаем про всё прочее, чтобы знать, что он вообще спрашивает. */
+    /* We have nothing to add from enum COMMON_IF_CMD: CMD_INIT is done by init(), the rest
+     * (map intt/gain, BLC, GPIO) the ISP takes from its own settings. Silently answer "ok"
+     * to CMD_INIT and report everything else, to learn what it asks for at all. */
     if (cmd == CMD_INIT)
         return 0;
     fprintf(stderr, "cv2003: common_if(cmd=%u) не реализован\n", cmd);
@@ -443,12 +443,12 @@ static FH_SINT32 cv2003_common_if(unsigned int cmd,
 }
 
 /*
- * Пределы автоэкспозиции.
+ * Auto exposure limits.
  *
- * minIntt = 1 строка и maxAGain = 0x3ff7 взяты из стокового get_sns_ae_default (там они
- * стоят константами). Максимальная выдержка — кадр без запаса на служебные строки:
- * стоковый set_sns_intt зажимает результат в [8, VTS_полустрок - 4], что в строках
- * соответствует VTS - 2.
+ * minIntt = 1 line and maxAGain = 0x3ff7 are taken from the stock get_sns_ae_default (they are
+ * constants there). The maximum exposure time is a frame with no margin for service lines:
+ * the stock set_sns_intt clamps the result to [8, VTS_in_half_lines - 4], which in lines
+ * corresponds to VTS - 2.
  */
 static FH_SINT32 cv2003_get_sns_ae_default(Sensor_AE_Default_S *d)
 {
@@ -460,7 +460,7 @@ static FH_SINT32 cv2003_get_sns_ae_default(Sensor_AE_Default_S *d)
     d->minIntt     = 1;
     d->maxIntt     = m->vts > 2 ? (unsigned)(m->vts - 2) : 1;
     d->minAGain    = 64;        /* U.6: x1.0 */
-    d->maxAGain    = 0x3ff7;    /* как в стоке */
+    d->maxAGain    = 0x3ff7;    /* as in stock */
     d->fullLineStd = m->vts;
     d->MinRstLine  = 2;
     return 0;
@@ -475,45 +475,45 @@ static FH_SINT32 cv2003_get_sns_ae_info(Sensor_AE_INFO_S *info)
 
     info->currIntt   = st.intt;
     info->currAGain  = st.again ? st.again : 64;
-    info->currHsf    = m->hts;                               /* период строки в тактах */
+    info->currHsf    = m->hts;                               /* line period in clocks */
     info->currFrameH = st.frame_h ? st.frame_h : m->vts;
     return 0;
 }
 
 /*
- * Выдержка. Главная тонкость этого сенсора: в регистрах лежит НЕ время экспозиции,
- * а остаток кадра — «сколько ждать после экспозиции». Стоковый драйвер считает так:
+ * Exposure time. The main subtlety of this sensor: the registers hold NOT the exposure time
+ * but the rest of the frame — "how long to wait after exposure". The stock driver computes it as:
  *
- *     exp = VTS_в_полустроках - 2 * intt,   зажатый в [8, VTS_в_полустроках - 4]
+ *     exp = VTS_in_half_lines - 2 * intt,   clamped to [8, VTS_in_half_lines - 4]
  *
- * и раскладывает по трём регистрам 0x304a/0x3049/0x3048 (старший байт первым).
- * Полустроки — потому что счётчик кадра у cv2003 ведётся в половинах строк (в таблицах
- * регистров это видно по VTS=1125 при «полустроки 2250»).
+ * and spreads it over three registers 0x304a/0x3049/0x3048 (high byte first).
+ * Half-lines because the cv2003 frame counter counts in halves of lines (in the register
+ * tables this is visible from VTS=1125 with "2250 half-lines").
  *
- * Записать нужно все три байта; порядок старший->младший сохраняем стоковый, он не
- * случаен: младший байт у таких сенсоров обычно защёлкивает значение целиком.
+ * All three bytes must be written; we keep the stock high->low order, it is not
+ * accidental: on such sensors the low byte usually latches the whole value.
  *
- * ПРОВЕРЕНО НА ЖИВОМ СЕНСОРЕ, и это важно, потому что сторонний драйвер CV2003 для
- * Hisilicon (OpenIPC/openhisilicon#283) трактует эти регистры ПРЯМО, без инверсии.
- * После стоковой таблицы 1080P25 в сенсоре стоит: 0x3020/21 = 2700, 0x3048..4a = 6.
- * При прямой трактовке это была бы выдержка 6 строк из 1350 — кадр почти чёрный;
- * при инверсии получается (2700 - 6)/2 = 1347 строк, то есть практически полный кадр,
- * что для стартового состояния и логично. Так что инверсия здесь настоящая. Тот драйвер
- * на железе не запускали («Not yet run on a CV2003»), а в issue #355 по нему как раз
- * жаловались на очень тусклую картинку и потом «инверсию регистров экспозиции
- * исправляли» — ровно тот симптом, который даёт прямая трактовка.
- * Вывод: по этому месту сверяться с тем драйвером НЕ нужно, у нас проверено опытом.
+ * CHECKED ON A LIVE SENSOR, and this matters, because a third-party CV2003 driver for
+ * Hisilicon (OpenIPC/openhisilicon#283) treats these registers DIRECTLY, without inversion.
+ * After the stock 1080P25 table the sensor holds: 0x3020/21 = 2700, 0x3048..4a = 6.
+ * Read directly, this would be an exposure of 6 lines out of 1350 — an almost black frame;
+ * with inversion it comes out as (2700 - 6)/2 = 1347 lines, i.e. practically the full frame,
+ * which makes sense for a startup state. So the inversion here is real. That driver
+ * was never run on hardware ("Not yet run on a CV2003"), and issue #355 about it did in fact
+ * complain of a very dim picture and later said "the inversion of the exposure registers
+ * was fixed" — exactly the symptom the direct reading produces.
+ * Conclusion: there is NO need to check this spot against that driver, ours is verified by experiment.
  */
 static FH_SINT32 cv2003_set_sns_intt(FH_UINT32 intt, FH_UINT8 fNo)
 {
     if (fNo != 0)
-        return 0;          /* WDR не используется: кадр только один */
+        return 0;          /* WDR is not used: there is only one frame */
 
     const unsigned half_lines = (st.frame_h ? st.frame_h : mode_current()->vts) * 2u;
 
     unsigned exp;
     if (2u * intt >= half_lines)
-        exp = 8;                       /* выдержка больше кадра: упираемся в минимум остатка */
+        exp = 8;                       /* exposure longer than the frame: hit the minimum remainder */
     else
         exp = half_lines - 2u * intt;
 
@@ -531,35 +531,35 @@ static FH_SINT32 cv2003_set_sns_intt(FH_UINT32 intt, FH_UINT8 fNo)
     return 0;
 }
 
-/* Задать выдержку снаружи, в строках.
+/* Set the exposure time from outside, in lines.
  *
- * Автоэкспозиции у нас нет: после стоковой таблицы 1080P25 в сенсоре
- * стоит exp = 6, то есть выдержка РАВНА почти всему кадру (1347 строк
- * из 1350). В темноте это незаметно, а при свете даёт пересвет: средняя
- * яркость 244 при верхнем пределе видеодиапазона 235.
+ * We have no auto exposure: after the stock 1080P25 table the sensor
+ * holds exp = 6, i.e. the exposure time EQUALS almost the whole frame (1347 lines
+ * out of 1350). In the dark this is unnoticeable, but in light it overexposes: the mean
+ * brightness is 244 with a video range upper limit of 235.
  *
- * Регистр инвертирован — в нём лежит ОСТАТОК кадра, а не выдержка:
- * exp = VTS_полустрок - 2*intt. Поэтому МЕНЬШЕЕ intt даёт БОЛЬШЕЕ
- * значение в регистре и более короткую экспозицию. */
-/* Выдержка снаружи, на живом потоке. Поток НЕ останавливать: сток пишет эти
- * регистры на ходу, и сенсор применяет их сам (проверено записью в 0x3048..0x304a
- * и 0x3154: яркость меняется через кадр-другой).
- * Раньше здесь было стоп-запись-пуск по опыту, снятому до нормальных кадров;
- * остановка обрывала кадр посередине, статистика DRC оставалась неполной, и на
- * каждом шаге автоэкспозиции в кадре вспыхивали тёмные прямоугольники. */
+ * The register is inverted — it holds the REMAINDER of the frame, not the exposure time:
+ * exp = VTS_half_lines - 2*intt. So a SMALLER intt gives a LARGER
+ * value in the register and a shorter exposure. */
+/* Exposure time from outside, on a live stream. Do NOT stop the stream: stock writes these
+ * registers on the fly, and the sensor applies them itself (checked by writing to 0x3048..0x304a
+ * and 0x3154: the brightness changes a frame or two later).
+ * There used to be a stop-write-start here, based on an experiment made before frames were normal;
+ * the stop cut a frame off in the middle, DRC statistics stayed incomplete, and at
+ * every auto exposure step dark rectangles flashed in the frame. */
 int cv2003_exposure_lines(unsigned lines)
 {
     return cv2003_set_sns_intt(lines, 0) == 0 ? 0 : -1;
 }
 
-/* То же снаружи: бит 0 — flip, бит 1 — mirror. */
+/* The same from outside: bit 0 — flip, bit 1 — mirror. */
 int cv2003_flipmirror(unsigned bits)
 {
     return cv2003_set_flipmirror(bits) == 0 ? 0 : -1;
 }
 
-/* Сенсор берёт только целые строки — дробную часть отбрасываем, а не округляем вверх:
- * переэкспонировать хуже, чем недоэкспонировать, AE доберёт усилением. */
+/* The sensor takes only whole lines — drop the fraction rather than rounding up:
+ * overexposing is worse than underexposing, AE will make it up with gain. */
 static FH_SINT32 cv2003_calc_sns_valid_intt(FH_UINT32 *u32Intt)
 {
     if (!u32Intt)
@@ -574,40 +574,40 @@ static FH_SINT32 cv2003_calc_sns_valid_intt(FH_UINT32 *u32Intt)
 }
 
 /*
- * Усиление. Стоковый драйвер делит его на две части:
+ * Gain. The stock driver splits it into two parts:
  *
- *   аналоговая — индекс в таблице cv2003_again[] (249 записей, U.6, x1.0..x32.0):
- *                берётся первый i, для которого tbl[i] <= gain < tbl[i+1], и пишется в 0x3154;
- *   цифровая   — gain >> 5, зажатая в [0x40, 0x400], в пару 0x314d/0x314c;
- *                если gain >> 5 не дотягивает до 0x40, ставится ровно 0x40 (x1.0).
+ *   analog  — an index in the cv2003_again[] table (249 entries, U.6, x1.0..x32.0):
+ *                the first i with tbl[i] <= gain < tbl[i+1] is taken and written to 0x3154;
+ *   digital — gain >> 5, clamped to [0x40, 0x400], into the pair 0x314d/0x314c;
+ *                if gain >> 5 falls short of 0x40, exactly 0x40 (x1.0) is set.
  *
- * Плюс переключение диапазона в 0x3804: 0x10 при gain <= 0x400, 0x15 при gain >= 0x800.
- * В промежутке 0x400 < gain < 0x800 сток не трогает регистр вовсе — оставляем как есть,
- * это гистерезис, а не пропуск в нашей реализации.
+ * Plus a range switch in 0x3804: 0x10 at gain <= 0x400, 0x15 at gain >= 0x800.
+ * In the interval 0x400 < gain < 0x800 stock does not touch the register at all — we leave it as is,
+ * this is hysteresis, not an omission in our implementation.
  *
- * Таблица подтверждена независимо. Драйвер CV2003 для Hisilicon
- * (OpenIPC/openhisilicon#283) таблицы не держит, а считает усиление по формуле
- * 256/(256 - c), где c — код в регистре 0x3154. Сверка показала совпадение со ВСЕМИ
- * 249 записями нашей таблицы, снятой из стокового ipcam (расхождений больше чем на
- * единицу округления — ноль; края сошлись точно: c=0 -> x1.0, c=248 -> x32.0).
- * То есть два независимых источника описывают один и тот же сенсор одинаково.
- * Таблицу оставляем: поиск по ней точнее обратного пересчёта формулы и не требует
- * деления в коде, который зовётся на каждый кадр.
+ * The table is confirmed independently. The CV2003 driver for Hisilicon
+ * (OpenIPC/openhisilicon#283) keeps no table but computes the gain with the formula
+ * 256/(256 - c), where c is the code in register 0x3154. A comparison showed agreement with ALL
+ * 249 entries of our table taken from the stock ipcam (discrepancies larger than
+ * one rounding unit: none; the ends matched exactly: c=0 -> x1.0, c=248 -> x32.0).
+ * That is, two independent sources describe the same sensor identically.
+ * We keep the table: looking it up is more precise than inverting the formula and requires no
+ * division in code that is called on every frame.
  */
 static FH_SINT32 cv2003_set_sns_gain(FH_UINT32 again, FH_UINT8 fNo)
 {
     if (fNo != 0)
         return 0;
 
-    /* Индекс аналогового усиления. Условие ровно стоковое:
-     *     tbl[i] <= again И tbl[i+1] >= again
-     * Второе сравнение НЕСТРОГОЕ, и это важно: в таблице есть повторы
-     * (0x40 идёт четыре раза подряд, дальше такие группы по 2-4 записи
-     * встречаются до самого конца). Со строгим `again < tbl[i+1]` поиск
-     * проскакивает всю группу и даёт индекс её конца вместо начала: при
-     * gain=64 сток выбирает 0, а строгий вариант — 3. Сверка по всему
-     * рабочему диапазону 64..2048 дала 184 расхождения из 1985. */
-    unsigned idx = CV2003_NAGAIN - 1;   /* выше всей таблицы: край */
+    /* Analog gain index. The condition is exactly the stock one:
+     *     tbl[i] <= again AND tbl[i+1] >= again
+     * The second comparison is NON-STRICT, and this matters: the table has repeats
+     * (0x40 appears four times in a row, and further on such groups of 2-4 entries
+     * occur right to the end). With a strict `again < tbl[i+1]` the search
+     * skips the whole group and returns the index of its end instead of its start: at
+     * gain=64 stock picks 0, the strict variant picks 3. A check over the whole
+     * working range 64..2048 gave 184 discrepancies out of 1985. */
+    unsigned idx = CV2003_NAGAIN - 1;   /* above the whole table: the edge */
     for (unsigned i = 0; i + 1 < CV2003_NAGAIN; i++) {
         if (cv2003_again[i] <= again && cv2003_again[i + 1] >= again) {
             idx = i;
@@ -615,7 +615,7 @@ static FH_SINT32 cv2003_set_sns_gain(FH_UINT32 again, FH_UINT8 fNo)
         }
     }
 
-    /* цифровое усиление */
+    /* digital gain */
     unsigned dgain = again >> 5;
     if (dgain <= 0x3f)
         dgain = 0x40;
@@ -644,21 +644,21 @@ static FH_SINT32 cv2003_calc_sns_valid_gain(FH_UINT32 *u32Gain)
     if (!u32Gain)
         return -1;
     if (*u32Gain < 64)
-        *u32Gain = 64;                      /* ниже x1.0 сенсор не умеет */
+        *u32Gain = 64;                      /* the sensor can't go below x1.0 */
     if (*u32Gain > cv2003_again[CV2003_NAGAIN - 1])
         *u32Gain = cv2003_again[CV2003_NAGAIN - 1];
     return 0;
 }
 
 /*
- * Высота кадра — ею AE удлиняет выдержку, снижая частоту кадров («медленный затвор»).
- * Регистры 0x3021/0x3020 хранят ПОЛУСТРОКИ, поэтому значение удваивается, а в старший
- * регистр уходит только 7 бит (так делает и сток).
+ * Frame height — AE uses it to lengthen the exposure by lowering the frame rate ("slow shutter").
+ * Registers 0x3021/0x3020 hold HALF-LINES, so the value is doubled, and only 7 bits
+ * go into the upper register (stock does the same).
  *
- * Полустроки подтверждены чтением живого сенсора: после таблицы 1080P25, у которой
- * VTS = 1350, в регистрах стоит 2700 — ровно вдвое больше. (Драйвер для Hisilicon
- * пишет это поле без удвоения, но там и константа своя — 2400; одно другому не
- * противоречит, просто у них VTS сразу задан в полустроках.)
+ * Half-lines are confirmed by reading a live sensor: after the 1080P25 table, which has
+ * VTS = 1350, the registers hold 2700 — exactly twice as much. (The Hisilicon driver
+ * writes this field without doubling, but its constant is different too — 2400; the two don't
+ * contradict each other, their VTS is just specified in half-lines from the start.)
  */
 static FH_SINT32 cv2003_set_sns_frame_height(FH_UINT32 frameH)
 {
@@ -673,11 +673,11 @@ static FH_SINT32 cv2003_set_sns_frame_height(FH_UINT32 frameH)
 }
 
 /*
- * Bayer-паттерн при разных сочетаниях зеркала и переворота.
+ * Bayer pattern for the different combinations of mirror and flip.
  *
- * Порядок элементов задан в isp_sensor_if.h: {обычный, flip, mirror, flip+mirror}.
- * Таблица стока (0x5b8ff8). Массив статический, потому что ISP сохраняет указатель, а не копирует
- * MIRROR_FLIP_BAYER_FORMATE_SIZE байт из стека.
+ * The element order is defined in isp_sensor_if.h: {normal, flip, mirror, flip+mirror}.
+ * The stock table (0x5b8ff8). The array is static because the ISP stores the pointer rather than copying
+ * MIRROR_FLIP_BAYER_FORMATE_SIZE bytes from the stack.
  */
 static FH_UINT32 *cv2003_get_mirror_flip_bayer_format(void)
 {
@@ -686,16 +686,16 @@ static FH_UINT32 *cv2003_get_mirror_flip_bayer_format(void)
 }
 
 /*
- * Пресеты баланса белого по четырём цветовым температурам и кривые LTM.
+ * White balance presets for four colour temperatures and LTM curves.
  *
- * Своих, снятых с этой камеры, у нас нет: в стоковом ipcam они лежат в бинарном
- * ISP-профиле (его ещё предстоит вытащить), а выдумать их нельзя — это и есть
- * «цвет камеры». Отдаём нейтральные единицы: картинка будет блёклой, но честной,
- * и это заведомо лучше, чем окрашенная наугад. ISP при этом работает: AWB у него
- * свой, эти значения — только стартовая точка.
+ * We have none of our own taken from this camera: in the stock ipcam they are in a binary
+ * ISP profile (still to be extracted), and they can't be made up — this is exactly
+ * the "colour of the camera". We return neutral ones: the picture will be dull but honest,
+ * and that is certainly better than one tinted at random. The ISP still works: it has its own
+ * AWB, these values are only a starting point.
  *
- * Размеры — из isp_sensor_if.h: USER_AWB_GAIN_SIZE 48 байт (4 температуры x 3 канала),
- * USER_LTM_CURVE_SIZE 512 байт (одна кривая — 128 регистров).
+ * Sizes are from isp_sensor_if.h: USER_AWB_GAIN_SIZE 48 bytes (4 temperatures x 3 channels),
+ * USER_LTM_CURVE_SIZE 512 bytes (one curve is 128 registers).
  */
 static FH_UINT32 *cv2003_get_user_awb_gain(FH_UINT32 idx)
 {
@@ -710,11 +710,11 @@ static FH_UINT32 *cv2003_get_user_awb_gain(FH_UINT32 idx)
 static FH_UINT32 *cv2003_get_user_ltm_curve(FH_UINT32 idx)
 {
     (void)idx;
-    return NULL;    /* своей кривой нет — пусть ISP берёт встроенную */
+    return NULL;    /* we have no curve of our own — let the ISP use the built-in one */
 }
 
-/* Сенсор на плате распаян намертво; проверка «подключён ли» нужна только для RTT
- * с несколькими сенсорами, но раз уж ISP может спросить — отвечаем по шине. */
+/* The sensor is soldered to the board; an "is it connected" check is only needed for RTT
+ * with several sensors, but since the ISP may ask, we answer from the bus. */
 static FH_SINT32 cv2003_is_sensor_connect(void)
 {
     uint8_t hi = 0, lo = 0;
@@ -723,12 +723,12 @@ static FH_SINT32 cv2003_is_sensor_connect(void)
     return (((unsigned)hi << 8) | lo) == 0x2004 ? 1 : 0;
 }
 
-/* --------------------------------------------------------------- сама таблица */
+/* --------------------------------------------------------------- the table itself */
 
 /*
- * Инициализация по именам полей, а не по порядку: при любом расхождении с заголовком
- * компилятор скажет об этом сам. Поле data оставлено нулевым — в стоковом драйвере
- * оно тоже NULL (проверено по образу: смещение +0x48 == 0).
+ * Initialisation by field names, not by order: on any mismatch with the header
+ * the compiler will say so itself. The data field is left zero — in the stock driver
+ * it is NULL too (checked in the image: offset +0x48 == 0).
  */
 static struct isp_sensor_if cv2003_sensor_if = {
     .name                                = (FH_CHAR *)"cv2003_mipi",
@@ -775,9 +775,9 @@ FH_VOID Sensor_Destroy(struct isp_sensor_if *s_if)
     (void)cv2003_deinit();
 }
 
-/* Усиление снаружи, в формате U.6 (64 = x1.0, 2048 = x32.0). На живом потоке, без
- * остановки — см. cv2003_exposure_lines. Сама запись (индекс таблицы + ОБЯЗАТЕЛЬНОЕ
- * переключение диапазона 0x3804) делается в cv2003_set_sns_gain. */
+/* Gain from outside, in U.6 format (64 = x1.0, 2048 = x32.0). On a live stream, without
+ * stopping it — see cv2003_exposure_lines. The write itself (table index + the MANDATORY
+ * 0x3804 range switch) is done in cv2003_set_sns_gain. */
 int cv2003_gain_u6(unsigned gain)
 {
     return cv2003_set_sns_gain(gain, 0) == 0 ? 0 : -1;

@@ -1,12 +1,12 @@
 /*
- * bgmprobe.c — сравнение кадров на bgm.ko по шагам, рядом с работающим vrec: видеотракт поднят им, пробник только
- * читает уменьшенный кадр яркости. Нужно 173 КБ свободной видеопамяти (cat /proc/driver/vmm).
- * Канал bgm один: vrec с движением (FEAT_MOTION=1) и пробник вместе не живут — bgm_up снесёт канал vrec.
+ * bgmprobe.c — step-by-step frame comparison on bgm.ko next to a running vrec: vrec brings up the video pipeline, the probe only
+ * reads the downscaled luma frame. It needs 173 KB of free video memory (cat /proc/driver/vmm).
+ * There is only one bgm channel: vrec with motion (FEAT_MOTION=1) and the probe can't coexist — bgm_up would tear down vrec's.
  *
  *   custom/tools/build.sh bgmprobe
- *   bgmprobe luma КАДР.raw             кадр яркости от VPU, bgm не трогается
- *   bgmprobe run СЕКУНД ШАГ [ФАЙЛ]     сравнивать с кадром ШАГ кадров назад. В ФАЙЛ — каждое сравнение:
- *                                      яркость w*h, карта w/8*h; первым идёт опорный кадр с пустой картой
+ *   bgmprobe luma FRAME.raw            a luma frame from the VPU, bgm is not touched
+ *   bgmprobe run SECONDS STEP [FILE]    compare with the frame STEP frames back. FILE gets every comparison:
+ *                                      luma w*h, map w/8*h; first comes the reference frame with an empty map
  */
 #include <fcntl.h>
 #include <signal.h>
@@ -31,7 +31,7 @@ static double ms(void)
 	return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 }
 
-/* Адрес даёт драйвер, это обычная видеопамять: читать её через /dev/mem безопасно. */
+/* The driver gives the address, this is ordinary video memory: reading it via /dev/mem is safe. */
 static int put_luma(int mem, const struct vpss_luma *l, FILE *o)
 {
 	uint32_t ofs = l->paddr & 4095, len = l->stride * l->h + ofs;

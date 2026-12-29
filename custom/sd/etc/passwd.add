@@ -1,15 +1,15 @@
-# Строки, которые start.sh дописывает к стоковому /etc/passwd (копия в /tmp/etc, bind на /etc).
-# Без этого файла своих пользователей нет, dropbear пустит разве что стокового root —
-# а его пароль мы не подменяем (подмена убрана из точки входа в 3.2). Поэтому и вендорский
-# telnetd:2360 гасится только тогда, когда этот файл есть (см. start.local.sh, local_early).
+# Lines that start.sh appends to the stock /etc/passwd (a copy in /tmp/etc, bind onto /etc).
+# Without this file there are no own users, dropbear would let in only the stock root —
+# and we do not replace its password (the replacement was removed from the entry point in 3.2). That is also why the vendor
+# telnetd:2360 is stopped only when this file exists (see start.local.sh, local_early).
 #
-# uid 0 = права root: приложению нужен прямой доступ к /dev/* (isp, enc, motor, bgm).
+# uid 0 = root rights: the application needs direct access to /dev/* (isp, enc, motor, bgm).
 #
-# Оболочка — /bin/sh. У этой платы в стоковом rootfs нет /etc/shells вообще; dropbear в этом
-# случае берёт встроенный список ("/bin/sh", "/bin/csh"), так что /bin/sh проходит проверку.
-# Стоковый /etc/passwd тоже даёт root'у именно /bin/sh (dump/passwd_root.txt).
+# Shell — /bin/sh. The stock rootfs of this board has no /etc/shells at all; in that case dropbear
+# takes the built-in list ("/bin/sh", "/bin/csh"), so /bin/sh passes the check.
+# The stock /etc/passwd also gives root exactly /bin/sh (dump/passwd_root.txt).
 #
-# Домашний каталог в /tmp: start.sh сам его создаёт, кладёт .profile (PATH=/tmp/bin, TZ)
-# и .ssh/authorized_keys. На FAT прав 700/600 не выставить, а dropbear их требует — поэтому
-# именно /tmp (tmpfs), а не каталог на карте.
+# Home directory in /tmp: start.sh creates it itself, puts in .profile (PATH=/tmp/bin, TZ)
+# and .ssh/authorized_keys. On FAT the 700/600 permissions cannot be set, and dropbear requires them — hence
+# /tmp (tmpfs) specifically, not a directory on the SD card.
 admin:x:0:0:admin:/tmp/home/admin:/bin/sh

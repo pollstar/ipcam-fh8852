@@ -1,7 +1,7 @@
 #!/bin/sh
-# ST426: перехваченный rcS для ветки "карта -> свое" (образ uRamdisk_prod).
-# Кладётся в initramfs вместо стокового /etc/init.d/rcS. Стоковая инициализация
-# ДО приложения, затем вместо /usr/app/run.sh (ipcam) — наш start.sh с карты.
+# ST426: intercepted rcS for the "SD card -> own" branch (uRamdisk_prod image).
+# Put into the initramfs instead of the stock /etc/init.d/rcS. Stock initialization
+# UP TO the application, then instead of /usr/app/run.sh (ipcam) — our start.sh from the SD card.
 
 /bin/hostname IPCam
 /bin/mount -a
@@ -11,7 +11,7 @@ echo ""
 echo "### ST426 OWN rcS (карта -> свое) marker=ST426_OURS ###"
 echo ""
 
-# Стоковые S-скрипты: /dev (udev), lo. appfs НЕ монтируем, run.sh НЕ запускаем.
+# Stock S-scripts: /dev (udev), lo. We do NOT mount appfs, do NOT run run.sh.
 for initscript in /etc/init.d/S[0-9][0-9]*
 do
     if [ -x $initscript ] ; then
@@ -19,7 +19,7 @@ do
     fi
 done
 
-# ---- карта -> наш start.sh (логика custom/config-init.sh) ----
+# ---- SD card -> our start.sh (the logic of custom/config-init.sh) ----
 SD_DEV=/dev/mmcblk0p1
 SD_MNT=/mnt/sdcard
 CUSTOM=$SD_MNT/custom

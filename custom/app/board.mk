@@ -1,72 +1,72 @@
-# board.mk — конфигурация этой камеры: ST426-8M на Fullhan FH8852V201.
+# board.mk — configuration of this camera: ST426-8M on Fullhan FH8852V201.
 #
-# Отсюда ipcam-core/mk/common.mk берёт список FEAT_* и превращает его в -DFEAT_* и в список
-# собираемых модулей. Функции, которой здесь нет (или стоит 0), в бинарнике нет совсем:
-# её модуль не компилируется, а вызовы к нему разрешаются в заглушки из ipcam.h.
+# From here ipcam-core/mk/common.mk takes the FEAT_* list and turns it into -DFEAT_* and into the list
+# of modules to build. A feature that is not here (or is 0) is not in the binary at all:
+# its module is not compiled, and calls to it resolve to the stubs from ipcam.h.
 #
-# Факты по железу — в doc/stock-firmware.md; здесь только выводы из них.
+# Hardware facts are in doc/stock-firmware.md; here are only the conclusions from them.
 
 BOARD_NAME := st426-8m
 
-# ---------- оптика и сенсор ----------
-# Один сенсор cv2003 (MIPI, 1 lane, I2C 0x35 на /dev/i2c-0, сброс GPIO 13). Коммутатора MIPI
-# нет, второй оптики нет, объектив с фиксированным фокусом.
-FEAT_GUN   := 0        # второй оптики нет → один конвейер, полей gun_* в настройках нет
-FEAT_ZOOM  := 0        # оптического зума нет; цифровой кроп пока не делаем
-# Сток пишет 2560x1440 (4 МП) основным потоком и 640x480 вторым (ipcam.conf: venc_width0/1),
-# битрейты 512 и 256 кбит/с. Картинка перевёрнута: img_mirror=1, img_flip=1.
-# В 64 МБ RAM при mmz=26 МБ 1440p с запасом не очевиден — проверить на живой камере.
+# ---------- optics and sensor ----------
+# One cv2003 sensor (MIPI, 1 lane, I2C 0x35 on /dev/i2c-0, reset GPIO 13). There is no MIPI
+# switch, no second optics, the lens has a fixed focus.
+FEAT_GUN   := 0        # no second optics → one pipeline, no gun_* fields in the settings
+FEAT_ZOOM  := 0        # no optical zoom; digital crop is not done for now
+# Stock writes 2560x1440 (4 MP) as the main stream and 640x480 as the second (ipcam.conf: venc_width0/1),
+# bitrates 512 and 256 kbit/s. The picture is flipped: img_mirror=1, img_flip=1.
+# In 64 MB of RAM with mmz=26 MB, 1440p with headroom is not obvious — check on a live camera.
 
-# ---------- механика ----------
-# Поворотная платформа: motor.ko даёт /dev/motor-0 (pan) и /dev/motor-1 (tilt).
-# Ход снят из стокового hw.conf (dump/config/hw.conf) — в своих умолчаниях брать эти числа:
+# ---------- mechanics ----------
+# Pan/tilt platform: motor.ko provides /dev/motor-0 (pan) and /dev/motor-1 (tilt).
+# Travel is taken from the stock hw.conf (dump/config/hw.conf) — use these numbers in own defaults:
 #   max_ptz_horizontal_step=8000, max_ptz_vertical_step=1200
 #   ptz_horizontal_speed=9, ptz_vertical_speed=6
-#   ptz_home_pos=4849,1003 (ptz.conf) — стоковое исходное положение
-#   ptz_horizontal_convert=0, ptz_vertical_convert=0 — направления не инвертированы
+#   ptz_home_pos=4849,1003 (ptz.conf) — stock home position
+#   ptz_horizontal_convert=0, ptz_vertical_convert=0 — directions are not inverted
 FEAT_PTZ   := 1
 
-# ---------- детекция ----------
-# bgm.ko: аппаратное сравнение кадров (моделирования фона в этом чипе нет). Стоком не загружается (load_driver.sh его
-# пропускает), грузим сами (sd/start.local.sh). Работа с /dev/bgm — src/plat/bgm_core.c, карта — src/hal/hal_motion.c.
-# Без зон (zones.conf) карта нужна только белому свету по движению и ничего не записывает.
+# ---------- detection ----------
+# bgm.ko: hardware frame comparison (this chip has no background modelling). Not loaded by stock (load_driver.sh
+# skips it), we load it ourselves (sd/start.local.sh). Work with /dev/bgm — src/plat/bgm_core.c, the map — src/hal/hal_motion.c.
+# Without zones (zones.conf) the map is needed only by the white light on motion and records nothing.
 FEAT_MOTION := 1
-# nna.ko: собственный нейроускоритель Fullhan, модель model/persondet.nbg (один класс — человек).
-# Формат модели свой, с NBG VeriSilicon (V851SE) не совместим.
-# Модель вендорская, на карту её кладёт custom/tools/get_model.sh.
+# nna.ko: Fullhan's own neural accelerator, model model/persondet.nbg (one class — person).
+# The model format is its own, not compatible with VeriSilicon NBG (V851SE).
+# The model is the vendor's, custom/tools/get_model.sh puts it on the card.
 FEAT_NPU   := 1
 
-# ---------- периферия ----------
-# Железо есть — подтверждено стоковым config (dump/config/ipcam.conf, hw.conf):
-#   audio_enable=1, aenc_samplerate=8000, ai_volume=80 (микрофон), ao_volume=100 (динамик)
+# ---------- peripherals ----------
+# The hardware is there — confirmed by the stock config (dump/config/ipcam.conf, hw.conf):
+#   audio_enable=1, aenc_samplerate=8000, ai_volume=80 (microphone), ao_volume=100 (speaker)
 #   lamp_type=2, infraredlamp_level=1, whitelamp_level=1, ircut_convert=0
-#   photoresistor_type=1, photoresistor_level=0 (датчик освещённости)
+#   photoresistor_type=1, photoresistor_level=0 (light sensor)
 #   led_brightness=40, max_led_brightness=85, img_day_night_lux=3, img_ircut_delay=5
-# Включать по мере готовности соответствующего hal_*.c: сейчас это заглушки, и с FEAT_*=1
-# приложение просто не стартует. Порядок — после видеотракта.
-# Звук: вывод (hal_ao_* в hal_audio.c) проверен на камере и на слух, speaker.c играет через него.
-# Микрофон: захват, запись и потоки проверены на камере, голос на слух — ещё нет. В настройках выключен
-# (audio=off), включается на странице или в vrec.conf. Кодер AAC — custom/tools/build_aacenc.sh.
+# Enable as the corresponding hal_*.c becomes ready: for now these are stubs, and with FEAT_*=1
+# the application simply does not start. Order — after the video pipeline.
+# Audio: output (hal_ao_* in hal_audio.c) verified on the camera and by ear, speaker.c plays through it.
+# Microphone: capture, recording and streams verified on the camera, voice by ear — not yet. Off in the settings
+# (audio=off), enabled on the web page or in vrec.conf. AAC encoder — custom/tools/build_aacenc.sh.
 FEAT_AUDIO   := 1
 FEAT_SPEAKER := 1
-# Свои звуки — там же, где их ищет cgi-bin/api ($CUSTOM/sounds). Стоковые подсказки вендора лежат в appfs,
-# а он в нашей загрузке не смонтирован — их кладёт на карту custom/tools/get_voices.sh ($CUSTOM/voice).
+# Own sounds are where cgi-bin/api looks for them ($CUSTOM/sounds). The vendor's stock prompts are in appfs,
+# which is not mounted in our boot — custom/tools/get_voices.sh puts them on the card ($CUSTOM/voice).
 SPK_SOUNDS     := /mnt/sdcard/custom/sounds
 SPK_VOICE_DIRS := /mnt/sdcard/custom/voice
-# Свет: ipcam-core/src/core/light.c и hal_light.c. Режим — light= в vrec.conf, без него off.
+# Light: ipcam-core/src/core/light.c and hal_light.c. Mode — light= in vrec.conf, off without it.
 FEAT_LIGHT   := 1
-# Wi-Fi atbm603x: драйвер и интерфейсы поднимаются, ассоциацию держал ipcam — своими средствами.
+# Wi-Fi atbm603x: the driver and interfaces come up, the association was held by ipcam — by our own means.
 FEAT_WIFI    := 1
 
-# ---------- картинка и сеть ----------
-# Включать по мере готовности: функция с FEAT_*=1 обязана работать, а не только собираться.
-FEAT_PHOTO  := 1       # jpeg.ko: src/plat/jpeg_core.c, снимки — ipcam-core/src/core/photo.c
-FEAT_OSD    := 1       # слой VPU (GOSD): src/hal/hal_overlay.c
+# ---------- picture and network ----------
+# Enable as ready: a feature with FEAT_*=1 must work, not merely build.
+FEAT_PHOTO  := 1       # jpeg.ko: src/plat/jpeg_core.c, snapshots — ipcam-core/src/core/photo.c
+FEAT_OSD    := 1       # VPU layer (GOSD): src/hal/hal_overlay.c
 FEAT_RTSP   := 1       # live555: custom/tools/build_live555.sh
-FEAT_WEBRTC := 1       # mbedTLS и libsrtp: custom/tools/build_webrtc.sh
+FEAT_WEBRTC := 1       # mbedTLS and libsrtp: custom/tools/build_webrtc.sh
 
-# ---------- пути на камере ----------
-# Своё хозяйство живёт в разделе config (512K, JFFS2) и на SD. Раздел config тесный,
-# поэтому бинарник и настройки — на карте, а в config только точка входа.
+# ---------- paths on the camera ----------
+# Our own things live in the config partition (512K, JFFS2) and on the SD. The config partition is tight,
+# so the binary and settings are on the card, and config holds only the entry point.
 VREC_CONF  := /mnt/sdcard/custom/app/vrec.conf
 ZONES_CONF := /mnt/sdcard/custom/app/zones.conf

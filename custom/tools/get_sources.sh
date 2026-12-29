@@ -1,8 +1,8 @@
 #!/bin/sh
-# Скачивает архивы исходников для build_live555.sh, build_webrtc.sh, build_aacenc.sh и
-# build_jsonfilter.sh и сверяет контрольные суммы. Уже скачанное не трогает.
+# Downloads the source archives for build_live555.sh, build_webrtc.sh, build_aacenc.sh and
+# build_jsonfilter.sh and verifies checksums. Does not touch what is already downloaded.
 #
-#   custom/tools/get_sources.sh [каталог]     по умолчанию ../openipc_v851se/sdk/dl
+#   custom/tools/get_sources.sh [directory]     default ../openipc_v851se/sdk/dl
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
@@ -11,7 +11,7 @@ mkdir -p "$DL"
 
 while read -r sha name url; do
     [ -n "$sha" ] || continue
-    [ -f "$DL/$name" ] && continue          # сумму проверит сама сборка
+    [ -f "$DL/$name" ] && continue          # the build itself will check the sum
     echo "качаю $name"
     curl -fsSL --retry 2 -o "$DL/$name.part" "$url"
     echo "$sha  $DL/$name.part" | sha256sum -c --quiet || { echo "$name: не та контрольная сумма" >&2; exit 1; }

@@ -1,22 +1,22 @@
 /*
- * bgm_core.c — сравнение кадров на аппаратном блоке Fullhan: протокол /dev/bgm, снятый с bgm.ko.
+ * bgm_core.c — frame comparison on the Fullhan hardware block: the /dev/bgm protocol taken from bgm.ko.
  *
- * ЧТО УМЕЕТ ЧИП. Гауссовых смесей, о которых говорят имена FH_BGM_ADV_*, в FH8852V201 нет: регистр версии блока
- * отвечает 2, и bgm_get_func_def_by_workmode при ней гасит их в любом режиме (проверено: карты «не фон» приходят с
- * нулевым адресом). Остаётся одна карта: точка отличается от ОПОРНОГО кадра больше чем на 15 единиц яркости. Порог
- * постоянный. Одиночные точки отсеиваются, пятна расширяются на точку.
+ * WHAT THE CHIP CAN DO. FH8852V201 has no Gaussian mixtures that the FH_BGM_ADV_* names speak of: the block version register
+ * answers 2, and with that bgm_get_func_def_by_workmode disables them in any mode (verified: the "not background" maps come with
+ * a zero address). One map remains: a pixel differs from the REFERENCE frame by more than 15 luma units. The threshold
+ * is fixed. Single pixels are filtered out, blobs are dilated by a pixel.
  *
- * Опорный — не предыдущий кадр. Драйвер хранит копию и меняет её сам раз в сотни кадров (bgm_update_bg_frm): после
- * поворота камеры карта оставалась заполненной, хотя картинка стояла. Команда REINIT делает опорным следующий
- * отданный кадр, поэтому интервал сравнения выбирает тот, кто зовёт bgm_set_ref.
+ * The reference is not the previous frame. The driver keeps a copy and changes it itself once every hundreds of frames (bgm_update_bg_frm): after
+ * turning the camera the map stayed filled although the picture was still. The REINIT command makes the next
+ * submitted frame the reference, so the comparison interval is chosen by whoever calls bgm_set_ref.
  *
- * Библиотека (FH_BGM_* в libdsp) к этому модулю не подходит: она другой версии. SetCapality у неё 12 байт, драйвер
- * принимает 8; GetHWStatus — 232 против 160. Поэтому номера и раскладки взяты из самого bgm.ko (bgm_ioctrl).
+ * The library (FH_BGM_* in libdsp) does not fit this module: it is of another version. Its SetCapality is 12 bytes, the driver
+ * accepts 8; GetHWStatus — 232 against 160. So the numbers and layouts are taken from bgm.ko itself (bgm_ioctrl).
  *
- * Память — один блок видеопамяти (177120 байт для 240x136), режет его драйвер (bgm_chn_mem_init).
+ * The memory is one block of video memory (177120 bytes for 240x136), the driver carves it up (bgm_chn_mem_init).
  *
- * Канал обязательно сносить самим (DESTROY): при закрытии устройства драйвер зовёт свою функцию сноса без
- * параметра, и канал может остаться со ссылкой на уже отданную видеопамять. Поэтому же bgm_up начинает со сноса.
+ * The channel must be torn down by ourselves (DESTROY): on device close the driver calls its teardown function without
+ * a parameter, and the channel may be left with a reference to already returned video memory. That is also why bgm_up starts with a teardown.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -28,18 +28,18 @@
 
 extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align, const char *name);
 
-#define BGM_SET_MODE	0xc0084200u	/* {канал, режим}, только пока канала нет */
-#define BGM_QUERY_MEM	0xc0104202u	/* {канал, w, h, -> байт} */
-#define BGM_CREATE	0xc0184203u	/* {канал, w, h, физ, вирт, байт} */
+#define BGM_SET_MODE	0xc0084200u	/* {channel, mode}, only while there is no channel */
+#define BGM_QUERY_MEM	0xc0104202u	/* {channel, w, h, -> bytes} */
+#define BGM_CREATE	0xc0184203u	/* {channel, w, h, phys, virt, bytes} */
 #define BGM_DESTROY	0xc0044204u
-#define BGM_SET_ATTR	0xc0144205u	/* {канал, w, h, не используется, период сброса гауссиан — здесь их нет} */
+#define BGM_SET_ATTR	0xc0144205u	/* {channel, w, h, unused, Gaussian reset period — there are none here} */
 #define BGM_START	0xc0044207u
 #define BGM_STOP	0xc0044208u
-#define BGM_SUBMIT	0xc0204209u	/* {канал, w, h, физ, pts, pts, 0, 0} */
-#define BGM_HW_STAT	0xc0a0420au	/* {канал, ждать мс (0 — последний готовый)} -> 160 байт, см. bgm_wait */
+#define BGM_SUBMIT	0xc0204209u	/* {channel, w, h, phys, pts, pts, 0, 0} */
+#define BGM_HW_STAT	0xc0a0420au	/* {channel, wait ms (0 — last ready one)} -> 160 bytes, see bgm_wait */
 #define BGM_REINIT	0xc004420eu
 
-#define MODE_DIFF	2u		/* один набор буферов и только разность */
+#define MODE_DIFF	2u		/* one set of buffers and only the difference */
 #define BGM_NOT_READY	0x800e4087u
 #define WAIT_STEP_MS	2
 #define WAIT_MAX_MS	200
@@ -47,11 +47,11 @@ extern int buffer_malloc_withname(uint32_t out[3], uint32_t size, uint32_t align
 static struct {
 	int fd, chn, on;
 	uint32_t w, h;
-	uint32_t mem[3];		/* {физический, в процессе, размер} */
-	uint32_t seq;			/* метка кадра вместо pts */
+	uint32_t mem[3];		/* {physical, in process, size} */
+	uint32_t seq;			/* frame tag instead of pts */
 } b = { .fd = -1 };
 
-/* Коды драйвера (0x800exxxx) приходят прямо из ioctl и в errno не помещаются. */
+/* Driver codes (0x800exxxx) come straight from ioctl and do not fit into errno. */
 static int cmd(unsigned long nr, void *arg, const char *what)
 {
 	int r;
@@ -74,7 +74,7 @@ int bgm_up(int fd, uint32_t w, uint32_t h)
 	b.fd = fd;
 	if (cmd(BGM_DESTROY, &chn, "destroy") || cmd(BGM_SET_MODE, m, "set_mode") || cmd(BGM_QUERY_MEM, q, "query_mem"))
 		return -1;
-	/* Освобождать блоки libvmm нечем, поэтому взятый однажды служит и следующему запуску. */
+	/* There is nothing to free libvmm blocks with, so one taken once also serves the next start. */
 	if (!b.mem[1] || b.mem[2] < q[3]) {
 		if (buffer_malloc_withname(b.mem, q[3], 0x400, "bgm") || !b.mem[1]) {
 			fprintf(stderr, "BGM: не хватило видеопамяти, нужно %u б\n", (unsigned)q[3]);
@@ -112,12 +112,12 @@ void bgm_down(void)
 }
 
 /*
- * Ответ, в словах: [2] w, [3] h; дальше буферы по четыре слова {физ, вирт, размер, адрес в ядре}: [4] и [8] «не фон»
- * (на этом чипе пусты), [12] число отрезков в строках, [16] отрезки, [20] и [24] разность; [34..35] pts.
+ * The reply, in words: [2] w, [3] h; then buffers of four words each {phys, virt, size, kernel address}: [4] and [8] "not background"
+ * (empty on this chip), [12] number of runs in lines, [16] runs, [20] and [24] difference; [34..35] pts.
  *
- * Ждать средствами драйвера нельзя: команда с ненулевым сроком сначала сбрасывает признак готовности, а железо
- * управляется за миллисекунду, и готовый результат терялся (отказ 0x800e400a, каждый десятый кадр). Поэтому берём
- * последний готовый без ожидания и узнаём свой по метке.
+ * Waiting by the driver's means is impossible: a command with a non-zero timeout first clears the readiness flag, while the hardware
+ * finishes in a millisecond, and the ready result was lost (failure 0x800e400a, every tenth frame). So we take
+ * the last ready one without waiting and recognise ours by the tag.
  */
 static int run(uint32_t paddr, uint32_t a[40])
 {

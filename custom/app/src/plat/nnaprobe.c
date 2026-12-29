@@ -1,14 +1,14 @@
 /*
- * nnaprobe.c — сеть на /dev/nna по шагам, на картинках из файла. vrec можно не останавливать:
- * видеотракт не трогаем, нужно только около 4.1 МБ свободной видеопамяти.
+ * nnaprobe.c — the network on /dev/nna step by step, on pictures from a file. vrec need not be stopped:
+ * the video pipeline is not touched, only about 4.1 MB of free video memory is needed.
  *
  *   custom/tools/build.sh nnaprobe
- *   nnaprobe info  МОДЕЛЬ              открыть, разобрать файл, посчитать память; сеть не создаётся
- *   nnaprobe init  МОДЕЛЬ              создать граф, залить веса, снести
- *   nnaprobe run   МОДЕЛЬ КАДР...      прогнать кадры (сырые w*h*4), результат — в КАДР.out
+ *   nnaprobe info  MODEL               open, parse the file, compute memory; no network is created
+ *   nnaprobe init  MODEL               create the graph, load the weights, tear down
+ *   nnaprobe run   MODEL FRAME...      run frames (raw w*h*4), the result goes to FRAME.out
  *
- * Кадры готовит и результат разбирает custom/tools/nna_post.py. Каждый следующий шаг — только
- * если предыдущий прошёл; ошибки драйвера — в dmesg и /proc/driver/trace.
+ * custom/tools/nna_post.py prepares the frames and parses the result. Take each next step only
+ * if the previous one passed; driver errors are in dmesg and /proc/driver/trace.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -99,7 +99,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "nnaprobe info|init МОДЕЛЬ | run МОДЕЛЬ КАДР...\n");
 		return 2;
 	}
-	/* Первым открыть, последним закрыть: у него таблица объектов, на которую ссылаются остальные. */
+	/* Open first, close last: it holds the object table the others refer to. */
 	mp = open("/dev/media_process", O_RDWR | O_CLOEXEC);
 	if (mp < 0 || nna_open())
 		goto out;

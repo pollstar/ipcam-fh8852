@@ -1,82 +1,84 @@
-# custom/ — своё окружение и приложение камеры
+**English** | [Русский](README.ru.md)
 
-Как собрать и установить — [BUILD.md](../BUILD.md). Как устроено — [own-architecture.md](app/doc/own-architecture.md).
+# custom/ — own environment and application of the camera
 
-## Что где лежит
+How to build and install — [BUILD.md](../BUILD.md). How it is designed — [own-architecture.md](app/doc/own-architecture.md).
+
+## What is where
 
 ```
 custom/
-  boot/                 загрузка с карты: boot.scr, корневая ФС, правка bootcmd
-  config-init.sh        прежняя точка входа (хук config/init), не используется
-  sd/                   то, что лежит на карте и правится на ПК или по SSH
-    start.local.sh        платформенные шаги для ipcam-core/runtime/start.sh
-    etc/net.conf          сеть, время, порты
-    etc/passwd.add        свои пользователи (дописываются к стоковому /etc/passwd)
-    etc/shadow.add.sample образец: хеш пароля; свой shadow.add в git не идёт
-    app/app.conf          что запускает ipcam-core/runtime/app/run.sh
-  app/                  своё приложение (видеотракт), см. app/board.mk
-  tools/                сборка и заливка
-    get_toolchain.sh      тулчейн приложения (soft-float musl, FH8852)
-    get_sources.sh        архивы исходников для build_*.sh
-    build.sh              сборка приложения в контейнере
-    build_live555.sh      live555 для RTSP: один раз, до build.sh
-    build_webrtc.sh       mbedTLS и libsrtp для WebRTC: один раз, до build.sh
-    build_aacenc.sh       vo-aacenc, кодер AAC для микрофона: один раз, до build.sh
-    build_static.sh       статические busybox и dropbear (hard-float musl, V851SE)
-    build_jsonfilter.sh   jsonfilter (нужен HTTP API)
-    get_drivers.sh        стоковые .ko и прошивка ARC из dump/appfs → на карту, в driver/
-    deploy.sh             заливка на карту: по SSH или --local на вынутую карту
-  sensor/               регистры сенсора cv2003
+  boot/                 booting from the SD card: boot.scr, root FS, bootcmd edit
+  config-init.sh        former entry point (config/init hook), not used
+  sd/                   what lies on the card and is edited on a PC or over SSH
+    start.local.sh        platform steps for ipcam-core/runtime/start.sh
+    etc/net.conf          network, time, ports
+    etc/passwd.add        own users (appended to the stock /etc/passwd)
+    etc/shadow.add.sample sample: password hash; your shadow.add does not go into git
+    app/app.conf          what ipcam-core/runtime/app/run.sh launches
+  app/                  own application (video pipeline), see app/board.mk
+  tools/                build and deployment
+    get_toolchain.sh      application toolchain (soft-float musl, FH8852)
+    get_sources.sh        source archives for build_*.sh
+    build.sh              application build in a container
+    build_live555.sh      live555 for RTSP: once, before build.sh
+    build_webrtc.sh       mbedTLS and libsrtp for WebRTC: once, before build.sh
+    build_aacenc.sh       vo-aacenc, AAC encoder for the microphone: once, before build.sh
+    build_static.sh       static busybox and dropbear (hard-float musl, V851SE)
+    build_jsonfilter.sh   jsonfilter (needed by the HTTP API)
+    get_drivers.sh        stock .ko files and ARC firmware from dump/appfs → to the card, into driver/
+    deploy.sh             deployment to the card: over SSH, or --local to a removed card
+  sensor/               cv2003 sensor registers
 ```
 
-Общая часть (порядок запуска, надзиратель приложения, страница и HTTP API, заливка) —
-в `core/` (submodule `ipcam-core`); граница и очередь выноса — `core/doc/runtime.md`.
+The common part (boot order, application supervisor, web page and HTTP API, deployment) is
+in `core/` (submodule `ipcam-core`); the boundary and the extraction queue are in `core/doc/runtime.md`.
 
-## Как это запускается
+## How it boots
 
 ```
-U-Boot (bootcmd) → boot.scr с карты → заводское ядро + uRamdisk_prod
-  → rcS (custom/boot/rcS) монтирует карту в /mnt/sdcard → custom/start.sh
-  → start.local.sh: модули ядра, моторы → службы svc/ → приложение vrec
+U-Boot (bootcmd) → boot.scr from the card → factory kernel + uRamdisk_prod
+  → rcS (custom/boot/rcS) mounts the card at /mnt/sdcard → custom/start.sh
+  → start.local.sh: kernel modules, motors → svc/ services → vrec application
 ```
 
-Файл `custom/disable` на карте отключает всё своё: `start.sh` не запускается.
+The `custom/disable` file on the card turns off everything of our own: `start.sh` is not run.
 
-Раньше точкой входа был хук в пересобранном appfs. Он описан в
-[doc/stock-firmware.md](../doc/stock-firmware.md#прежний-способ-файл-debug-и-хук-configinit).
+Previously the entry point was a hook in a rebuilt appfs. It is described in
+[doc/stock-firmware.md](../doc/stock-firmware.md#the-old-method-the-debug-file-and-the-configinit-hook).
 
-## Пароли и MAC
+## Passwords and MAC
 
-В git не хранятся. `shadow.add` и `authorized_keys` в `.gitignore`, в репозитории только `shadow.add.sample`; `MAC` в
-`sd/etc/net.conf` пустой, свой вписывается на карте.
+They are not stored in git. `shadow.add` and `authorized_keys` are in `.gitignore`, the repository holds only `shadow.add.sample`; `MAC` in
+`sd/etc/net.conf` is empty, you write your own on the card.
 
-## Вход по ключу и по паролю
+## Logging in with a key and with a password
 
-Работают оба способа.
-Ключ кладётся в `sd/etc/authorized_keys` (один или несколько, по строке на ключ):
+Both methods work.
+The key goes into `sd/etc/authorized_keys` (one or several, one line per key):
 
 ```sh
 ssh-keygen -t ed25519 -f ~/.ssh/ipcam -N ""
 cp ~/.ssh/ipcam.pub custom/sd/etc/authorized_keys
 ```
 
-Дальше `start.sh` на каждой загрузке копирует файл в домашний каталог из
-`passwd.add` (`/tmp/home/admin/.ssh/`) и ставит 700/600 — без этих прав dropbear
-ключ игнорирует. Каталог обязан быть в `/tmp`: на FAT прав и владельца нет,
-а `/tmp` — tmpfs, поэтому раскладка проверяется только перезагрузкой.
+Then on every boot `start.sh` copies the file into the home directory from
+`passwd.add` (`/tmp/home/admin/.ssh/`) and sets 700/600 — without these permissions dropbear
+ignores the key. The directory has to be in `/tmp`: FAT has neither permissions nor an owner,
+while `/tmp` is tmpfs, so the layout can only be verified by a reboot.
 
-Парольный вход остаётся рабочим (`DROPBEAR_SVR_PASSWORD_AUTH 1`) — ключ его не
-отменяет. Это намеренно: пароль нужен, когда на свежей карте ключа ещё нет.
-Чтобы оставить только ключ, достаточно убрать `shadow.add` с карты.
+Password login keeps working (`DROPBEAR_SVR_PASSWORD_AUTH 1`) — the key does not
+cancel it. This is intentional: the password is needed when a fresh card has no key yet.
+To leave only the key, just remove `shadow.add` from the card.
 
-Две грабли при заходе с хоста:
+Two pitfalls when connecting from the host:
 
-- `sshpass` без `-o PreferredAuthentications=password` получает
-  `Permission denied` — клиент успевает исчерпать попытки на ключах;
-- `scp` на эту камеру не работает: dropbear собран без серверной части.
-  Мелкие файлы — `ssh st426 'cat > файл'`, крупные — прямо на карту.
+- `sshpass` without `-o PreferredAuthentications=password` gets
+  `Permission denied` — the client manages to use up its attempts on keys;
+- `scp` does not work with this camera: dropbear is built without the server side of it.
+  Small files: `ssh st426 'cat > file'`, large ones directly onto the card.
 
-SSH отвечает сразу после загрузки благодаря seed генератора случайных чисел на карте
-(`etc/seedrng/seed.credit`, функция `seed_random` в `sd/start.local.sh`). На новой карте seed
-ещё нет: первая загрузка молчит ~2 минуты при открытом порте 22 — это не зависание, ядро
-набирает энтропию. Файл секретный, на другую камеру его не копировать.
+SSH responds right after boot thanks to the random number generator seed on the card
+(`etc/seedrng/seed.credit`, function `seed_random` in `sd/start.local.sh`). A new card has no seed
+yet: the first boot stays silent for ~2 minutes with port 22 open — this is not a hang, the kernel
+is gathering entropy. The file is secret, do not copy it to another camera.

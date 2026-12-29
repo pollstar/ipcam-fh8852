@@ -1,26 +1,26 @@
-# дампы камеры — только локально
+# camera dumps — local only
 dump/
 *.img
 
-# тулчейн OpenIPC (~400 МБ: архив + распаковка) — качается скриптом, в git не нужен
+# OpenIPC toolchain (~400 MB: archive + unpacked) — downloaded by a script, not needed in git
 toolchain/
 
-# сборка приложения
+# application build
 custom/app/out/
 custom/boot/out/
 
-# учётные данные для камеры: кладутся на карту, в git не идут (образцы — *.sample)
+# credentials for the camera: put on the card, do not go into git (samples — *.sample)
 custom/sd/etc/shadow.add
 custom/sd/etc/authorized_keys
 custom/sd/etc/seedrng/
 
-# библиотеки MPP Fullhan (1.9 МБ вендорских бинарников) — качаются get_sdk_libs.sh
+# Fullhan MPP libraries (1.9 MB of vendor binaries) — downloaded by get_sdk_libs.sh
 custom/app/sdk/lib/
 
-# рабочие настройки приложения: внутри пароль RTSP (образец — vrec.conf.sample)
+# working application settings: the RTSP password is inside (sample — vrec.conf.sample)
 custom/sd/app/vrec.conf
 
 __pycache__/
 
-# корневая ФС, извлечённая из дампа (custom/boot/get_rootfs.py)
+# root FS extracted from the dump (custom/boot/get_rootfs.py)
 rootfs/

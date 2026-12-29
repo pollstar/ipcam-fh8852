@@ -1,19 +1,19 @@
 /*
- * hal_ptz.c — моторы поворотной платформы ST426-8M через motor.ko.
+ * hal_ptz.c — motors of the ST426-8M pan/tilt platform through motor.ko.
  *
- * Драйвер (GPL, vermagic 4.9.129) заводит /dev/motor-0 (pan) и /dev/motor-1 (tilt). Декомпилирован целиком,
- * вызовы те же, что у стокового ipcam (p_ptz_init и соседи; doc/stock-firmware.md → «PTZ: драйвер motor.ko»).
+ * The driver (GPL, vermagic 4.9.129) creates /dev/motor-0 (pan) and /dev/motor-1 (tilt). Decompiled in full,
+ * the calls are the same as in the stock ipcam (p_ptz_init and neighbours; doc/stock-firmware.md → "PTZ: the motor.ko driver").
  *
- * Как он работает:
- *   — ход асинхронный: ioctl взводит hrtimer, тот на каждый период переключает четыре обмотки (полушаг, 8 тактов).
- *     Дошёл — обмотки обесточены, признак «едет» снят;
- *   — счётчик положения ведёт ядро, он переживает перезапуск vrec. Вниз ход обрывается на 0, вверх — на пределе
- *     MOTOR_SET_MAX_STEP. Пока предел не задан, он 0, и вверх мотор не поедет вовсе;
- *   — у нормально стоящей камеры счётчик растёт вправо и вверх, как и положено в HAL. Перевёрнутую установку
- *     учитывает rotate=1: он поворачивает кадр (hal_video.c) и меняет направления (cgi-bin/api);
- *   — признак «едет» — это поле enable: команда остановки снимает его сразу, а мотор встаёт на следующем такте.
+ * How it works:
+ *   — travel is asynchronous: an ioctl arms an hrtimer, which switches the four windings every period (half-step, 8 phases).
+ *     On arrival the windings are de-energised and the "moving" flag is cleared;
+ *   — the position counter is kept by the kernel, it survives a vrec restart. Downwards travel stops at 0, upwards at the limit
+ *     MOTOR_SET_MAX_STEP. While the limit is not set it is 0, and the motor will not go up at all;
+ *   — on a normally standing camera the counter grows to the right and upwards, as required by the HAL. An upside-down installation
+ *     is accounted for by rotate=1: it rotates the frame (hal_video.c) and swaps the directions (cgi-bin/api);
+ *   — the "moving" flag is the enable field: the stop command clears it at once, while the motor stops at the next tick.
  *
- * Текстовый интерфейс (write) не используется: предел через него не задать, проверок периода в нём нет.
+ * The text interface (write) is not used: the limit cannot be set through it, and it has no period checks.
  */
 #define LOG_TAG "ptz"
 
@@ -31,8 +31,8 @@
 struct motor_gpio { int pin[4]; };
 struct motor_drv {
     int enable;
-    int reverse;                        /* 1 — счётчик вниз */
-    int period_ns;                      /* 100000..10000000, иначе EINVAL */
+    int reverse;                        /* 1 — counter goes down */
+    int period_ns;                      /* 100000..10000000, otherwise EINVAL */
     int steps;
 };
 
@@ -43,23 +43,23 @@ struct motor_drv {
 #define MOTOR_GET_CURRENT_POS _IOR('m', 0xa7, int)
 #define MOTOR_SET_CURRENT_POS _IOW('m', 0xa9, int)
 
-/* Выводы обмоток — из p_ptz_init стока. Порядок важен: это порядок фаз. */
+/* Winding pins are from p_ptz_init of stock. The order matters: it is the phase order. */
 static const struct motor_gpio pins[PTZ_AXES] = {
     [PTZ_PAN]  = { { 38, 37, 42, 41 } },
     [PTZ_TILT] = { { 0, 1, 2, 3 } },
 };
 
 /*
- * Период шага. Единица hal_ptz_cfg.period — 0.1 мс, она относится к pan; tilt медленнее в том же отношении, что у
- * стока (6.5 мс − 0.5 мс × скорость: pan 9 → 2 мс, tilt 6 → 3.5 мс). Быстрее 1.5 мс сток не ездит никогда.
+ * Step period. The unit of hal_ptz_cfg.period is 0.1 ms, it refers to pan; tilt is slower in the same proportion as
+ * in stock (6.5 ms − 0.5 ms × speed: pan 9 → 2 ms, tilt 6 → 3.5 ms). Stock never goes faster than 1.5 ms.
  */
 #define UNIT_NS     100000
 #define PERIOD_MIN  15
-#define PERIOD_MAX  57                  /* tilt при этом 9.98 мс — у предела драйвера */
+#define PERIOD_MAX  57                  /* tilt is then 9.98 ms — at the driver limit */
 
 static int fd[PTZ_AXES] = { -1, -1 };
 static int period_ns[PTZ_AXES];
-static int fresh;                       /* выводы до нас не назначались: положение ядру неизвестно */
+static int fresh;                       /* the pins have not been assigned before us: the position is unknown to the kernel */
 
 static void msg(const char *fmt, ...)
 {
@@ -76,7 +76,7 @@ static int drv(int axis, int enable, int steps)
     return ioctl(fd[axis], MOTOR_SET_DRV_CONFIG, &d) ? -1 : 0;
 }
 
-/* Назначены ли выводы: чтение устройства отдаёт «gpio×4,enable,reverse,период,шаги», до назначения — нули. */
+/* Whether the pins are assigned: reading the device gives "gpio×4,enable,reverse,period,steps", zeros before assignment. */
 static int pins_set(int axis)
 {
     char buf[100];
@@ -117,7 +117,7 @@ int hal_ptz_init(const struct hal_ptz_cfg *c)
                 goto fail;
             }
         }
-        /* Прежний vrec мог умереть на ходу, тогда мотор ещё едет. */
+        /* The previous vrec may have died on the move, then the motor is still going. */
         if (ioctl(fd[a], MOTOR_SET_MAX_STEP, &max[a]) || hal_ptz_stop(a)) {
             e = errno;
             msg("%s: настройка: %s", path, strerror(e));
@@ -150,7 +150,7 @@ int hal_ptz_stop(int axis)
 {
     if (drv(axis, 0, 0))
         return -1;
-    usleep(period_ns[axis] / 1000 * 2);     /* последний такт таймера: он и обесточивает обмотки */
+    usleep(period_ns[axis] / 1000 * 2);     /* the last timer tick: it is what de-energises the windings */
     return 0;
 }
 

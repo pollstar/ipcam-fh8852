@@ -1,12 +1,12 @@
 /*
- * npuprobe.c — hal_npu.c на живом кадре: видеотракт поднимается так же, как в vrec, но без записи и сети.
- * vrec на это время остановить (run.sh stop), потом запустить. Дольше 300 с не держать: wdog перезагрузит камеру.
+ * npuprobe.c — hal_npu.c on a live frame: the video pipeline is brought up as in vrec, but without recording and network.
+ * Stop vrec for this time (run.sh stop), then start it. Do not hold longer than 300 s: wdog will reboot the camera.
  *
  *   custom/tools/build.sh npuprobe
- *   npuprobe МОДЕЛЬ СЕКУНД [КАДР.raw]
+ *   npuprobe MODEL SECONDS [FRAME.raw]
  *
- * Пишет рамки каждого прогона и частоту кодера: сеть не должна её сбивать. КАДР.raw — последний кадр канала 2
- * (512x288 RGBA), см. nna_post.py view. В конце сеть снимается и поднимается ещё раз.
+ * Writes the boxes of each pass and the encoder rate: the network must not disturb it. FRAME.raw is the last channel 2 frame
+ * (512x288 RGBA), see nna_post.py view. At the end the network is torn down and brought up once more.
  */
 #include <fcntl.h>
 #include <pthread.h>
@@ -22,7 +22,7 @@
 #include "hal/hal_video.h"
 #include "vpss_core.h"
 
-volatile sig_atomic_t g_stop;		/* в vrec — из vrec.c */
+volatile sig_atomic_t g_stop;		/* in vrec it comes from vrec.c */
 static volatile unsigned frames;
 
 static void on_sig(int n) { (void)n; g_stop = 1; }
@@ -40,7 +40,7 @@ static void *drain(void *arg)
 	return NULL;
 }
 
-/* Адрес даёт драйвер, это обычная видеопамять: читать её через /dev/mem безопасно. */
+/* The driver gives the address, this is ordinary video memory: reading it through /dev/mem is safe. */
 static void dump(const char *path)
 {
 	struct vpss_frame f;
@@ -117,7 +117,7 @@ int main(int argc, char **argv)
 	p->height = 1080;
 	p->fps = 25;
 	p->kbps = 2048;
-	p->rot180 = 1;				/* как в vrec.conf: камера висит вверх ногами */
+	p->rot180 = 1;				/* as in vrec.conf: the camera hangs upside down */
 	if (hal_video_init())
 		return 1;
 	if (hal_vi_start(p))
@@ -126,7 +126,7 @@ int main(int argc, char **argv)
 	if (!venc || hal_venc_start(p))
 		goto stop;
 	run = pthread_create(&th, NULL, drain, p) == 0;
-	sleep(4);				/* экспозиция и баланс белого */
+	sleep(4);				/* exposure and white balance */
 	{
 		unsigned f0 = frames;
 

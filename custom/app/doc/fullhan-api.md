@@ -1,49 +1,53 @@
-# API Fullhan FH8852: что известно и откуда
+**English** | [Русский](fullhan-api.ru.md)
 
-## Положение дел
+# Fullhan FH8852 API: what is known and from where
 
-Своих `.so` у камеры нет: в `appfs` нет ни одной, весь MPP статически влинкован в стоковый
-`ipcam` (5.9 МБ после распаковки `ipcam.lzma`). Имена функций сохранились строками, поэтому
-**состав API известен точно, а сигнатуры и структуры добираются из OpenIPC** (см. ниже).
+Some of the programs quoted below print in Russian; their output is given here in translation.
 
-Имена сняты так:
+## State of affairs
+
+The camera has no `.so` files of its own: there is not one in `appfs`, the whole MPP is statically linked into the stock
+`ipcam` (5.9 MB after unpacking `ipcam.lzma`). The function names survived as strings, so
+**the composition of the API is known exactly, while signatures and structures are gathered from OpenIPC** (see below).
+
+The names were extracted like this:
 
 ```sh
 lzma -dc dump/appfs/bin/ipcam.lzma > /tmp/ipcam
 strings -a /tmp/ipcam | grep -oE '\bFH_[A-Z0-9]+_[A-Za-z0-9_]+\b' | sort -u
 ```
 
-Результат — 282 имени, [`fh_symbols.txt`](fh_symbols.txt):
+The result is 282 names, [`fh_symbols.txt`](fh_symbols.txt):
 
-| Модуль | Имён | Чему соответствует в HAL |
+| Module | Names | What it corresponds to in the HAL |
 |---|---|---|
-| `FH_VPSS_*` | 81 | `hal_video.h` (захват), `hal_motion.h` (`GetBGMData`), OSD и маски |
-| `FH_VENC_*` | 57 | `hal_video.h` (кодер) |
+| `FH_VPSS_*` | 81 | `hal_video.h` (capture), `hal_motion.h` (`GetBGMData`), OSD and masks |
+| `FH_VENC_*` | 57 | `hal_video.h` (encoder) |
 | `FH_AC_*` | 43 | `hal_audio.h` |
-| `FH_SYS_*` | 40 | `hal_video_init`, видеопамять, привязка блоков |
+| `FH_SYS_*` | 40 | `hal_video_init`, video memory, binding of blocks |
 | `FH_BGM_*` | 33 | `hal_motion.h` |
 | `FH_NNA_*` | 15 | `hal_npu.h` |
-| прочие | 13 | `FH_ISP_*`, `FH_DSP_*`, `FH_MD_*`, `FH_VMM_*`, `FH_DCI_*`, `FH_ADV_*` |
+| other | 13 | `FH_ISP_*`, `FH_DSP_*`, `FH_MD_*`, `FH_VMM_*`, `FH_DCI_*`, `FH_ADV_*` |
 
-## Что нашлось в OpenIPC (проверено 2026-12-20)
+## What was found in OpenIPC (verified 2026-12-20)
 
-Вендорский тарболл SDK публично не выложен, но **OpenIPC держит готовые бинарники прямо
-в репозитории** — скачивать неоткуда, они закоммичены:
+The vendor SDK tarball is not publicly available, but **OpenIPC keeps ready-made binaries right
+in the repository** — there is nothing to download from elsewhere, they are committed:
 [`OpenIPC/firmware`, `general/package/fullhan-osdrv-fh8852v200/files/`](https://github.com/OpenIPC/firmware/tree/master/general/package/fullhan-osdrv-fh8852v200).
-В `.mk` пусто и в `SITE`, и в `VERSION` — пакет просто ставит свои `files/`.
+In the `.mk` both `SITE` and `VERSION` are empty — the package simply installs its own `files/`.
 
 ```
 files/lib/      19 .so: libvmm, libisp, libispcore, libdsp, libadvapi{,_isp,_osd,_md,_smartir},
                 libacw_mpi, libivs, libmipi, libaf, libdci, libaudio_codec, libdbi,
                 libi2s_mpi, libfh_crypto_api, libhd_rpc
 files/kmod/     9 .ko: media_process, isp, enc, jpeg, vpu, bgm, vmm, xbus_rpc, media_process_no_sc
-files/firmware/ rtthread_arc_FH885xV200.bin (прошивка сопроцессора ARC)
+files/firmware/ rtthread_arc_FH885xV200.bin (firmware of the ARC coprocessor)
 files/script/   load_fullhan
 ```
 
-**Покрытие нашего списка: 243 имени из 282.** По модулям:
+**Coverage of our list: 243 names out of 282.** By module:
 
-| | есть | нет |
+| | present | missing |
 |---|---|---|
 | `FH_VPSS_*` | 79 | 2 |
 | `FH_VENC_*` | 50 | 7 |
@@ -52,567 +56,567 @@ files/script/   load_fullhan
 | `FH_SYS_*` | 34 | 6 |
 | `FH_NNA_*` | 0 | **15** |
 
-То есть весь видеотракт и детекция движения покрыты, NPU — нет совсем (его API, видимо,
-в отдельном пакете вендора).
+That is, the whole video pipeline and motion detection are covered, NPU not at all (its API is apparently
+in a separate vendor package).
 
-### Две оговорки, из-за которых слинковаться «как есть» не выйдет
+### Two caveats that prevent linking "as is"
 
-1. **Float ABI не тот.** Их `.so` собраны **soft-float**, а наш rootfs и `ipcam` —
+1. **The float ABI is wrong.** Their `.so` files are built **soft-float**, while our rootfs and `ipcam` are
    **hard-float** (VFPv4 + NEON):
 
    ```
    libvmm.so     Version5 EABI soft-float
-   ipcam (наш)   Version5 EABI hard-float
+   ipcam (ours)  Version5 EABI hard-float
    ```
 
-   Смешивать нельзя: при вызове функции с плавающей точкой аргументы поедут не в тех
-   регистрах. Варианты: собирать своё приложение soft-float целиком (и тогда забыть про
-   стоковые `libstdc++`/`libc` камеры), либо брать из этих `.so` только знание сигнатур,
-   а вызывать свой код через стоковые механизмы.
+   They must not be mixed: on a call to a floating-point function the arguments would go into the wrong
+   registers. Options: build our own application entirely soft-float (and then forget about the
+   camera's stock `libstdc++`/`libc`), or take only the knowledge of signatures from these `.so` files
+   and call our code through the stock mechanisms.
 
-2. **`.ko` не загрузятся.** Их модули — `4.9.129 mod_unload ARMv6 p2v8`, наши —
-   `4.9.129 preempt mod_unload ARMv7 p2v8`. Vermagic должен совпадать байт в байт.
-   Это не беда: рабочие модули у нас уже есть, свои, из стокового `appfs`.
+2. **The `.ko` files will not load.** Their modules are `4.9.129 mod_unload ARMv6 p2v8`, ours are
+   `4.9.129 preempt mod_unload ARMv7 p2v8`. Vermagic must match byte for byte.
+   This is not a problem: we already have working modules of our own, from the stock `appfs`.
 
-Вывод: **ценность этих файлов — не в линковке, а в сигнатурах.** Библиотеки не стриплены
-(`not stripped`, часть с `debug_info`), так что из них восстанавливаются прототипы и смещения
-полей, которые иначе пришлось бы выковыривать из `ipcam`.
+Conclusion: **the value of these files is not in linking but in the signatures.** The libraries are not stripped
+(`not stripped`, some with `debug_info`), so prototypes and field offsets can be recovered from them
+that would otherwise have to be dug out of `ipcam`.
 
-### Заголовки — [`OpenIPC/openfullhan`](https://github.com/OpenIPC/openfullhan)
+### Headers — [`OpenIPC/openfullhan`](https://github.com/OpenIPC/openfullhan)
 
-Оттуда взяты настоящие заголовки SDK (ветка `master`, `libraries/include/fh8852v200/`),
-скопированы в [`../sdk/include/`](../sdk/include/):
+The real SDK headers were taken from there (branch `master`, `libraries/include/fh8852v200/`)
+and copied into [`../sdk/include/`](../sdk/include/):
 
 ```
-dsp/fh_common.h       базовые типы и коды ошибок всего API
+dsp/fh_common.h       base types and error codes of the whole API
 types/type_def.h      FH_UINT32, FH_SINT32, FH_VOID, FH_ADDR ...
 types/api_common.h, types/bufCtrl.h
-isp/isp_api.h         83 КБ: прототипы API_ISP_* (205 функций экспортирует libisp.so)
-isp/isp_common.h      83 КБ: структуры ISP, в т.ч. ISP_VI_ATTR_S
+isp/isp_api.h         83 KB: API_ISP_* prototypes (libisp.so exports 205 functions)
+isp/isp_common.h      83 KB: ISP structures, including ISP_VI_ATTR_S
 isp/isp_enum.h, isp/fh_defs.h, isp/isp_func_def.h
-isp/isp_sensor_if.h   таблица методов драйвера сенсора
+isp/isp_sensor_if.h   method table of the sensor driver
 ```
 
-Проверено: компилируются хостовым `cc`, типы доступны.
+Verified: they compile with the host `cc`, the types are available.
 
-Что это даёт сразу:
+What this gives right away:
 
-* **Коды ошибок** всего API (`RETURN_OK`, `PARAM_ERR` = −1005, `NOT_SUPPORT` = −1013, …) —
-  значит возвраты `FH_*` можно осмысленно разбирать.
-* **Пределы**: `MAX_ENC_CHANNO` 8, `MAX_VPU_CHANNO` 4, `MAX_MASK_AREA` 8, `MAX_OSD_LINE` 8 —
-  прямо отвечает на вопросы про маски приватности и OSD (`hal_overlay`).
-* **Базовые типы**, из которых сложены структуры VPSS/VENC: `FH_SIZE`, `FH_AREA`, `FH_POINT`,
-  `FH_MEM_INFO`, `FH_FRAMERATE`, `FH_YC_COLOR`, `FH_ROTATE_OPS` (поворот 0/90/180/270 —
-  пригодится: сток пишет `img_mirror=1`, `img_flip=1`), `FH_VPU_VO_MODE` (форматы кадра:
+* **Error codes** of the whole API (`RETURN_OK`, `PARAM_ERR` = −1005, `NOT_SUPPORT` = −1013, …) —
+  so the return values of `FH_*` can be interpreted meaningfully.
+* **Limits**: `MAX_ENC_CHANNO` 8, `MAX_VPU_CHANNO` 4, `MAX_MASK_AREA` 8, `MAX_OSD_LINE` 8 —
+  this directly answers the questions about privacy masks and OSD (`hal_overlay`).
+* **Base types** that the VPSS/VENC structures are built from: `FH_SIZE`, `FH_AREA`, `FH_POINT`,
+  `FH_MEM_INFO`, `FH_FRAMERATE`, `FH_YC_COLOR`, `FH_ROTATE_OPS` (rotation 0/90/180/270 —
+  will come in handy: stock writes `img_mirror=1`, `img_flip=1`), `FH_VPU_VO_MODE` (frame formats:
   NV12, Tile 192/224/256, RGB888, YUYV).
-* **`ISP_VI_ATTR_S`** — описание кадра с диапазонами каждого поля: `u16WndWidth/Height`
-  (кадр сенсора), `u16InputWidth/Height`, `u16OffsetX/Y` (кроп), `u16PicWidth/Height`
-  (обработанный кадр), `u16FrameRate`, `enBayerType`. Это структура **стороны ISP**
-  (её отдаёт `get_vi_attr` драйвера сенсора), а **не** аргумент `FH_VPSS_SetViAttr`:
-  та берёт с аргумента только 8 байт против 20 здесь — см. «Куда дальше», п. 2.
-* **`isp_sensor_if.h`** — таблица методов драйвера сенсора (`init`, `reset`, `get_vi_attr`,
-  `set_sns_reg`/`get_sns_reg`, `set_sns_intt`, `set_sns_gain`, `set_flipmirror`, …). Это
-  интерфейс, который реализует наш `cv2003_mipi_sensor_if`, влинкованный в `ipcam`; его
-  регистровые таблицы уже сняты в [`../../sensor/cv2003_regs.txt`](../../sensor/cv2003_regs.txt).
+* **`ISP_VI_ATTR_S`** — frame description with the ranges of every field: `u16WndWidth/Height`
+  (sensor frame), `u16InputWidth/Height`, `u16OffsetX/Y` (crop), `u16PicWidth/Height`
+  (processed frame), `u16FrameRate`, `enBayerType`. This is a structure of the **ISP side**
+  (returned by `get_vi_attr` of the sensor driver), and **not** the argument of `FH_VPSS_SetViAttr`:
+  that one takes only 8 bytes from its argument versus 20 here — see "Where to go next", item 2.
+* **`isp_sensor_if.h`** — the method table of the sensor driver (`init`, `reset`, `get_vi_attr`,
+  `set_sns_reg`/`get_sns_reg`, `set_sns_intt`, `set_sns_gain`, `set_flipmirror`, …). This is
+  the interface implemented by our `cv2003_mipi_sensor_if`, linked into `ipcam`; its
+  register tables have already been extracted into [`../../sensor/cv2003_regs.txt`](../../sensor/cv2003_regs.txt).
 
-Чего в заголовках **нет**: VPSS и VENC. `openfullhan` — это про сенсоры и ISP, MPP туда не
-входит. Структуры `FH_VPSS_*`/`FH_VENC_*` придётся добирать из `libadvapi*.so` / `libdsp.so`
-(не стриплены) и из `ipcam`.
+What is **not** in the headers: VPSS and VENC. `openfullhan` is about sensors and ISP, MPP is not
+part of it. The `FH_VPSS_*`/`FH_VENC_*` structures have to be gathered from `libadvapi*.so` / `libdsp.so`
+(not stripped) and from `ipcam`.
 
-## Чего всё ещё не хватает
+## What is still missing
 
-- **Структуры VPSS и VENC** — в заголовках OpenIPC их нет (см. выше). Это главное.
-- **API NPU** (`FH_NNA_*`, 15 имён) — ни в библиотеках, ни в заголовках.
+- **VPSS and VENC structures** — they are not in the OpenIPC headers (see above). This is the main thing.
+- **NPU API** (`FH_NNA_*`, 15 names) — neither in the libraries nor in the headers.
 
-Закрыто 2026-12-20:
+Closed 2026-12-20:
 
-- **Тулчейн** — есть готовый у OpenIPC, ровно под эту плату, gcc 13.3.0 + musl, 97 МБ:
+- **Toolchain** — OpenIPC has a ready one, exactly for this board, gcc 13.3.0 + musl, 97 MB:
   `https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz`
-  → `arm-openipc-linux-musleabi_sdk-buildroot/`. Вендорский
-  `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` нужен теперь только для модулей ядра.
-  Запускать в контейнере `openipc-build:24.04`: тулчейну нужен GLIBC 2.38.
-- **Float ABI** — выбора нет: все 19 библиотек `soft-float`, `Tag_CPU_name: "ARM v4T"`;
-  стоковый `ipcam` hard-float (VFPv4/NEON), но MPP в нём влинкован статически, так что
-  стоковые `.so` API всё равно не дают. Линкер смешение не допускает
-  (`uses VFP register arguments, <obj> does not`), multilib в тулчейне нет.
-  Значит: приложение собирается **soft-float целиком**, libc — musl из тулчейна, от стокового
-  rootfs оно не зависит. Отсюда вопрос «не ставить ли OpenIPC целиком» — решать до того,
-  как написан весь видеотракт.
+  → `arm-openipc-linux-musleabi_sdk-buildroot/`. The vendor
+  `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` is now needed only for kernel modules.
+  Run it in the `openipc-build:24.04` container: the toolchain needs GLIBC 2.38.
+- **Float ABI** — there is no choice: all 19 libraries are `soft-float`, `Tag_CPU_name: "ARM v4T"`;
+  the stock `ipcam` is hard-float (VFPv4/NEON), but MPP is statically linked into it, so the
+  stock `.so` files do not provide the API anyway. The linker does not allow mixing
+  (`uses VFP register arguments, <obj> does not`), and the toolchain has no multilib.
+  So: the application is built **entirely soft-float**, libc is musl from the toolchain, and it does not
+  depend on the stock rootfs. Hence the question "why not install OpenIPC as a whole" — to be decided before
+  the whole video pipeline is written.
 
-## Порядок работы на том, что есть
+## Order of work with what we have
 
-1. `FH_SYS_*` — память и инициализация. Самая обеспеченная часть: `libvmm.so` экспортирует
-   их напрямую (`FH_SYS_VmmAlloc`, `FH_SYS_Mmap`, `FH_SYS_VmmGetPaddr_ByVaddr`, …),
-   коды ошибок и типы — из заголовков. Карта `mmz` известна (doc/stock-firmware.md → «Карта памяти»).
-2. ISP и сенсор — заголовки полные (`isp_api.h`, `isp_common.h`, `isp_sensor_if.h`),
-   регистровые таблицы cv2003 сняты.
-3. VPSS → VENC — здесь структуры восстанавливать из `.so` и `ipcam`. Это и есть основная
-   оставшаяся работа; `FH_BGM_*` (движение) покрыт полностью, но к модулю камеры не подошёл (раздел «Движение»).
+1. `FH_SYS_*` — memory and initialization. The best covered part: `libvmm.so` exports
+   them directly (`FH_SYS_VmmAlloc`, `FH_SYS_Mmap`, `FH_SYS_VmmGetPaddr_ByVaddr`, …),
+   error codes and types come from the headers. The `mmz` map is known (doc/stock-firmware.md → "Memory map").
+2. ISP and sensor — the headers are complete (`isp_api.h`, `isp_common.h`, `isp_sensor_if.h`),
+   the cv2003 register tables have been extracted.
+3. VPSS → VENC — here the structures have to be recovered from the `.so` files and `ipcam`. This is the main
+   remaining work; `FH_BGM_*` (motion) is fully covered but did not fit the camera module (section "Motion").
 
-## Замечание по модулям ядра
+## A note on kernel modules
 
-`bgm.ko` (детекция движения) лежит в `appfs/driver/`, но `load_driver.sh` его **не грузит**,
-хотя `ipcam` его ищет (`check_bgm_device`). Его грузит `sd/start.local.sh`; работа с ним — раздел «Движение».
+`bgm.ko` (motion detection) is in `appfs/driver/`, but `load_driver.sh` does **not load it**,
+although `ipcam` looks for it (`check_bgm_device`). It is loaded by `sd/start.local.sh`; working with it: section "Motion".
 
-Прочие модули грузятся стоком в порядке зависимостей — см. [stock-firmware.md](../../../doc/stock-firmware.md), «Стоковые модули ядра».
-Пересобирать их нельзя: `media_process`, `isp`, `enc`, `jpeg`, `nna`, `bgm` — Proprietary.
-Любопытно, что у OpenIPC есть `vpu.ko` и `media_process_no_sc.ko`, которых в нашем стоке нет.
+The other modules are loaded by stock in dependency order — see [stock-firmware.md](../../../doc/stock-firmware.md), "Stock kernel modules".
+They cannot be rebuilt: `media_process`, `isp`, `enc`, `jpeg`, `nna`, `bgm` are Proprietary.
+Curiously, OpenIPC has `vpu.ko` and `media_process_no_sc.ko`, which our stock firmware does not have.
 
-## Разбор структур по коду `libdsp.so` (2026-12-20)
+## Analysis of structures from the `libdsp.so` code (2026-12-20)
 
-Пробник `firstframe`: раскладка `FH_VENC_*` / `FH_VPSS_*` сведением трёх источников —
-имена из [`fh_fields.txt`](fh_fields.txt), размеры из [`fh_ioctl.txt`](fh_ioctl.txt),
-порядок полей из дизассемблера.
+The `firstframe` probe: the `FH_VENC_*` / `FH_VPSS_*` layout by combining three sources —
+names from [`fh_fields.txt`](fh_fields.txt), sizes from [`fh_ioctl.txt`](fh_ioctl.txt),
+field order from the disassembly.
 
-### Инструмент
+### Tool
 
-[`custom/tools/fh_strings.py`](../../tools/fh_strings.py) — к дизассемблеру добавляет то,
-без чего он нечитаем: разворачивает PC-relative строки (`ldr rX,[pc,#N]` + `add rX,pc,rX`)
-и расшифровывает константы-ioctl прямо в листинге.
+[`custom/tools/fh_strings.py`](../../tools/fh_strings.py) — adds to the disassembler the things
+without which it is unreadable: it expands PC-relative strings (`ldr rX,[pc,#N]` + `add rX,pc,rX`)
+and decodes ioctl constants right in the listing.
 
 ```sh
 arm-linux-gnueabihf-objdump -d --no-show-raw-insn libdsp.so > libdsp.dis
 python3 -I custom/tools/fh_strings.py libdsp.so libdsp.dis FH_VENC_SetRCAttr
 ```
 
-Хостовый `arm-linux-gnueabihf-objdump` нужен потому, что `objdump` из тулчейна OpenIPC
-на этой машине не запускается (`GLIBC_2.33/2.34 not found` — та же причина, что и у `gcc`).
+The host `arm-linux-gnueabihf-objdump` is needed because the `objdump` from the OpenIPC toolchain
+does not run on this machine (`GLIBC_2.33/2.34 not found` — the same reason as for `gcc`).
 
-**DWARF бесполезен:** `.debug_info` в библиотеках есть, но он целиком из `libgcc`
-(`/home/panzm/works/gcc/...`, `GNU AS 2.32`); структур вендора там нет — `DW_TAG_structure_type`
-встречается 0 раз. Зато `.symtab` не стрипнут: 824 `FUNC` с адресами и размерами, включая
-внутренние `_VENC_*` / `_JPEG_*`, где и лежит вся работа со структурами.
+**DWARF is useless:** the libraries do have `.debug_info`, but it comes entirely from `libgcc`
+(`/home/panzm/works/gcc/...`, `GNU AS 2.32`); there are no vendor structures there — `DW_TAG_structure_type`
+occurs 0 times. On the other hand `.symtab` is not stripped: 824 `FUNC` with addresses and sizes, including
+the internal `_VENC_*` / `_JPEG_*`, which is where all the work with the structures happens.
 
-### Как устроен слой `FH_*` — два уровня, а не один
+### How the `FH_*` layer is built: two levels, not one
 
-Публичная `FH_VENC_SetRCAttr` **ничего не раскладывает**: она берёт контекст канала
-(шаг **220 байт**: `((ch*8-ch)*8-ch)*4`, видно по `rsb r3,r4,r4,lsl #3`), достаёт из него
-**указатель на функцию по смещению +48** и прыгает туда (`bx r5`). Раскладкой занимается
-кодеко-зависимая `_VENC_SetRCAttr` — её и надо читать.
+The public `FH_VENC_SetRCAttr` **unpacks nothing**: it takes the channel context
+(stride **220 bytes**: `((ch*8-ch)*8-ch)*4`, visible from `rsb r3,r4,r4,lsl #3`), gets from it
+a **function pointer at offset +48** and jumps there (`bx r5`). The unpacking is done by the
+codec-dependent `_VENC_SetRCAttr` — that is the one to read.
 
-Отсюда практический вывод: искать раскладку полей в публичных `FH_*` бесполезно, они тонкие;
-смотреть надо внутренние `_VENC_*` / `_JPEG_*` / `_VPSS_*`.
+Hence the practical conclusion: looking for field layout in the public `FH_*` is useless, they are thin;
+one has to look at the internal `_VENC_*` / `_JPEG_*` / `_VPSS_*`.
 
-### `_VENC_SetRCAttr` — режимы битрейта раскрыты полностью
+### `_VENC_SetRCAttr` — the bitrate modes are fully uncovered
 
-`rc_mode` лежит **в первом слове** структуры (`ldr r3,[r2]`), дальше `switch` по значениям
-**3…14**. Каждая ветка копирует поля пользователя в буфер ioctl пословно, все ветки сходятся
-на одном вызове:
+`rc_mode` lies **in the first word** of the structure (`ldr r3,[r2]`), followed by a `switch` over the values
+**3…14**. Each branch copies the user's fields into the ioctl buffer word by word, and all branches converge
+on a single call:
 
 ```
-_IORW('T',12,108)   == 0xc06c540c   // VENC nr 12, size 108 — сходится с fh_ioctl.txt
+_IORW('T',12,108)   == 0xc06c540c   // VENC nr 12, size 108 — matches fh_ioctl.txt
 ```
 
-Буфер — `sp+4`, запись идёт по `sp+108` включительно: 104 байта структуры + номер канала = 108.
-**Размер сошёлся с таблицей ioctl независимо** — это и есть проверка, что разбор верный.
+The buffer is `sp+4`, writing goes up to `sp+108` inclusive: 104 bytes of structure + channel number = 108.
+**The size matched the ioctl table independently** — that is exactly the check that the analysis is correct.
 
-Число копируемых слов совпало с числом имён в `fh_fields.txt` по каждому режиму
-(`rc_mode` в +0 копируется константой, поэтому имён всегда на одно больше, чем загрузок):
+The number of copied words matched the number of names in `fh_fields.txt` for every mode
+(`rc_mode` at +0 is copied as a constant, so there is always one more name than there are loads):
 
-| `rc_mode` | режим | копируется слов | имён в `fh_fields.txt` |
+| `rc_mode` | mode | words copied | names in `fh_fields.txt` |
 |---|---|---|---|
 | 8, 4 | `cbr` | 9 | 10 |
 | 7, 3 | `vbr` | 13 | 14 |
 | 11, 12 | `avbr` / `cvbr` | 15 | 16 |
 | 10 | `qvbr` | 15 | 17 |
-| 14 | — (17 полей) | 16 | — |
+| 14 | — (17 fields) | 16 | — |
 | 6 | — | 13 | — |
-| 5 | `fixqp` | 0 (всё константами) | 4 |
+| 5 | `fixqp` | 0 (all constants) | 4 |
 
-Совпадение счёта по **всем** режимам сразу — независимое подтверждение: имена из `ipcam`
-и код из `libdsp.so` описывают одни и те же структуры.
+The counts matching for **all** modes at once is independent confirmation: the names from `ipcam`
+and the code from `libdsp.so` describe the same structures.
 
-Ветки заодно выдали **заводские умолчания**, которые ставятся, если поле не из структуры:
+The branches also revealed the **factory defaults** that are set if a field does not come from the structure:
 `ImaxQP`=**34**, `IminQP`=**30**, `PmaxQP`=**32**, `PminQP`=**30**, `IFrmMaxBits`=**2000/4000**,
-`I_BitProp`=**10**, `P_BitProp`=**50**, `IP_QPDelta`=**8**. Это готовые значения для
-первого запуска — подбирать не нужно.
+`I_BitProp`=**10**, `P_BitProp`=**50**, `IP_QPDelta`=**8**. These are ready-made values for
+the first run — no need to tune them.
 
-### `FH_VENC_CreateChn` — `enc_type` разобран
+### `FH_VENC_CreateChn` — `enc_type` analyzed
 
-`enc_type` — первое слово `chn_attr`, проверяется **битовыми масками**, а не сравнением:
+`enc_type` is the first word of `chn_attr`, checked with **bit masks** rather than comparison:
 
 ```
-tst  r2, #0x14  -> _VENC_QueryChnMem   (H.264-семейство: h264 / s264)
-tst  r2, #0x28  -> _VENC_QueryChnMem   (H.265-семейство: h265 / s265)
+tst  r2, #0x14  -> _VENC_QueryChnMem   (H.264 family: h264 / s264)
+tst  r2, #0x28  -> _VENC_QueryChnMem   (H.265 family: h265 / s265)
 tst  r2, #0x02  -> _JPEG_QueryChnMem   (mjpeg)
 tst  r2, #0x01  -> _JPEG_QueryChnMem   (jpeg)
 ```
 
-Деление 4/2 точно соответствует составу `chn_attr` в `fh_fields.txt` (`h264/h265/s264/s265`
-против `mjpeg/jpeg`). Память канала считается **до** создания, через `*_QueryChnMem`, и
-берётся `buffer_malloc_withname` с именем `"venc-ch%d"` — то есть расход памяти на канал
-можно узнать заранее, не создавая его. Это прямо пригодится для вопроса «влезает ли 1440p
-в `mmz=26 МБ`» (пункт 4.3).
+The 4/2 split matches exactly the composition of `chn_attr` in `fh_fields.txt` (`h264/h265/s264/s265`
+versus `mjpeg/jpeg`). Channel memory is calculated **before** creation, via `*_QueryChnMem`, and
+is taken with `buffer_malloc_withname` under the name `"venc-ch%d"` — so the memory cost per channel
+can be learned in advance, without creating it. This is directly useful for the question "does 1440p fit
+into `mmz=26 MB`" (item 4.3).
 
-### `FH_VPSS_SetChnAttr` — подтверждено на коде
+### `FH_VPSS_SetChnAttr` — confirmed against the code
 
-Счастливый путь: `ldm r1,{r0,r1}` (8 байт структуры) + номер канала → буфер 12 байт →
-`_IORW('V',8,12)`. Совпадает с тем, что уже записано в `fh_ioctl.txt`.
+The happy path: `ldm r1,{r0,r1}` (8 bytes of the structure) + channel number → 12-byte buffer →
+`_IORW('V',8,12)`. This matches what is already recorded in `fh_ioctl.txt`.
 
-### Побочная находка: встроенный трассировщик
+### A side finding: a built-in tracer
 
-У каждой функции в ветках ошибок — запись в `/proc/driver/trace` и `printf` с шаблонами
-`%s(%d): [INVALID_PARAM]%s:%d,need:[%d~%d].` / `%s=null.` / `%s=0.`. Имена в них
-**не пофамильные для полей** (`venc-chan`, `vpu-chn`, `venc-ch`), а по проверяемому аргументу,
-так что как источник имён полей они не годятся. Зато годятся как **источник допустимых
-диапазонов** и как подсказка при отладке на живой камере: канал VPSS проверяется на `<= 4`,
-канал VENC — на `<= 8` (сходится с `MAX_ENC_CHANNO` 8 из заголовков).
+Every function writes to `/proc/driver/trace` and does a `printf` in its error branches, with templates
+`%s(%d): [INVALID_PARAM]%s:%d,need:[%d~%d].` / `%s=null.` / `%s=0.`. The names in them are
+**not per field** (`venc-chan`, `vpu-chn`, `venc-ch`) but per checked argument,
+so they are no good as a source of field names. They are good, however, as a **source of allowed
+ranges** and as a hint when debugging on a live camera: the VPSS channel is checked for `<= 4`,
+the VENC channel for `<= 8` (matches `MAX_ENC_CHANNO` 8 from the headers).
 
-### Чего этот подход не даёт
+### What this approach does not give
 
-Порядок полей внутри режима восстанавливается как соответствие «смещение у пользователя →
-смещение в буфере», но **имя конкретному смещению сопоставляется не однозначно**: имена
-в `ipcam` лежат отсортированными по алфавиту (это пул строк компилятора, не порядок
-объявления), так что какое из имён какому смещению отвечает — выводится только из смысла
-(`bitrate`, `init_qp` и пр.) и проверяется на живой камере. Поэтому следующий шаг —
-не дальнейший реверс, а **пробник на камере**: выставить поле, прочитать `Get*` обратно.
+The order of fields within a mode is recovered as a mapping "offset in the user's structure →
+offset in the buffer", but **a name cannot be assigned to a specific offset unambiguously**: the names
+in `ipcam` are stored sorted alphabetically (this is the compiler's string pool, not the declaration
+order), so which name belongs to which offset can only be deduced from the meaning
+(`bitrate`, `init_qp` etc.) and is checked on a live camera. So the next step is
+not further reverse engineering but a **probe on the camera**: set a field, read it back with `Get*`.
 
-## Что выяснено пробником на живой камере (2026-12-20)
+## What the probe established on a live camera (2026-12-20)
 
-Пробник — [`custom/app/src/plat/firstframe.c`](../src/plat/firstframe.c), запуск одной
-командой: `custom/tools/probe_run.sh`. Библиотеки MPP раскладывает
-[`custom/tools/get_sdk_libs.sh`](../../tools/get_sdk_libs.sh) (закреплены коммитом,
-суммы — `custom/tools/sdk_lib.sha256`; в git сами `.so` не идут, как и тулчейн).
+The probe is [`custom/app/src/plat/firstframe.c`](../src/plat/firstframe.c), run with a single
+command: `custom/tools/probe_run.sh`. The MPP libraries are laid out by
+[`custom/tools/get_sdk_libs.sh`](../../tools/get_sdk_libs.sh) (pinned to a commit,
+checksums in `custom/tools/sdk_lib.sha256`; the `.so` files themselves do not go into git, nor does the toolchain).
 
-Главный итог: **библиотеки OpenIPC работают на этой камере**. Наш soft-float + musl
-бинарник поднимает MPP и получает видеопамять, не завися от стокового rootfs.
-Это снимает главный риск этапа 4.2 — что чужой SDK вообще не заведётся.
+The main result: **the OpenIPC libraries work on this camera**. Our soft-float + musl
+binary brings up MPP and obtains video memory without depending on the stock rootfs.
+This removes the main risk of stage 4.2 — that a foreign SDK would not start at all.
 
-### Как запускать своё рядом со стоковым rootfs
+### How to run our own code next to the stock rootfs
 
-Стоковый rootfs — uClibc, загрузчика `/lib/ld-musl-arm.so.1` там нет, и класть его туда
-не нужно. musl-загрузчик и `libc.so` — **один файл**, поэтому бинарник запускается так:
+The stock rootfs is uClibc, it has no `/lib/ld-musl-arm.so.1` loader, and there is no need
+to put it there. The musl loader and `libc.so` are **one file**, so the binary is run like this:
 
 ```sh
 ./lib/libc.so --library-path /mnt/sdcard/probe/lib ./firstframe
 ```
 
-Всё (библиотеки MPP + musl) живёт на карте, `/lib` камеры не трогаем вообще.
+Everything (MPP libraries + musl) lives on the SD card, the camera's `/lib` is not touched at all.
 
-### Сигнатуры, снятые с кода и проверенные вызовом
+### Signatures taken from the code and verified by calling
 
-Угадывать нельзя: три сигнатуры из четырёх при первой попытке дали segfault.
+Guessing is not an option: three signatures out of four gave a segfault on the first try.
 
-| Функция | Сигнатура | Как проверено |
+| Function | Signature | How it was verified |
 |---|---|---|
-| `FH_SYS_Init_Pre/Init/Init_Post` | `(void)` → `int` | `Pre` и `Init` отвечают `0` |
-| `buffer_malloc_withname` | `(uint32 out[3], size, align, name)` | **работает**: `out` = `{paddr, vaddr, size}` |
-| `FH_SYS_VmmAllocEx` | `(paddr, vaddr, name1, name2, size, align)` | **ДВЕ строки**, не одна |
-| `FH_VENC_QueryChnMem` | `(enc_type, w, h, c, *out)` | работает для JPEG |
+| `FH_SYS_Init_Pre/Init/Init_Post` | `(void)` → `int` | `Pre` and `Init` answer `0` |
+| `buffer_malloc_withname` | `(uint32 out[3], size, align, name)` | **works**: `out` = `{paddr, vaddr, size}` |
+| `FH_SYS_VmmAllocEx` | `(paddr, vaddr, name1, name2, size, align)` | **TWO strings**, not one |
+| `FH_VENC_QueryChnMem` | `(enc_type, w, h, c, *out)` | works for JPEG |
 
-`FH_SYS_VmmAllocEx` принимает два имени — это видно и в коде (`Ex64` делает `strcpy`
-дважды: `sp+28` и `sp+44`), и в логе ядра:
+`FH_SYS_VmmAllocEx` takes two names — this is visible both in the code (`Ex64` does `strcpy`
+twice: `sp+28` and `sp+44`) and in the kernel log:
 
 ```
 mmb_alloc(probe, 65536, 0x00000008, 0, test-64k) failed!
 ```
 
-Вызов с одним именем (как подсказывает само название) — **segfault**: вторым именем
-библиотека получает число и копирует его как указатель. Рабочий путь к видеопамяти —
-обёртка `buffer_malloc_withname`, ею же пользуется сам SDK внутри `_VENC_SysInit`.
+Calling it with one name (as the name itself suggests) gives a **segfault**: as the second name
+the library receives a number and copies it as a pointer. The working route to video memory is
+the `buffer_malloc_withname` wrapper, which the SDK itself uses inside `_VENC_SysInit`.
 
-### Видеопамять: карта сошлась
+### Video memory: the map matched
 
 ```
-buffer_malloc_withname(out, 1 МиБ, 8, "venc-sys") = 0
-   paddr = 0xa2580000     ← ровно начало mmz (doc/stock-firmware.md → «Карта памяти»)
-   vaddr = 0xb6e0c000     ← отображено в наш процесс
+buffer_malloc_withname(out, 1 MiB, 8, "venc-sys") = 0
+   paddr = 0xa2580000     ← exactly the start of mmz (doc/stock-firmware.md → "Memory map")
+   vaddr = 0xb6e0c000     ← mapped into our process
 ```
 
-Ядро подтверждает отображение: `remap_pfn_range ... phy:0xa2580, nocached`.
-Память освобождается при выходе процесса (после пробника снова `used=0.000MB`),
-так что гонять пробник можно сколько угодно.
+The kernel confirms the mapping: `remap_pfn_range ... phy:0xa2580, nocached`.
+The memory is released when the process exits (after the probe it is `used=0.000MB` again),
+so the probe can be run as many times as you like.
 
-### Коды ошибок — не те, что в заголовке
+### The error codes are not the ones in the header
 
-В `dsp/fh_common.h` коды помечены `此错误号无效，已经弃用` («устарели»), и в деле
-действительно используется другая, упакованная схема:
+In `dsp/fh_common.h` the codes are marked `此错误号无效，已经弃用` ("obsolete"), and in practice
+a different, packed scheme is indeed used:
 
 ```
 0x81024087
-  ^^         кто ответил: 0x81 — драйвер (ioctl), 0xa0/0xa1 — библиотека
-    ^^       модуль: 0x02 VENC, 0x09 VPSS, 0x0e ...
-      ^^^^   собственно ошибка
+  ^^         who answered: 0x81 — the driver (ioctl), 0xa0/0xa1 — the library
+    ^^       module: 0x02 VENC, 0x09 VPSS, 0x0e ...
+      ^^^^   the error itself
 ```
 
-Низкие байты разведены перебором ioctl на непроинициализированном кодере:
+The low bytes were told apart by trying ioctls on an uninitialized encoder:
 
-| код | значение (по поведению) |
+| code | meaning (by behavior) |
 |---|---|
-| `0x06` | параметр `null` или мусор |
-| `0x0f` | канал не создан |
-| `0x0c` | параметр не того вида (например, переставлены поля) |
-| `0x03` | VENC: запрос отклонён (см. ниже) |
-| `0x87` | `_VENC_QuerySysMem`: размер не отдаётся |
+| `0x06` | parameter is `null` or garbage |
+| `0x0f` | channel not created |
+| `0x0c` | parameter of the wrong kind (for example, fields swapped) |
+| `0x03` | VENC: request rejected (see below) |
+| `0x87` | `_VENC_QuerySysMem`: the size is not returned |
 
-Это важно для отладки: **`ioctl` может вернуть `0`, а ошибку положить в выходное слово**.
-Так ведёт себя `QueryChnMem`: `rc=0`, а в `out` — `0x81024003`. Проверять надо оба.
+This matters for debugging: **an `ioctl` can return `0` and put the error into the output word**.
+This is how `QueryChnMem` behaves: `rc=0`, while `out` holds `0x81024003`. Both must be checked.
 
-### Инициализация памяти кодера: обход
+### Encoder memory initialization: a workaround
 
-`_VENC_SysInit` делает три шага:
+`_VENC_SysInit` does three steps:
 
-1. `_IORW('T',1,4)` (`_VENC_QuerySysMem`) — спросить размер,
+1. `_IORW('T',1,4)` (`_VENC_QuerySysMem`) — ask for the size,
 2. `buffer_malloc_withname(size, 8, "venc-sys")`,
-3. `_IORW('T',0,12)` — отдать драйверу.
+3. `_IORW('T',0,12)` — hand it to the driver.
 
-**Шаг 1 на этом драйвере не работает**: отвечает `0x81024087` при любом входе и буфер
-не трогает (перебрано 0, 1, 2, 4, 8, 16, 64К, 1М, 26М, `0xffffffff`). В ядре при этом:
+**Step 1 does not work on this driver**: it answers `0x81024087` for any input and does not touch
+the buffer (tried 0, 1, 2, 4, 8, 16, 64K, 1M, 26M, `0xffffffff`). Meanwhile the kernel says:
 
 ```
 [VENC]hhe_sys_init(1820): [INVALID_PARAM]sys-mem=null.
 ```
 
-Из-за этого `FH_SYS_Init_Post` возвращает ошибку. **Шаги 2 и 3 работают**: если взять
-память самим и отдать её драйверу, `_IORW('T',0,12)` отвечает `0`. Раскладка буфера —
-**`[size, paddr, vaddr]`**; порядок `[paddr, vaddr, size]` драйвер отвергает (`0x8102400c`).
-То есть инициализацию кодера можно сделать в обход `Init_Post`.
+Because of this `FH_SYS_Init_Post` returns an error. **Steps 2 and 3 work**: if we take
+the memory ourselves and hand it to the driver, `_IORW('T',0,12)` answers `0`. The buffer layout is
+**`[size, paddr, vaddr]`**; the driver rejects the order `[paddr, vaddr, size]` (`0x8102400c`).
+That is, the encoder can be initialized bypassing `Init_Post`.
 
-### Что упирается в расхождение версий
+### What runs into the version mismatch
 
 ```
-библиотека (OpenIPC) : V1.1.0.P10 (g688cc73)  2021-11-17
-драйверы (наш сток)  : V1.1.1 17.0.0 (g5a38f1b) 2022-12-16
-железо               : FH8852V201        ← совпадает с платой
+library (OpenIPC)   : V1.1.0.P10 (g688cc73)  2021-11-17
+drivers (our stock) : V1.1.1 17.0.0 (g5a38f1b) 2022-12-16
+hardware            : FH8852V201        ← matches the board
 ```
 
-Расхождение не мешает большей части API, но по VENC контракт ioctl разошёлся:
+The mismatch does not hinder most of the API, but for VENC the ioctl contract has diverged:
 
-| запрос | ответ |
+| request | answer |
 |---|---|
-| `QueryChnMem` **mjpeg** 2560×1440 | **819264 байт (0.78 МиБ)** — настоящий размер |
-| `QueryChnMem` **jpeg** 2560×1440 | 72 байта — неверно, см. «Снимки JPEG»: для 1080p драйвер просит ~1 МиБ |
-| `QueryChnMem` **h264 / h265**, любое разрешение | `0x81024003` — отклонено |
+| `QueryChnMem` **mjpeg** 2560×1440 | **819264 bytes (0.78 MiB)** — the real size |
+| `QueryChnMem` **jpeg** 2560×1440 | 72 bytes — wrong, see "JPEG snapshots": for 1080p the driver asks for ~1 MiB |
+| `QueryChnMem` **h264 / h265**, any resolution | `0x81024003` — rejected |
 
-Проверено, что дело **не** в этом:
-- не в системной памяти VENC — после успешного шага 3 ответ тот же;
-- не в `viw` (подсказка драйвера `viw_0` = «disable h264») — после `viw_3` ответ тот же;
-- не в разрешении — `640×480` отклоняется так же, как `2560×1440`;
-- не в режиме энергосбережения — после `lowpoweroff` ответ тот же;
-- не в занятости железа — стокового `ipcam` на камере нет, `[HW: not start]`.
+It was verified that the cause is **not**:
+- VENC system memory — after a successful step 3 the answer is the same;
+- `viw` (the driver hint `viw_0` = "disable h264") — after `viw_3` the answer is the same;
+- the resolution — `640×480` is rejected just like `2560×1440`;
+- the power saving mode — after `lowpoweroff` the answer is the same;
+- the hardware being busy — there is no stock `ipcam` on the camera, `[HW: not start]`.
 
-JPEG-ветка (`_JPEG_QueryChnMem`) идёт в **другой** драйвер (`/dev/jpeg`) и работает,
-H.264-ветка (`_VENC_QueryChnMem`, `/dev/enc`) — нет. Значит разошлась именно раскладка
-VENC-структуры между библиотекой 2021 года и драйвером 2022-го.
+The JPEG branch (`_JPEG_QueryChnMem`) goes to a **different** driver (`/dev/jpeg`) and works,
+the H.264 branch (`_VENC_QueryChnMem`, `/dev/enc`) does not. So it is precisely the layout of the
+VENC structure that diverged between the 2021 library and the 2022 driver.
 
-**Вопрос 1440p в `mmz` пока открыт**: аппаратный JPEG на 2560×1440 просит 0.78 МиБ,
-то есть кадр такого размера железу не велик, но расход H.264-канала этим способом
-не узнать, пока не решён вопрос версий.
+**The question of 1440p in `mmz` is still open**: hardware JPEG at 2560×1440 asks for 0.78 MiB,
+so a frame of that size is not big for the hardware, but the cost of an H.264 channel cannot be
+found out this way until the version question is solved.
 
-### Отладочный интерфейс драйверов — находка, которая экономит время
+### The drivers' debug interface — a find that saves time
 
-У `enc.ko` есть `/proc/driver/enc`, принимающий команды (`hhe_write_proc`), и он сам
-печатает справку:
+`enc.ko` has `/proc/driver/enc`, which accepts commands (`hhe_write_proc`), and it prints
+the help itself:
 
 ```sh
-echo help > /proc/driver/enc; dmesg | tail -40    # полный список команд
-echo prt  > /proc/driver/enc; dmesg | tail -40    # текущие параметры кодера
-echo lowpoweroff > /proc/driver/enc               # выключить энергосбережение
+echo help > /proc/driver/enc; dmesg | tail -40    # full list of commands
+echo prt  > /proc/driver/enc; dmesg | tail -40    # current encoder parameters
+echo lowpoweroff > /proc/driver/enc               # turn off power saving
 ```
 
-Полезное из справки: `stm_<size>` (размер буфера потока), `viw_[0..3]` (диапазон ширины),
+Useful items from the help: `stm_<size>` (stream buffer size), `viw_[0..3]` (width range),
 `ref_[chan]_...`, `bkg_[chan]_...`, `exttext_[chan]_[mode]`, `breakpoint_[event]`.
-`prt` показывает `Stream Pool Size: 3145728`, таблицы QP для H.264 и H.265, приоритеты
-каналов. **Ошибки драйвер пишет в `dmesg` открытым текстом** (`[VENC]hhe_sys_init(1820):
-[INVALID_PARAM]sys-mem=null.`) — при отладке смотреть туда в первую очередь, это быстрее
-любого реверса.
+`prt` shows `Stream Pool Size: 3145728`, the QP tables for H.264 and H.265, channel
+priorities. **The driver writes errors to `dmesg` in plain text** (`[VENC]hhe_sys_init(1820):
+[INVALID_PARAM]sys-mem=null.`) — when debugging, look there first, it is faster
+than any reverse engineering.
 
-Состояние железа: `/proc/driver/enc`, `/proc/driver/vpu`, `/proc/driver/media_process`
-(там же версия железа и PTS), `/proc/driver/vmm` (занятость `mmz`).
+Hardware state: `/proc/driver/enc`, `/proc/driver/vpu`, `/proc/driver/media_process`
+(which also has the hardware version and PTS), `/proc/driver/vmm` (`mmz` usage).
 
-### Устройства: `/dev/vpu` на этой плате нет
+### Devices: there is no `/dev/vpu` on this board
 
-`fh_sys_open_device` проверяет устройства через `access()` и открывает те, что есть:
-`/dev/vpu` → `/dev/enc` → `/dev/bgm` → `/dev/jpeg`. У нас есть `enc`, `isp`, `jpeg`, `bgm`,
-`nna`, `vmm_map`, `vmm_userdev`, а **`/dev/vpu` отсутствует** (хотя `/proc/driver/vpu` есть).
-Поэтому `Init_Pre` уходит в ветку `FH_VPSS_SysInitMem`. Ошибкой это не является.
+`fh_sys_open_device` checks the devices via `access()` and opens those that exist:
+`/dev/vpu` → `/dev/enc` → `/dev/bgm` → `/dev/jpeg`. We have `enc`, `isp`, `jpeg`, `bgm`,
+`nna`, `vmm_map`, `vmm_userdev`, while **`/dev/vpu` is absent** (although `/proc/driver/vpu` exists).
+That is why `Init_Pre` goes into the `FH_VPSS_SysInitMem` branch. This is not an error.
 
-### Куда дальше
+### Where to go next
 
-1. **Разобраться с версиями VENC** — это теперь главный блокиратор `hal_venc_*`.
-   Варианты: (а) найти библиотеки под `V1.1.1`/2022 (в OpenIPC лежит сборка 2021 года);
-   (б) работать с `/dev/enc` своими ioctl, минуя `libdsp` — раскладка снимается с
-   `ipcam`, который с этим драйвером работает штатно; (в) взять `.ko` из OpenIPC
-   не выйдет: `vermagic` расходится (`ARMv6` против нашего `ARMv7 preempt`).
-   Вариант (б) выглядит рабочим: стоковый `ipcam` и есть образец правильного обмена.
-2. `FH_VPSS_SetViAttr` — **структура не `ISP_VI_ATTR_S`**: функция копирует из аргумента
-   только **8 байт** (`[r0]` и `[r0,#4]`) в буфер `_IORW('V',6,244)`, а `ISP_VI_ATTR_S`
-   занимает 20 байт. То есть на вход идёт что-то маленькое (похоже на пару «ширина,
-   высота» или указатель + размер), а не полная структура ISP. Это надо проверить
-   пробником до того, как писать `hal_vi_start`.
-3. Драйвер сенсора cv2003 — **наш**: SDK его не содержит, `libisp.so` только объявляет
-   `isp_core_sensor_install`, а регистрируется драйвер через `API_ISP_SensorRegCb(id,
-   struct isp_sensor_if *)`. Таблица методов полностью описана в `isp/isp_sensor_if.h`
-   (с комментариями вендора), регистровые таблицы сняты в `custom/sensor/cv2003_regs.txt`.
-   Попутно уточнилось: в `set_flipmirror` **бит 0 — flip (вертикаль), бит 1 — mirror
-   (горизонталь)**, так что стоковым `img_mirror=1, img_flip=1` отвечает значение **3**.
-4. `libispcore.so` требует `__assert` — имя из uClibc, в musl есть только `__assert_fail`.
-   Когда дойдёт до ISP, закрывать это своей обёрткой на стороне приложения
-   (`void __assert(const char*, const char*, int)` → `__assert_fail`), а не выбрасывать
-   библиотеку. Пробнику она пока не нужна.
+1. **Sort out the VENC versions** — this is now the main blocker for `hal_venc_*`.
+   Options: (a) find libraries for `V1.1.1`/2022 (OpenIPC has a 2021 build);
+   (b) work with `/dev/enc` through our own ioctls, bypassing `libdsp` — the layout is taken from
+   `ipcam`, which works normally with this driver; (c) taking the `.ko` files from OpenIPC
+   will not work: `vermagic` differs (`ARMv6` versus our `ARMv7 preempt`).
+   Option (b) looks viable: the stock `ipcam` is the very model of a correct exchange.
+2. `FH_VPSS_SetViAttr` — **the structure is not `ISP_VI_ATTR_S`**: the function copies only
+   **8 bytes** from the argument (`[r0]` and `[r0,#4]`) into the `_IORW('V',6,244)` buffer, while `ISP_VI_ATTR_S`
+   takes 20 bytes. So the input is something small (looks like a "width,
+   height" pair or a pointer + size), not the full ISP structure. This has to be checked
+   with a probe before writing `hal_vi_start`.
+3. The cv2003 sensor driver is **ours**: the SDK does not contain it, `libisp.so` only declares
+   `isp_core_sensor_install`, and the driver is registered through `API_ISP_SensorRegCb(id,
+   struct isp_sensor_if *)`. The method table is fully described in `isp/isp_sensor_if.h`
+   (with vendor comments), the register tables are extracted into `custom/sensor/cv2003_regs.txt`.
+   This also clarified: in `set_flipmirror` **bit 0 is flip (vertical), bit 1 is mirror
+   (horizontal)**, so the stock `img_mirror=1, img_flip=1` corresponds to the value **3**.
+4. `libispcore.so` requires `__assert` — a name from uClibc, musl only has `__assert_fail`.
+   When it comes to the ISP, cover this with our own wrapper on the application side
+   (`void __assert(const char*, const char*, int)` → `__assert_fail`) rather than throwing away
+   the library. The probe does not need it yet.
 
-## Блокиратор VENC снят: дело было не в версиях (2026-12-21)
+## The VENC blocker is removed: it was not about versions (2026-12-21)
 
-Нашёлся сторонний разбор этого же SoC — [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump)
-(камера KEVIEW H43, прошивка 2024, декомпиляция `ipcam` в Ghidra). Его `VENC_PROTOCOL_V201.md`
-снял вчерашний блокиратор за один вечер, и **вывод про расхождение версий оказался неверным**:
-наш драйвер 2022 года принимает ровно тот же протокол. Отказы были из-за **нашей** ошибки —
-неверного номера ioctl и неверного порядка полей.
+A third-party analysis of this same SoC turned up — [`pavliha/fh8852v201-dump`](https://github.com/pavliha/fh8852v201-dump)
+(KEVIEW H43 camera, 2024 firmware, decompilation of `ipcam` in Ghidra). Its `VENC_PROTOCOL_V201.md`
+removed yesterday's blocker in a single evening, and **the conclusion about a version mismatch turned out to be wrong**:
+our 2022 driver accepts exactly the same protocol. The rejections were due to **our** mistake —
+a wrong ioctl number and a wrong field order.
 
-> Лицензии у репозитория нет, поэтому код оттуда не берём: пользуемся как указателем,
-> а каждую раскладку проверяем своим вызовом на своей камере. Ниже — только то,
-> что проверено у нас.
+> The repository has no license, so we do not take code from it: we use it as a pointer
+> and check every layout with our own call on our own camera. Below is only what
+> has been verified here.
 
-### Две ошибки, из-за которых всё стояло
+### The two mistakes that held everything up
 
-| Что делали вчера | Как на самом деле |
+| What we did yesterday | How it really is |
 |---|---|
-| `_IORW('T',1,4)` = 4 байта, «спросить размер» | **`0xc0085401` = 8 байт**, `{size, cached}` |
-| `QueryChnMem`: `w` в `[0]`, `h` в `[2]`, codec в `[3]` | **`{chan, <out>, w, h, codec}`** — `w`/`h` в `[2]`/`[3]`, codec в `[4]` |
+| `_IORW('T',1,4)` = 4 bytes, "ask for the size" | **`0xc0085401` = 8 bytes**, `{size, cached}` |
+| `QueryChnMem`: `w` in `[0]`, `h` in `[2]`, codec in `[3]` | **`{chan, <out>, w, h, codec}`** — `w`/`h` in `[2]`/`[3]`, codec in `[4]` |
 
-Номер `0xc0045401` (4 байта), который мы брали из эвристической таблицы `fh_ioctl.txt`, —
-как раз тот случай, о котором в её шапке написано «в нём возможен мусор». Отсюда мораль:
-**номер из таблицы сверять с кодом вызывающей функции**, а размер — с `(cmd>>16)&0x3fff`.
+The number `0xc0045401` (4 bytes), which we took from the heuristic table `fh_ioctl.txt`, is
+exactly the case its header warns about: "it may contain garbage". Hence the moral:
+**check a number from the table against the code of the calling function**, and the size against `(cmd>>16)&0x3fff`.
 
-### Что сторонний разбор подтвердил независимо
+### What the third-party analysis confirmed independently
 
-Приятно, что две независимые работы сошлись (мы читали `libdsp.so`, автор — `ipcam`):
-- **`FH_VENC_*` — тонкие**, диспетчеризация через таблицу указателей на канал, ioctl уровнем
-  глубже, во внутренних `_VENC_*`. У нас шаг контекста 220 байт и указатель по +48,
-  у него — `g_venc + chan*0xfc`; разные сборки, но устройство одно.
-- `SetRCAttr` = `0xc06c540c`, 104 байта, большой `switch` по `rc_mode`, все ветки сходятся
-  на одном ioctl.
-- `CreateChn` = `0xc01c5403`, 28 байт.
-- Умолчания RC **совпали по значениям**: 30, 32, 34, 2000/4000. Но имена полей у нас были
-  взяты из алфавитного пула строк `ipcam` и потому расставлены неоднозначно — его раскладка
-  из декомпиляции снимает именно эту неоднозначность (см. `fh_venc.h`, 27-словная структура).
+It is nice that two independent efforts agreed (we read `libdsp.so`, the author read `ipcam`):
+- **`FH_VENC_*` are thin**, dispatching through a per-channel pointer table, the ioctl is one level
+  deeper, in the internal `_VENC_*`. In ours the context stride is 220 bytes and the pointer is at +48,
+  in theirs it is `g_venc + chan*0xfc`; different builds, but the same design.
+- `SetRCAttr` = `0xc06c540c`, 104 bytes, a big `switch` on `rc_mode`, all branches converge
+  on a single ioctl.
+- `CreateChn` = `0xc01c5403`, 28 bytes.
+- The RC defaults **matched in values**: 30, 32, 34, 2000/4000. But our field names were
+  taken from the alphabetical string pool of `ipcam` and were therefore assigned ambiguously — their layout
+  from decompilation removes precisely this ambiguity (see `fh_venc.h`, the 27-word structure).
 
-### Проверено своим вызовом на своей камере
+### Verified with our own call on our own camera
 
 ```
-GET_SYS_SIZE  0xc0085401 {size, cached}      -> rc=0, size=3418384 (3.26 МиБ), cached=0
+GET_SYS_SIZE  0xc0085401 {size, cached}      -> rc=0, size=3418384 (3.26 MiB), cached=0
 SET_SYS_ADDR  0xc00c5400 {phys, 0, size}     -> rc=0
 QUERY_CHN_MEM 0xc0145402 {chan,<out>,w,h,cod}-> rc=0
-CREATE_CHN    0xc01c5403 {chan,phys,virt,size,w,h,codec} -> rc=0   ← канал создан
+CREATE_CHN    0xc01c5403 {chan,phys,virt,size,w,h,codec} -> rc=0   ← channel created
 ```
 
-**Канал H.264 2560×1440 создаётся на живой камере.** `codec` в этих двух структурах —
-`0` = H.264, `1` = H.265 (это НЕ битовая маска `enc_type` из `FH_VENC_CreateChn`:
-маски `0x14`/`0x28` живут уровнем выше, в библиотеке).
+**An H.264 2560×1440 channel is created on a live camera.** `codec` in these two structures is
+`0` = H.264, `1` = H.265 (this is NOT the `enc_type` bit mask from `FH_VENC_CreateChn`:
+the masks `0x14`/`0x28` live one level higher, in the library).
 
-Обратите внимание: `SET_SYS_ADDR` принимает `{phys, 0, size}`, а вчера мы подобрали
-опытом `{size, paddr, vaddr}` — и драйвер тоже отвечал `0`. Значит форма «три слова, одно из
-которых физический адрес» ему годится в обоих видах; доверять надо версии из протокола.
+Note: `SET_SYS_ADDR` takes `{phys, 0, size}`, while yesterday we found by trial
+`{size, paddr, vaddr}` — and the driver answered `0` too. So the form "three words, one of
+which is the physical address" suits it in both variants; trust the version from the protocol.
 
-### Ответ на вопрос этапа 4.3: 1440p влезает с запасом
+### Answer to the stage 4.3 question: 1440p fits with room to spare
 
-Расход измерен `QUERY_CHN_MEM` на железе, а не прикинут:
+The cost was measured with `QUERY_CHN_MEM` on the hardware, not estimated:
 
-| канал | H.264 | H.265 |
+| channel | H.264 | H.265 |
 |---|---|---|
-| 2560×1440 | **6.48 МиБ** | 11.76 МиБ |
-| 1920×1080 | 3.77 МиБ | 6.76 МиБ |
-| 640×480 | 0.63 МиБ | 1.07 МиБ |
+| 2560×1440 | **6.48 MiB** | 11.76 MiB |
+| 1920×1080 | 3.77 MiB | 6.76 MiB |
+| 640×480 | 0.63 MiB | 1.07 MiB |
 
-Плюс системная память кодера — 3.26 МиБ (одна на все каналы).
+Plus the encoder system memory — 3.26 MiB (one for all channels).
 
-| конфигурация | занято из 26 МиБ | остаток |
+| configuration | used out of 26 MiB | left |
 |---|---|---|
-| 2560×1440 + 640×480, H.264 (как сток) | **10.37 МиБ** | 15.63 МиБ |
-| 2560×1440 + 640×480, H.265 | 16.09 МиБ | 9.91 МиБ |
+| 2560×1440 + 640×480, H.264 (like stock) | **10.37 MiB** | 15.63 MiB |
+| 2560×1440 + 640×480, H.265 | 16.09 MiB | 9.91 MiB |
 
-То есть понижать разрешение или пересчитывать `mem=`/`mmz=` **не нужно** — даже H.265 на
-1440p помещается. Остаток ещё примет буферы VPSS, OSD и NPU.
+That is, there is **no need** to lower the resolution or recalculate `mem=`/`mmz=` — even H.265 at
+1440p fits. The remainder will still take the VPSS, OSD and NPU buffers.
 
-### Полная цепочка VENC (из протокола, проверять по шагам)
+### The full VENC chain (from the protocol, to be checked step by step)
 
 ```
-GET_SYS_SIZE -> выделить -> SET_SYS_ADDR                      однократно
-QUERY_CHN_MEM -> выделить -> CREATE_CHN                       на канал   [проверено]
-SET_CHN_CONFIG 0xc0485405 (72 байта)  <- без него канал не кодирует
-SET_RC_ATTR    0xc06c540c (104 байта)
-BindVpu2Enc    0xc0104d00 на /dev/media_process {2, vpu_chan, 4, enc_chan}
+GET_SYS_SIZE -> allocate -> SET_SYS_ADDR                        once
+QUERY_CHN_MEM -> allocate -> CREATE_CHN                       per channel [verified]
+SET_CHN_CONFIG 0xc0485405 (72 bytes)  <- without it the channel does not encode
+SET_RC_ATTR    0xc06c540c (104 bytes)
+BindVpu2Enc    0xc0104d00 on /dev/media_process {2, vpu_chan, 4, enc_chan}
 START_RECV_PIC 0xc0045407 &chan
-на кадр: GET_STREAM 0xc1a04d05 на /dev/media_process (0xc1a04d06 — с ожиданием 100 мс)
+per frame: GET_STREAM 0xc1a04d05 on /dev/media_process (0xc1a04d06 — with a 100 ms wait)
          RELEASE_STREAM 0xc004540a &chan
-по требованию: REQUEST_IDR 0xc004540b &chan
+on demand: REQUEST_IDR 0xc004540b &chan
 ```
 
-Важное для `hal_venc_get`: **`GET_STREAM` идёт на `/dev/media_process`, а не на `/dev/enc`**,
-и первое слово — **маска типа потока** (1 jpeg, 2 mjpeg, 4 h264, 8 h265), **не номер канала**:
-один вызов отдаёт следующий кадр любого канала этого типа, а номер канала приходит в ответе
-(слово 3) — его и передавать в `RELEASE_STREAM`. PTS — 64-битный в словах 10–11, микросекунды
-(`pts_clk` 1 МГц, сходится с нашим `/proc/driver/media_process`). NAL-записи с 12-го слова
-по 4 слова: `{flag, phys, vaddr, length}`. Это ложится на `struct hal_frame` (два куска)
-почти напрямую.
+Important for `hal_venc_get`: **`GET_STREAM` goes to `/dev/media_process`, not to `/dev/enc`**,
+and the first word is a **stream type mask** (1 jpeg, 2 mjpeg, 4 h264, 8 h265), **not a channel number**:
+one call returns the next frame of any channel of that type, and the channel number comes in the answer
+(word 3) — that is what to pass to `RELEASE_STREAM`. PTS is 64-bit in words 10–11, microseconds
+(`pts_clk` 1 MHz, matches our `/proc/driver/media_process`). NAL records start at word 12,
+4 words each: `{flag, phys, vaddr, length}`. This maps onto `struct hal_frame` (two chunks)
+almost directly.
 
-`SET_CHN_CONFIG` (72 байта) — тот шаг, которого у нас в плане вообще не было:
+`SET_CHN_CONFIG` (72 bytes) is the step our plan did not have at all:
 `{chan, codec(4/8), w, h, w, h, gop, profile(66/77/100 h264, 1 h265), init_qp(<52), fps|frametime<<16, 0...}`.
-Без него канал создаётся, но не кодирует и не привязывается.
+Without it the channel is created but does not encode and does not bind.
 
-### Что ещё полезного есть в том репозитории
+### What else is useful in that repository
 
-- `ISP_BUF_ADDR_PROTOCOL_V201.md`, `ISP_REGISTER_TABLE_V201.md` — протокол буферов ISP и
-  регистровые таблицы V201: пригодится для `hal_vi_start` (пункт 4.3).
-- `sdk/lib/cv2003_driver.c` + `sdk/tests/test_cv2003_bus.c` — драйвер того же сенсора
-  cv2003 и записанная последовательность из 77 операций I2C. Наши регистровые таблицы
-  (`custom/sensor/cv2003_regs.txt`) есть с чем сверить.
-- `firmware/` — дамп прошивки **2024** года (V1.14.48-20240903) с теми же `.ko`:
-  можно сравнить таблицы ioctl с нашими модулями 2022 года и увидеть, что менялось.
-- Порядок вызовов `p_platform_sdk_init` из декомпиляции: `_media_driver_config` →
+- `ISP_BUF_ADDR_PROTOCOL_V201.md`, `ISP_REGISTER_TABLE_V201.md` — the ISP buffer protocol and
+  the V201 register tables: will be useful for `hal_vi_start` (item 4.3).
+- `sdk/lib/cv2003_driver.c` + `sdk/tests/test_cv2003_bus.c` — a driver for the same cv2003
+  sensor and a recorded sequence of 77 I2C operations. There is something to check our register tables
+  (`custom/sensor/cv2003_regs.txt`) against.
+- `firmware/` — a dump of **2024** firmware (V1.14.48-20240903) with the same `.ko` files:
+  one can compare the ioctl tables with our 2022 modules and see what changed.
+- The call order of `p_platform_sdk_init` from decompilation: `_media_driver_config` →
   `FH_SYS_Init` → `FH_VPSS_SetViAttr` → `SetChnAttr` → `OpenChn` → `SetVOMode` →
   `API_ISP_MemInit` → `API_ISP_SensorRegCb` → `API_ISP_SensorInit` →
   `API_ISP_SetSensorFmt(0x203)` → `API_ISP_Init` → `API_ISP_SensorKick`.
-  Это прямо порядок для `hal_video_init` + `hal_vi_start`.
-- По его разбору `FH_VPSS_SetViAttr` = `0xc0f4696a`, то есть `_IORW('i',106,244)`, а у нас
-  в `libdsp.so` — `_IORW('V',6,244)`: размер 244 тот же, type/nr разные. Разные сборки
-  библиотеки; у нас проверять свой номер. Зато это объясняет вчерашнюю загадку «берёт
-  только 8 байт»: у него `FH_VPSS_VI_ATTR` — это и есть `{width, height}`.
+  This is directly the order for `hal_video_init` + `hal_vi_start`.
+- According to their analysis `FH_VPSS_SetViAttr` = `0xc0f4696a`, that is `_IORW('i',106,244)`, while in our
+  `libdsp.so` it is `_IORW('V',6,244)`: the size 244 is the same, type/nr differ. Different builds
+  of the library; for ours, check our own number. On the other hand this explains yesterday's riddle "takes
+  only 8 bytes": their `FH_VPSS_VI_ATTR` is exactly `{width, height}`.
 
-## Tuya IPC SDK: для видеотракта бесполезен (проверено 2026-12-21)
+## Tuya IPC SDK: useless for the video pipeline (verified 2026-12-21)
 
-Камера тувовская (в стоковом `ipcam` есть `tuya p2p rtc sdk version: 0x%x`), поэтому
+The camera is a Tuya one (the stock `ipcam` contains `tuya p2p rtc sdk version: 0x%x`), so it
 [`tuya/tuya-iotos-embeded-sdk-multimedia`](https://github.com/tuya/tuya-iotos-embeded-sdk-multimedia)
-выглядел обещающе. **Проверено — MPP там нет совсем.** Чтобы к этому не возвращаться:
+looked promising. **Checked — there is no MPP in it at all.** So as not to come back to this:
 
-- **Репозиторий — витрина, а не код.** 17 файлов: два README, `release_note`, `LICENSE` (MIT)
-  и `docs/` с `.docx`/`.xlsx`. Сами SDK лежат архивами `.rar`/`.tar.gz` на `images.tuyacn.com`,
-  в git их нет.
-- **FH8852 в списке платформ отсутствует.** Есть только FH8626V100, FH8626 (hard и soft float),
-  FH8636, а в `dowload_fac.md` — FH8812 и FH8632. Это другие, более старые чипы.
-  Совпадает лишь семейство тулчейна (`arm-fullhanv3-linux-uclibcgnueabi`) — то же, которым
-  собран наш сток, но само по себе это ничего не даёт.
-- **SDK лежит НАД кодером, а не под ним.** В `Tuya_IPC_SDK_Interface_specification.docx`
-  (106 КБ текста, 140 функций `tuya_ipc_*`) **ни одного** упоминания `VENC`, `VPSS`, `ISP`,
-  `MPP` или сенсора. Видео входит в SDK готовым: `TUYA_APP_Put_Frame` — «send the audio and
-  video data that the camera **collects** to the buffer», дальше `ring_buffer_append_data`,
-  а наружу `ring_buffer_get_video_frame`. То есть SDK — это кольцевой буфер, локальная
-  запись, облако и P2P поверх **уже закодированного** H.264.
-- Ограничения, которые заодно подтверждают вывод: «Currently, Tuya SDK only supports H.264»
-  и «Only the 16:9 video resolutions, namely, 720p and 1080p, are supported». Наш сток пишет
-  **2560×1440** — значит вендорское приложение работало с MPP Fullhan напрямую, мимо этих
-  ограничений, и слоя MPP в тувовском SDK искать незачем.
+- **The repository is a showcase, not code.** 17 files: two READMEs, `release_note`, `LICENSE` (MIT)
+  and `docs/` with `.docx`/`.xlsx`. The SDKs themselves are `.rar`/`.tar.gz` archives on `images.tuyacn.com`,
+  they are not in git.
+- **FH8852 is absent from the platform list.** There are only FH8626V100, FH8626 (hard and soft float),
+  FH8636, and in `dowload_fac.md` FH8812 and FH8632. These are different, older chips.
+  Only the toolchain family matches (`arm-fullhanv3-linux-uclibcgnueabi`) — the same one
+  our stock was built with, but that by itself gives nothing.
+- **The SDK sits ABOVE the encoder, not below it.** In `Tuya_IPC_SDK_Interface_specification.docx`
+  (106 KB of text, 140 `tuya_ipc_*` functions) there is **not a single** mention of `VENC`, `VPSS`, `ISP`,
+  `MPP` or a sensor. Video enters the SDK ready-made: `TUYA_APP_Put_Frame` — "send the audio and
+  video data that the camera **collects** to the buffer", then `ring_buffer_append_data`,
+  and out through `ring_buffer_get_video_frame`. That is, the SDK is a ring buffer, local
+  recording, cloud and P2P on top of **already encoded** H.264.
+- Limitations that also confirm the conclusion: "Currently, Tuya SDK only supports H.264"
+  and "Only the 16:9 video resolutions, namely, 720p and 1080p, are supported". Our stock writes
+  **2560×1440** — so the vendor application worked with the Fullhan MPP directly, bypassing these
+  limitations, and there is no point looking for an MPP layer in the Tuya SDK.
 
-Вывод: как источник сведений о видеотракте Fullhan — пусто. Нам он и не нужен по назначению:
-камера личная, в облако не ходит, тувовские службы и так вырезаются (пункт 4.4).
-Единственное, что из этого стоит помнить, — какой именно слой в стоковой прошивке чей:
-`FH_*` (MPP, наша задача) против `tuya_ipc_*` / `TUYA_APP_*` (транспорт и облако, выпиливаем).
+Conclusion: as a source of information about the Fullhan video pipeline it is empty. Nor do we need it for its purpose:
+the camera is private, it does not go to the cloud, and the Tuya services are being cut out anyway (item 4.4).
+The only thing worth remembering from this is which layer of the stock firmware belongs to whom:
+`FH_*` (MPP, our task) versus `tuya_ipc_*` / `TUYA_APP_*` (transport and cloud, being removed).
 
-## Кодер настроен целиком; упёрлось в захват (2026-12-21)
+## The encoder is fully configured; stuck on capture (2026-12-21)
 
-Пройдена вся цепочка VENC до `START_RECV_PIC` — кодер сконфигурирован и ждёт картинку.
-Кадров нет по понятной причине: **на входе нет VPSS**, потому что сенсор и ISP не запущены.
-Это не ошибка кодера, а следующий пункт работы (`hal_vi_start`).
+The whole VENC chain up to `START_RECV_PIC` has been passed — the encoder is configured and waiting for a picture.
+There are no frames for an understandable reason: **there is no VPSS on the input**, because the sensor and ISP are not started.
+This is not an encoder bug but the next work item (`hal_vi_start`).
 
-### Порядок открытия устройств — обязателен, иначе падает ЯДРО
+### The device opening order is mandatory, otherwise the KERNEL crashes
 
-Самая дорогая находка этого захода, на ровном месте:
+The most expensive find of this session, out of nowhere:
 
-| Когда открыт `/dev/media_process` | Что происходит |
+| When `/dev/media_process` is opened | What happens |
 |---|---|
-| **до** `SET_SYS_ADDR` | `GET_SYS_SIZE` роняет ядро: null-разыменование в `media_query_malloc_stmsize` |
-| открыт, пока идёт настройка канала | `SET_CHN_CONFIG` отказывает (`0x81014102`) |
-| открыт **после** всей настройки | всё работает |
+| **before** `SET_SYS_ADDR` | `GET_SYS_SIZE` crashes the kernel: null dereference in `media_query_malloc_stmsize` |
+| open while the channel is being configured | `SET_CHN_CONFIG` refuses (`0x81014102`) |
+| opened **after** all the configuration | everything works |
 
 ```
 Unable to handle kernel paging request at virtual address 0000cc34
@@ -620,200 +624,200 @@ PC is at media_query_malloc_stmsize+0x20/0x38 [media_process]
 LR is at hhe_sys_mem_query+0x24/0x6c [enc]
 ```
 
-Воспроизводится стабильно, в шести строках кода. **Правило для `hal_video_init`:
-сперва всё на `/dev/enc`, `/dev/media_process` открывать последним — только ради
-`GET_STREAM`.** Камера от этого oops выживает (процесс убит, `mmz` освобождается),
-но проверять такое лучше один раз.
+Reproduces reliably, in six lines of code. **The rule for `hal_video_init`:
+first everything on `/dev/enc`, open `/dev/media_process` last — only for the sake of
+`GET_STREAM`.** The camera survives this oops (the process is killed, `mmz` is released),
+but it is better to check such a thing only once.
 
-### `SET_CHN_CONFIG` (`0xc0485405`, 72 байта) — работает
+### `SET_CHN_CONFIG` (`0xc0485405`, 72 bytes) — works
 
-Диапазоны сняты перебором, имена полей — из сообщений драйвера в `dmesg`:
+The ranges were obtained by trying values, the field names from the driver messages in `dmesg`:
 
-| поле | что выяснилось |
+| field | what was found |
 |---|---|
-| `codec` (слово 1) | **маска**: `4` = H.264, `8` = H.265. Это НЕ `0/1`, как в `CREATE_CHN` — в двух соседних структурах кодек кодируется по-разному |
-| `profile` (7) | только `66`/`77`/`100`; иначе `[H264]profile(N) not support!` |
-| `init_qp` (8) | принимает `0…51` (и даже 51); проверка `< 52` |
-| frame time (старшие 16 бит слова 9) | **обязан быть ненулевым**: `[INVALID_PARAM]frame time:0,need:[1~65535]` |
+| `codec` (word 1) | **mask**: `4` = H.264, `8` = H.265. This is NOT `0/1` as in `CREATE_CHN` — in two neighboring structures the codec is encoded differently |
+| `profile` (7) | only `66`/`77`/`100`; otherwise `[H264]profile(N) not support!` |
+| `init_qp` (8) | accepts `0…51` (and even 51); the check is `< 52` |
+| frame time (upper 16 bits of word 9) | **must be non-zero**: `[INVALID_PARAM]frame time:0,need:[1~65535]` |
 
-Рабочий набор: `{chan, 4, w, h, w, h, gop=25, profile=66, qp=35, 25|1<<16, 0...}`.
+Working set: `{chan, 4, w, h, w, h, gop=25, profile=66, qp=35, 25|1<<16, 0...}`.
 
-### `SET_RC_ATTR` (`0xc06c540c`, 108 байт) — раскладка у нас ДРУГАЯ
+### `SET_RC_ATTR` (`0xc06c540c`, 108 bytes) — our layout is DIFFERENT
 
-Здесь разбор чужой прошивки 2024 года нам не подошёл, и это важно знать:
+Here the analysis of someone else's 2024 firmware did not fit us, and it is important to know this:
 
-- ~~работает только `hw_rc_type = 2`~~ — **неверно**: 2 — это фиксированный QP, его поля драйвер почти не
-  проверяет, а отказы на 0 и 1 давала неверная раскладка. Верная — «Поток H.264» в конце файла.
-  Прежняя запись: значения 0, 1, 3, 4, 5, 6 дают `0x81024003`.
-  По разбору 2024 там шесть режимов (0=CBR, 1=VBR, 2=FixQP, 4=AVBR, 5=CVBR, 6=QVBR);
-  на нашей сборке живёт один;
-- **слово 12 — `max_delay`, диапазон 1…60**, и оно обязано быть ненулевым:
-  `[INVALID_PARAM]max_delay:0,need:[1~60]`. В раскладке 2024 на этом месте `min_qp`.
+- ~~only `hw_rc_type = 2` works~~ — **wrong**: 2 is fixed QP, the driver barely checks its
+  fields, and the rejections for 0 and 1 came from a wrong layout. For the right one see "H.264 stream" at the end of the file.
+  Earlier record: the values 0, 1, 3, 4, 5, 6 give `0x81024003`.
+  According to the 2024 analysis there are six modes (0=CBR, 1=VBR, 2=FixQP, 4=AVBR, 5=CVBR, 6=QVBR);
+  in our build only one is alive;
+- **word 12 is `max_delay`, range 1…60**, and it must be non-zero:
+  `[INVALID_PARAM]max_delay:0,need:[1~60]`. In the 2024 layout `min_qp` is in this place.
 
-Как это выяснилось — приём, который стоит запомнить: **драйвер сам называет поле**,
-если подсунуть недопустимое значение. Ставим заведомо вне диапазона (9999) в каждое слово
-по очереди и читаем `dmesg` — так имена восстанавливаются без реверса вообще.
-Первая же попытка «по чужой раскладке» дала `[INVALID_PARAM]IminQP:2048` — это мой
-`max_i_bitrate` попал в поле QP, и ошибка сразу показала, что раскладка не та.
+How this was found out — a technique worth remembering: **the driver names the field itself**
+if you feed it an invalid value. Put a deliberately out-of-range value (9999) into each word
+in turn and read `dmesg` — that way the names are recovered without any reverse engineering at all.
+The very first attempt "by someone else's layout" gave `[INVALID_PARAM]IminQP:2048` — my
+`max_i_bitrate` had landed in a QP field, and the error immediately showed that the layout was wrong.
 
-Рабочий минимум CBR: `{chan, hw_rc_type=2, 0, bitrate, 0,0,0, fps_num=25, fps_den=1,
-gop=25, 0, 0, max_delay=25, 0...}` — отвечает `0`.
+Working CBR minimum: `{chan, hw_rc_type=2, 0, bitrate, 0,0,0, fps_num=25, fps_den=1,
+gop=25, 0, 0, max_delay=25, 0...}` — answers `0`.
 
-### Что проверено про захват
+### What has been verified about capture
 
-- **Сенсор cv2003 жив**: Chip ID по I2C читается и сходится с нашими таблицами
-  (`0x307a = 0x02`, `0x3138 = 0x03`, шина `/dev/i2c-0`, адрес `0x35`). Железо на месте.
-- **ISP не запущен**: в `/proc/driver/isp` — `Sensor FPS: 0/1`, `Sensor Version:` пусто,
-  `ISPP PIC_START Count: 0`, а разрешение стоит драйверное `1920x1080`, не наше 1440p.
-- **Bind VPSS→VENC отказывает** (`0x81014087` на `0xc0084d00`, `0x81014102` на `0xc0104d00`) —
-  закономерно: привязывать нечего, источника нет. Правильный вид bind выяснится,
-  когда появится работающий канал VPSS; наш `libdsp` зовёт `0xc0084d00` с 8 байтами
-  `{vpu_chan+1, bind_id}`, где `bind_id` берётся из контекста канала, заполняемого
-  только при создании канала **через библиотеку** — а мы создаём его своим ioctl.
-  `media_process.ko` ругается форматом `{src-obj, chn, dst-obj, chn}`, что говорит
-  в пользу 16-байтового вида.
+- **The cv2003 sensor is alive**: the Chip ID is read over I2C and matches our tables
+  (`0x307a = 0x02`, `0x3138 = 0x03`, bus `/dev/i2c-0`, address `0x35`). The hardware is in place.
+- **The ISP is not running**: in `/proc/driver/isp` — `Sensor FPS: 0/1`, `Sensor Version:` is empty,
+  `ISPP PIC_START Count: 0`, and the resolution is the driver's `1920x1080`, not our 1440p.
+- **The VPSS→VENC bind refuses** (`0x81014087` on `0xc0084d00`, `0x81014102` on `0xc0104d00`) —
+  naturally: there is nothing to bind, there is no source. The right form of bind will become clear
+  once there is a working VPSS channel; our `libdsp` calls `0xc0084d00` with 8 bytes
+  `{vpu_chan+1, bind_id}`, where `bind_id` is taken from the channel context, which is filled
+  only when the channel is created **through the library** — and we create it with our own ioctl.
+  `media_process.ko` complains in the format `{src-obj, chn, dst-obj, chn}`, which speaks
+  in favor of the 16-byte form.
 
-### Следующий шаг — только захват
+### The next step is capture only
 
-Кодер больше ничего не ждёт, кроме картинки. Нужны, по порядку из декомпиляции
-`p_platform_sdk_init`: `API_ISP_MemInit` → `API_ISP_SensorRegCb` (регистрируем СВОЙ
-драйвер cv2003 по `isp_sensor_if.h`) → `API_ISP_SensorInit` → `API_ISP_SetSensorFmt` →
-`API_ISP_Init` → `API_ISP_SensorKick`, плюс `FH_VPSS_SetViAttr`/`SetChnAttr`/`OpenChn`.
-Здесь понадобится `libisp.so`, а с ней — обёртка над `__assert` (uClibc-имя, в musl
-только `__assert_fail`).
+The encoder is waiting for nothing but a picture. Needed, in order, from the decompilation of
+`p_platform_sdk_init`: `API_ISP_MemInit` → `API_ISP_SensorRegCb` (we register OUR OWN
+cv2003 driver per `isp_sensor_if.h`) → `API_ISP_SensorInit` → `API_ISP_SetSensorFmt` →
+`API_ISP_Init` → `API_ISP_SensorKick`, plus `FH_VPSS_SetViAttr`/`SetChnAttr`/`OpenChn`.
+This is where `libisp.so` will be needed, and with it a wrapper around `__assert` (a uClibc name, musl has
+only `__assert_fail`).
 
-## Захват: драйвер сенсора готов, упёрлось в несовместимость libdsp с драйвером (2026-12-21)
+## Capture: the sensor driver is ready, stuck on libdsp being incompatible with the driver (2026-12-21)
 
-Написан драйвер сенсора cv2003 и обёртка над `__assert`; оба блокера, названные в прошлом
-разделе, закрыты. Захват при этом ещё не пошёл: обнаружилось, что **`libdsp.so` из OpenIPC
-обращается к VPSS по номерам команд, которых наш драйвер не знает вовсе** — и это уже не
-«размер структуры разошёлся», а другая схема нумерации.
+A cv2003 sensor driver and a wrapper around `__assert` have been written; both blockers named in the previous
+section are closed. Capture has still not started: it turned out that **`libdsp.so` from OpenIPC
+addresses VPSS with command numbers our driver does not know at all** — and this is no longer
+"the structure size diverged" but a different numbering scheme.
 
-### Структура `isp_sensor_if` совпала слот в слот
+### The `isp_sensor_if` structure matched slot for slot
 
-Главное, что сняло риск с драйвера сенсора: стоковая таблица методов
-(`cv2003_mipi_sensor_if`, 124 байта по адресу `0x5b923c` в `ipcam`) разобрана по образу
-целиком — **31 указатель, `data` = NULL**, и это ровно то, что описывает
-`isp/isp_sensor_if.h` из `openfullhan`. То есть заголовок вендора подходит к нашей сборке
-ISP без правок; наш драйвер собирается против него без единого предупреждения.
+The main thing that removed the risk from the sensor driver: the stock method table
+(`cv2003_mipi_sensor_if`, 124 bytes at address `0x5b923c` in `ipcam`) was parsed from the image
+in full — **31 pointers, `data` = NULL**, and this is exactly what
+`isp/isp_sensor_if.h` from `openfullhan` describes. That is, the vendor header fits our ISP build
+without changes; our driver builds against it without a single warning.
 
-### Сенсор отдаёт только 1080p, а «4 МП» — апскейл в VPSS
+### The sensor outputs only 1080p, and "4 MP" is upscaling in VPSS
 
-Разбор `_media_driver_config` (`ipcam`, `0x30d99c`) показал зашитые константы для нашего
-`sensor_id`: **ISP и вход VPSS настраиваются на 1920×1080**, а стоковые `venc_width0=2560`,
-`venc_height0=1440` — это **канал 2 VPSS**, который апскейлит. Подтверждений три:
+Analysis of `_media_driver_config` (`ipcam`, `0x30d99c`) showed hardcoded constants for our
+`sensor_id`: **the ISP and the VPSS input are set to 1920×1080**, while the stock `venc_width0=2560`,
+`venc_height0=1440` is **VPSS channel 2**, which upscales. There are three confirmations:
 
-- в `ipcam` есть ровно четыре таблицы режимов `Sensor_Cfg_CV2003_MIPI_1080P{15,20,25,30}`;
-- регистры размера в них дают `0x0780 × 0x0438` = 1920×1080;
-- статические `ISP_VI_ATTR_S` (`0x5b8f48`…`0x5b8f90`, по 24 байта) — тоже 1920×1080.
+- `ipcam` has exactly four mode tables `Sensor_Cfg_CV2003_MIPI_1080P{15,20,25,30}`;
+- the size registers in them give `0x0780 × 0x0438` = 1920×1080;
+- the static `ISP_VI_ATTR_S` (`0x5b8f48`…`0x5b8f90`, 24 bytes each) are also 1920×1080.
 
-Эти структуры разобраны пословно и перенесены в `custom/sensor/cv2003_regs.txt`. Попутно
-выяснилось, что `u16WndWidth` **шириной не является**: там период строки в тактах
-(5000/3000/2500/5141 по режимам при неизменных 1920 в `u16PicWidth`).
+These structures were parsed word by word and moved into `custom/sensor/cv2003_regs.txt`. It also
+turned out that `u16WndWidth` **is not a width**: it holds the line period in clocks
+(5000/3000/2500/5141 by mode, with an unchanged 1920 in `u16PicWidth`).
 
-Вывод для плана: гнаться за 1440p на входе незачем, его физически нет.
+Conclusion for the plan: there is no point chasing 1440p on the input, it physically does not exist.
 
-### Порядок инициализации — из декомпиляции, а не из догадок
+### The initialization order — from decompilation, not from guesses
 
 ```
 FH_SYS_Init
-FH_VPSS_SetViAttr(&{width, height})          ровно два слова, не ISP_VI_ATTR_S
-FH_VPSS_SetChnAttr(chn, &{w,h}) + OpenChn + SetVOMode     по каналам (VOMode 1, у апскейла 5)
+FH_VPSS_SetViAttr(&{width, height})          exactly two words, not ISP_VI_ATTR_S
+FH_VPSS_SetChnAttr(chn, &{w,h}) + OpenChn + SetVOMode     per channel (VOMode 1, 5 for the upscaled one)
 API_ISP_MemInit(width, height)
-API_ISP_SensorRegCb(0, sensor_if)            id не используется
+API_ISP_SensorRegCb(0, sensor_if)            id is not used
 API_ISP_SensorInit
-сброс сенсора по GPIO: 0 -> 10 мс -> 1       делает слой платы, не драйвер сенсора
+sensor reset via GPIO: 0 -> 10 ms -> 1       done by the board layer, not the sensor driver
 API_ISP_SetSensorFmt(0x203)                  FORMAT_1080P25
 API_ISP_Init
 API_ISP_SensorKick
 ```
 
-### Регистры сенсора: сверка с чужой реализацией и с живым железом
+### Sensor registers: checked against someone else's implementation and against live hardware
 
-Нашёлся сторонний драйвер того же сенсора — [`OpenIPC/openhisilicon#283`](https://github.com/OpenIPC/openhisilicon/pull/283)
-(платформа Hisilicon, но сенсор тот же). Сверка дала и подтверждение, и важное расхождение.
+A third-party driver for the same sensor turned up — [`OpenIPC/openhisilicon#283`](https://github.com/OpenIPC/openhisilicon/pull/283)
+(Hisilicon platform, but the same sensor). The comparison gave both confirmation and an important discrepancy.
 
-| что | у нас (из стокового `ipcam`) | в драйвере для Hisilicon | чем решилось |
+| what | ours (from the stock `ipcam`) | in the Hisilicon driver | how it was settled |
 |---|---|---|---|
-| усиление | таблица 249 записей, индекс в `0x3154` | формула `256/(256-c)` | **совпало полностью**: формула воспроизводит все 249 записей нашей таблицы, края сошлись точно (`c=0` → x1.0, `c=248` → x32.0). Два независимых источника описывают сенсор одинаково |
-| выдержка | **инверсия**: `exp = VTS_полустрок - 2*intt`, регистры `0x304a/49/48` | прямая запись `t` | **проверено на живом сенсоре**: после стоковой таблицы 1080P25 в сенсоре `VMAX=2700`, `exp=6`. Прямая трактовка дала бы 6 строк из 1350 — кадр почти чёрный; инверсия даёт 1347 строк. Инверсия настоящая |
-| высота кадра | `0x3021/0x3020`, значение **×2** (полустроки) | без удвоения | **полустроки подтверждены**: при VTS=1350 в регистрах 2700 |
-| Chip ID | `0x307a`=0x02, `0x3138`=0x03 | `0x3003/0x3002` = `0x2004` | **оба верны**, читаются одновременно. Проверяем обе пары |
+| gain | a table of 249 entries, index in `0x3154` | formula `256/(256-c)` | **matched completely**: the formula reproduces all 249 entries of our table, the ends match exactly (`c=0` → x1.0, `c=248` → x32.0). Two independent sources describe the sensor identically |
+| exposure time | **inversion**: `exp = VTS_half_lines - 2*intt`, registers `0x304a/49/48` | direct write of `t` | **verified on a live sensor**: after the stock 1080P25 table the sensor has `VMAX=2700`, `exp=6`. The direct reading would give 6 lines out of 1350 — an almost black frame; the inversion gives 1347 lines. The inversion is real |
+| frame height | `0x3021/0x3020`, value **×2** (half-lines) | no doubling | **half-lines confirmed**: with VTS=1350 the registers hold 2700 |
+| Chip ID | `0x307a`=0x02, `0x3138`=0x03 | `0x3003/0x3002` = `0x2004` | **both are right**, they read at the same time. We check both pairs |
 
-Тот драйвер на железе не запускали («Not yet run on a CV2003»), а в связанном
-[`majestic#355`](https://github.com/OpenIPC/majestic/issues/355) жаловались на очень тусклую
-картинку и потом «исправляли инверсию регистров экспозиции» — ровно тот симптом, который
-даёт прямая трактовка. **По экспозиции сверяться с тем драйвером не нужно**, у нас проверено
-опытом.
+That driver has not been run on hardware ("Not yet run on a CV2003"), and in the related
+[`majestic#355`](https://github.com/OpenIPC/majestic/issues/355) people complained of a very dim
+picture and then "fixed the inversion of the exposure registers" — exactly the symptom that
+the direct reading produces. **There is no need to check exposure against that driver**, ours is verified
+by experiment.
 
-### `__assert`: сигнатура uClibc, четыре аргумента
+### `__assert`: uClibc signature, four arguments
 
-`libispcore.so` — единственная из 19 библиотек, которой нужен `__assert`. В musl есть только
-`__assert_fail`, и **переименованием не обойтись**: в glibc у `__assert` три аргумента, а
-`libispcore` кладёт четыре. Порядок снят по коду и данным, не угадан:
+`libispcore.so` is the only one of the 19 libraries that needs `__assert`. musl only has
+`__assert_fail`, and **renaming will not do**: in glibc `__assert` takes three arguments, while
+`libispcore` passes four. The order was taken from the code and data, not guessed:
 
 ```
-22330: ldr r3,[pc,#36]   -> "calcParam4InttAdjust"                 функция
-22334: ldr r1,[pc,#36]   -> "control/aelib/core/ae_ctrl_value.c"   файл
-22338: ldr r0,[pc,#36]   -> "(act_intt) !=0"                       выражение
-22340: mov r2,#69                                                  строка
+22330: ldr r3,[pc,#36]   -> "calcParam4InttAdjust"                 function
+22334: ldr r1,[pc,#36]   -> "control/aelib/core/ae_ctrl_value.c"   file
+22338: ldr r0,[pc,#36]   -> "(act_intt) !=0"                       expression
+22340: mov r2,#69                                                  line
 2234c: bl  __assert@plt
 ```
 
-То есть `__assert(assertion, file, line, function)`. Обёртка — `src/plat/uclibc_compat.c`.
-**Проверено линковкой**: `libisp.so` + `libispcore.so` собираются с нашим musl-бинарником,
-неразрешённых символов не остаётся.
+That is, `__assert(assertion, file, line, function)`. The wrapper is `src/plat/uclibc_compat.c`.
+**Verified by linking**: `libisp.so` + `libispcore.so` build with our musl binary,
+no unresolved symbols remain.
 
-### Главная находка: расхождение ioctl между библиотеками и драйверами
+### The main find: ioctl mismatch between the libraries and the drivers
 
-Это оказалось системной болезнью, а не единичным случаем (и ровно тем, что год назад было
-принято за «расхождение версий MPP»). Библиотеки в пакете OpenIPC собраны **2021-11-17**
-(`libdsp` V1.1.0.P10, `libispcore` V1.1.0.P12), модули в камере — **2022** (`V1.1.1`,
-`g873427b`). Размер структуры входит в номер команды `ioctl`, поэтому стоило структуре
-подрасти — и номер перестал совпадать.
+This turned out to be a systemic ailment rather than an isolated case (and exactly what a year ago was
+taken for an "MPP version mismatch"). The libraries in the OpenIPC package were built **2021-11-17**
+(`libdsp` V1.1.0.P10, `libispcore` V1.1.0.P12), the modules in the camera are from **2022** (`V1.1.1`,
+`g873427b`). The structure size is part of the `ioctl` command number, so as soon as a structure
+grew, the number stopped matching.
 
-**ISP (`/dev/isp`): восемь расхождений по размеру**, все проверены вызовом на камере —
-вариант библиотеки даёт `0x80094087` («команды не знаю»), вариант драйвера возвращает 0:
+**ISP (`/dev/isp`): eight size mismatches**, all verified by a call on the camera —
+the library variant gives `0x80094087` ("unknown command"), the driver variant returns 0:
 
-| что | шлёт библиотека | ждёт драйвер |
+| what | the library sends | the driver expects |
 |---|---|---|
-| `GET_CHIP_INFO` | `0x800c6929` (12 б) | `0x80086929` (8 б) |
-| `VI_STAT` / mirror | `0x8010690e` (16 б) | `0x8014690e` (20 б) |
-| расчёт размера буферов | `0x802c6926` (44 б) | `0x80306926` (48 б) |
-| `CHECK_CORE_STATUS` | `0x40486940` (72 б) | `0x40046940` (4 б) |
-| `BUFFER_ADDRESS` | `0x4048693f` (72 б) | `0x4004693f` (4 б) |
-| `CORE_RUN` | `0x40046936` (4 б) | `0xc0086936` (8 б) |
-| `CLEAR_USER_BUF_INFO` | `0x00006941` (0 б) | `0x40026941` (2 б) |
+| `GET_CHIP_INFO` | `0x800c6929` (12 B) | `0x80086929` (8 B) |
+| `VI_STAT` / mirror | `0x8010690e` (16 B) | `0x8014690e` (20 B) |
+| buffer size calculation | `0x802c6926` (44 B) | `0x80306926` (48 B) |
+| `CHECK_CORE_STATUS` | `0x40486940` (72 B) | `0x40046940` (4 B) |
+| `BUFFER_ADDRESS` | `0x4048693f` (72 B) | `0x4004693f` (4 B) |
+| `CORE_RUN` | `0x40046936` (4 B) | `0xc0086936` (8 B) |
+| `CLEAR_USER_BUF_INFO` | `0x00006941` (0 B) | `0x40026941` (2 B) |
 
-Лечится **перехватом `ioctl` в своём бинарнике** (`src/plat/isp_ioctl_shim.c`): библиотеки
-зовут его через PLT, а символ из основного бинарника имеет приоритет над libc — значит ни
-патчить `.so`, ни ставить `LD_PRELOAD` не нужно. Где драйвер читает больше, чем библиотека
-выделила, шим подставляет свой буфер. **Проверено: с шимом `isp_core_get_chip_info` больше
-не падает.** Chip info при этом читается: `0x20102801`, `0x8503` (8503 — узнаваемый FH8852).
+The cure is **intercepting `ioctl` in our own binary** (`src/plat/isp_ioctl_shim.c`): the libraries
+call it through the PLT, and a symbol from the main binary takes priority over libc — so neither
+patching the `.so` nor setting `LD_PRELOAD` is needed. Where the driver reads more than the library
+allocated, the shim substitutes its own buffer. **Verified: with the shim `isp_core_get_chip_info` no longer
+crashes.** The chip info is then read: `0x20102801`, `0x8503` (8503 is a recognizable FH8852).
 
-**VPSS: расхождение не в размере, а в самой нумерации.** `libdsp` шлёт команды VPSS с
-типом `'V'` (0x56) в `/dev/media_process`, и это неверно дважды:
+**VPSS: the mismatch is not in size but in the numbering itself.** `libdsp` sends VPSS commands with
+type `'V'` (0x56) to `/dev/media_process`, and this is wrong twice over:
 
-- `media_process.ko` вообще не принимает тип `'V'` — у него только `'M'` (bind объектов);
-- команды VPSS живут в **`isp.ko`**, с типом `'i'`, и их nr смещены: `FH_VPSS_SetViAttr`
-  у библиотеки `_IOWR('V',6,244)` = `0xc0f45606`, а драйвер принимает `0xc0f4696a`, то
-  есть `_IOWR('i',106,244)`. Это ровно тот номер, что был в чужом разборе прошивки 2024
-  года — и он оказался верным для нашей сборки тоже.
+- `media_process.ko` does not accept type `'V'` at all — it only has `'M'` (object bind);
+- the VPSS commands live in **`isp.ko`**, with type `'i'`, and their nr are shifted: `FH_VPSS_SetViAttr`
+  in the library is `_IOWR('V',6,244)` = `0xc0f45606`, while the driver accepts `0xc0f4696a`, that
+  is, `_IOWR('i',106,244)`. This is exactly the number that was in the third-party analysis of the 2024
+  firmware — and it turned out to be right for our build too.
 
-Закономерность проверена сопоставлением всех команд: **`nr_драйвера = nr_библиотеки + 100`,
-тип `'V'` → `'i'`; совпало 57 из 62**. Пять оставшихся (`OpenChn`, `GetFramectrl`,
-`Set/GetChnApcAttr`, `GetChnGraphV2`) в разобранной таблице не нашлись — у них, видимо,
-менялся и размер.
+The pattern was verified by matching all commands: **`nr_driver = nr_library + 100`,
+type `'V'` → `'i'`; 57 out of 62 matched**. The remaining five (`OpenChn`, `GetFramectrl`,
+`Set/GetChnApcAttr`, `GetChnGraphV2`) were not found in the parsed table — apparently their
+size changed too.
 
-Подтверждение на железе: `0xc0f45606` на `/dev/isp` даёт `ENOTTY` (драйвер не знает),
-а `0xc0f4696a` — `0x80094081`, то есть **команда распознана** и отвергнута по состоянию.
-Код ошибки здесь и есть различитель: `0x4087` — «нет такой команды», прочее — «есть, но
-не сейчас».
+Confirmation on hardware: `0xc0f45606` on `/dev/isp` gives `ENOTTY` (the driver does not know it),
+while `0xc0f4696a` gives `0x80094081`, that is, **the command was recognized** and rejected because of state.
+The error code here is what tells them apart: `0x4087` — "no such command", anything else — "it exists, but
+not now".
 
-### VPSS: libdsp не открывает /dev/isp (проверено 21.12.2026)
+### VPSS: libdsp does not open /dev/isp (verified 2026-12-21)
 
-Правило «тип `'V'` → `'i'`, `nr += 100`» верное, но **одной правки номера мало**. Проверка
-на железе: после `FH_SYS_Init` открыты только
+The rule "type `'V'` → `'i'`, `nr += 100`" is correct, but **fixing the number alone is not enough**. A check
+on the hardware: after `FH_SYS_Init` only these are open:
 
 ```
 fd 3  /dev/media_process
@@ -823,55 +827,55 @@ fd 6  /dev/bgm
 fd 7  /dev/bgm
 ```
 
-`/dev/isp` среди них **нет**. VPSS-команды библиотека шлёт в `fd 0` — свою
-неинициализированную переменную, то есть в stdin процесса. Отсюда `rc=-1` без кода MPP и
-полная тишина в `dmesg`: до ядра не доходит ничего. Причина согласуется с разобранной
-ранее веткой: у платы нет `/dev/vpu`, и `Init_Pre` уходит в `FH_VPSS_SysInitMem`, минуя
-открытие ISP.
+`/dev/isp` is **not** among them. The library sends VPSS commands to `fd 0` — its own
+uninitialized variable, that is, to the process's stdin. Hence `rc=-1` without an MPP code and
+complete silence in `dmesg`: nothing reaches the kernel. The cause agrees with the branch analyzed
+earlier: the board has no `/dev/vpu`, and `Init_Pre` goes into `FH_VPSS_SysInitMem`, skipping
+the ISP open.
 
-Лечение — шим открывает `/dev/isp` сам (лениво, при первой команде VPSS) и подменяет
-**и номер, и дескриптор**. Результат сразу виден по коду ошибки:
+The cure: the shim opens `/dev/isp` itself (lazily, on the first VPSS command) and substitutes
+**both the number and the descriptor**. The result is immediately visible from the error code:
 
-| | до | после |
+| | before | after |
 |---|---|---|
-| `FH_VPSS_SetViAttr` | `-1` (до ядра не дошло) | `0x80094081` — команда **распознана** |
+| `FH_VPSS_SetViAttr` | `-1` (did not reach the kernel) | `0x80094081` — the command is **recognized** |
 
-`0x80` = драйвер, `0x09` = модуль ISP: обмен с `isp.ko` пошёл. Это тот же различитель, что
-и раньше: `0x4087` — «нет такой команды», прочее — «есть, но не в этом состоянии».
+`0x80` = driver, `0x09` = ISP module: the exchange with `isp.ko` has started. This is the same discriminator as
+before: `0x4087` — "no such command", anything else — "it exists, but not in this state".
 
-Дальше упирается в порядок: `vpu_set_chn_attr [isp]` даёт oops (разыменование того, чего
-ещё нет), то есть канал нельзя настраивать до того, как ISP поднят. Камера после oops
-жива, `mmz` освобождается полностью (`free=26.000MB`).
+Further on it runs into ordering: `vpu_set_chn_attr [isp]` gives an oops (dereferencing what
+does not exist yet), that is, the channel must not be configured before the ISP is up. After the oops the camera
+is alive, `mmz` is released completely (`free=26.000MB`).
 
-**`API_ISP_Init`: цепочка разобрана до конца (21.12.2026).** Работает так:
+**`API_ISP_Init`: the chain is analyzed to the end (2026-12-21).** It works like this:
 
-1. `isp_core_init` шлёт `ioctl 0x0000690a` (`nr=10`, **размер 0, направления нет**) —
-   этой командой драйвер должен вернуть физические адреса регистров;
-2. **драйвер команду `nr=10` не знает** — в его таблице есть `nr=9` и `nr=15`, а ровно
-   десятая пропущена, как и пять исключений VPSS (таблица драйвера разобрана полностью:
-   95 команд типа `'i'`; номера собираются парой `movw`+`movt`, поэтому поиск по
-   восьмизначным литералам их не находит);
-3. структура с адресом не заполняется, в ней остаётся мусор;
-4. `isp_mmap` сперва пробует `mmb` (видеопамять) — `do_mmap_pgoff(..., 4191981568, ...)`
-   = запрос 4 ГиБ, ответ `0xFFFFFFF4` (`-ENOMEM`), в логе `mmb remap error: Out of memory`;
-5. затем откатывается на `/dev/mem` со смещением `0x438` = **1080**, то есть высотой
-   кадра вместо адреса → `EINVAL`, `mmap` требует кратности 4096;
-6. `isp_core_init` закрывает устройство, `API_ISP_Init` отдаёт `-3003`.
+1. `isp_core_init` sends `ioctl 0x0000690a` (`nr=10`, **size 0, no direction**) —
+   with this command the driver is supposed to return the physical addresses of the registers;
+2. **the driver does not know command `nr=10`** — its table has `nr=9` and `nr=15`, and exactly
+   the tenth is missing, like the five VPSS exceptions (the driver table is parsed completely:
+   95 commands of type `'i'`; the numbers are assembled by a `movw`+`movt` pair, so a search for
+   eight-digit literals does not find them);
+3. the structure with the address is not filled, garbage remains in it;
+4. `isp_mmap` first tries `mmb` (video memory) — `do_mmap_pgoff(..., 4191981568, ...)`
+   = a request for 4 GiB, answer `0xFFFFFFF4` (`-ENOMEM`), the log says `mmb remap error: Out of memory`;
+5. then it falls back to `/dev/mem` with offset `0x438` = **1080**, that is, the frame height
+   instead of an address → `EINVAL`, `mmap` requires a multiple of 4096;
+6. `isp_core_init` closes the device, `API_ISP_Init` returns `-3003`.
 
-Адреса регистров зашиты в `libispcore` константами и **на железе отображаются нормально** —
-проверено пробником `memtest`:
+The register addresses are hardcoded in `libispcore` as constants and **map normally on the hardware** —
+verified with the `memtest` probe:
 
 ```
 off=0xe8400000  len=8960   ispp_reg          ok
-off=0xe8500000  len=40960  второй блок       ok
-off=0x438       len=8960   как шлёт библиотека   Invalid argument
+off=0xe8500000  len=40960  second block       ok
+off=0x438       len=8960   as the library sends it   Invalid argument
 ```
 
-То есть ни ядро, ни `/dev/mem`, ни права ни при чём: падает только невыровненное смещение.
+That is, neither the kernel nor `/dev/mem` nor permissions are to blame: only the unaligned offset fails.
 
-**Мусор всегда в верхнем полуслове, нижнее верно.** Сведено в таблицу:
+**The garbage is always in the upper halfword, the lower one is correct.** Summarized in a table:
 
-| откуда | значение | низ | верх |
+| from where | value | low | high |
 |---|---|---|---|
 | `do_mmap_pgoff` | `0xf9dc9000` | `0x9000` (36864) | `0xf9dc` |
 | `mmb_alloc` #1 | `0x1c809100` | `0x9100` (37120) | `0x1c80` |
@@ -879,120 +883,120 @@ off=0x438       len=8960   как шлёт библиотека   Invalid argume
 | `GetBuffSize` 1920×1080 | `0xfbee7f00` | `0x7f00` | `0xfbee` |
 | `GetBuffSize` 640×480 | `0xfbd01800` | `0x1800` | `0xfbd0` |
 
-Нижнее полуслово устойчиво (36–37 КиБ — правдоподобный буфер статистики ISP), верхнее
-каждый раз разное. Знаковым расширением это не объясняется (тогда верх был бы `0xffff`
-у всех) — это чтение неинициализированной памяти.
+The lower halfword is stable (36–37 KiB — a plausible ISP statistics buffer), the upper one
+is different every time. Sign extension does not explain this (the upper part would then be `0xffff`
+in all of them) — this is a read of uninitialized memory.
 
-**Вывод: чинить надо не размеры, а отсутствующую команду `nr=10`.** Пока она не отвечает,
-всё остальное — следствие. Варианты: (а) найти в драйвере её нынешний номер (у VPSS
-правило было `+100`, здесь `nr=110` существует, но размер и направление иные — проверять
-вызовом); (б) заполнять адрес регистров самим, благо обе константы известны.
+**Conclusion: what needs fixing is not the sizes but the missing command `nr=10`.** While it does not answer,
+everything else is a consequence. Options: (a) find its current number in the driver (for VPSS
+the rule was `+100`, here `nr=110` exists, but the size and direction differ — check by
+calling); (b) fill in the register address ourselves, since both constants are known.
 
-### `isp_core_init`: точка отказа найдена (21.12.2026)
+### `isp_core_init`: the point of failure is found (2026-12-21)
 
-Функция разобрана целиком: 213 инструкций, 27 вызовов. Порядок шагов после отображения
-регистров — `isp_core_alloc_buf_addr` → `ioctl(nr=39)` → `isp_core_system_reset` →
+The function is analyzed in full: 213 instructions, 27 calls. The order of steps after mapping the
+registers is `isp_core_alloc_buf_addr` → `ioctl(nr=39)` → `isp_core_system_reset` →
 `common_init` → `isp_startup` → `isp_module_bypass` → `stat_init` → `Fifo_Init` →
-мьютексы → `isp_core_set_init_flag`.
+mutexes → `isp_core_set_init_flag`.
 
-**`LINE:710` ничего не говорит о причине**: это зашитый номер в тексте общего выхода
-(адрес `0x121d0`), а не место отказа. Две ветви уходят туда **молча** — после
-`isp_core_alloc_buf_addr` (`0x1207c`) и после `common_init` (`0x1210c`).
+**`LINE:710` says nothing about the cause**: it is a hardcoded number in the text of the common exit
+(address `0x121d0`), not the place of the failure. Two branches go there **silently** — after
+`isp_core_alloc_buf_addr` (`0x1207c`) and after `common_init` (`0x1210c`).
 
-Отказавший шаг установлен перехватом трёх функций (все `GLOBAL`, перехват как у `ioctl`):
+The failing step was established by intercepting three functions (all `GLOBAL`, intercepted like `ioctl`):
 
 ```
-isp_trace: isp_core_alloc_buf_addr(0xbee83c68, 1920, 1080) = -1610072053 (0xa008400b)  <-- ОТКАЗ
+isp_trace: isp_core_alloc_buf_addr(0xbee83c68, 1920, 1080) = -1610072053 (0xa008400b)  <-- FAILURE
 ```
 
-`common_init` и `isp_startup` в трассировке не появляются вовсе — до них дело не доходит.
+`common_init` and `isp_startup` do not appear in the trace at all — it never gets to them.
 
-**Диагностика библиотеки пишется в `stdout`, а не в `stderr`.** Из-за этого её долго не
-было видно; фильтровать надо оба потока. Настоящее сообщение:
+**The library diagnostics go to `stdout`, not `stderr`.** Because of this they went unseen for a long
+time; both streams must be filtered. The real message:
 
 ```
 isp_core_alloc_buf_addr(509): isp core init not get enough buffer.
 ```
 
-Механизм отказа в коде (`0x18028`):
+The failure mechanism in the code (`0x18028`):
 
 ```
-1805c:  bl  Buffer_TotalSizeCacluate   <- сколько НУЖНО
-18060:  ldr r3, [r5, #8]               <- сколько ЕСТЬ (наш эталон из isp_core_get_buf_size)
+1805c:  bl  Buffer_TotalSizeCacluate   <- how much is NEEDED
+18060:  ldr r3, [r5, #8]               <- how much there IS (our reference from isp_core_get_buf_size)
 18068:  cmp r0, r3
-18070:  bhi 1835c                      <- нужно больше -> «not get enough buffer»
+18070:  bhi 1835c                      <- more is needed -> "not get enough buffer"
 ```
 
-`Buffer_TotalSizeCacluate` считает по глобальной таблице размеров модулей, которую
-наполняет `Buffer_ModuleBufferSizeCacluate` запросами `ioctl` — то есть по мусору,
-поскольку часть команд драйвер не знает. Отсюда требование заведомо больше эталона.
+`Buffer_TotalSizeCacluate` calculates from a global table of module sizes, which
+`Buffer_ModuleBufferSizeCacluate` fills with `ioctl` requests — that is, from garbage,
+since the driver does not know some of the commands. Hence a requirement that is certainly larger than the reference.
 
-Четыре `ioctl` внутри `alloc_buf_addr` (`0x40786904`, `0x40016920`, `0x80786905`,
-`0x40046933`) с таблицей драйвера **совпадают** — дело не в них.
+The four `ioctl`s inside `alloc_buf_addr` (`0x40786904`, `0x40016920`, `0x80786905`,
+`0x40046933`) **match** the driver table — they are not the problem.
 
-#### Что проверено и отпало (21.12.2026)
+#### What was checked and ruled out (2026-12-21)
 
-Таблицу размеров модулей наполняют три команды, и **все три отрабатывают успешно**
+The module size table is filled by three commands, and **all three succeed**
 (`ISP_SHIM_TRACE_TBL=1`):
 
 ```
 isp_tbl: nr=33 (0x40016921) = 0
-isp_tbl: nr=38 (0x80306926) = 0      <- размер чинит шим, 44 -> 48 б
-         данные: 00000001 00000001 00000001 00000000 00000000 00000001
+isp_tbl: nr=38 (0x80306926) = 0      <- the size is fixed by the shim, 44 -> 48 B
+         data: 00000001 00000001 00000001 00000000 00000000 00000001
                  00000001 00000000 00000002 00000001 00000002 00000100
 isp_tbl: nr=58 (0x4004693a) = 0
 ```
 
-Данные осмысленные: `nr=38` возвращает **флаги включения модулей** (единицы и нули), а не
-размеры; `nr=58` — команда записи. Ничего испорченного драйвер не отдаёт. Версия «виноваты
-отвергнутые `ioctl`» **не подтвердилась**.
+The data is meaningful: `nr=38` returns **module enable flags** (ones and zeros), not
+sizes; `nr=58` is a write command. The driver returns nothing corrupted. The theory "the rejected
+`ioctl`s are to blame" **was not confirmed**.
 
-Расхождение ABI плавающей точки тоже отпало: `Tag_ABI_VFP_args` нет ни у `libispcore`, ни
-у нашего пробника — обе стороны soft, аргументы в `r0`–`r3`. (Тег `Tag_FP_arch: VFPv2` у
-пробника приходит из статических частей musl и на передачу аргументов не влияет.)
+A floating-point ABI mismatch is ruled out too: neither `libispcore` nor our probe
+has `Tag_ABI_VFP_args` — both sides are soft, the arguments are in `r0`–`r3`. (The `Tag_FP_arch: VFPv2` tag of the
+probe comes from the static parts of musl and does not affect argument passing.)
 
-Наблюдение, сужающее поиск: `Buffer_TotalSizeCacluate` и `isp_core_get_buf_size` дают
-**одно и то же нижнее полуслово** — `0x16503100` и `0xcd5a3100`. Это согласуется с тем,
-что вторая обёртка над первой. Но `0x3100` = 12544 байта истинным размером не является:
-связи с эталоном 3 088 384 нет ни прямой, ни кратной (отношение 246.2, не целое; умножение
-на 64…4096 эталона не даёт). То есть портится весь расчёт, а не только старшая половина —
-правило «младшее полуслово верно» окончательно несостоятельно.
+An observation that narrows the search: `Buffer_TotalSizeCacluate` and `isp_core_get_buf_size` give
+**one and the same lower halfword** — `0x16503100` and `0xcd5a3100`. This is consistent with
+the second being a wrapper over the first. But `0x3100` = 12544 bytes is not the true size:
+there is neither a direct nor a multiple relation to the reference 3 088 384 (ratio 246.2, not an integer; multiplying
+by 64…4096 does not give the reference). That is, the whole calculation is corrupted, not just the upper half —
+the rule "the lower halfword is correct" is definitively untenable.
 
-#### Чего делать нельзя: прижимать `Buffer_TotalSizeCacluate` к эталону
+#### What must not be done: clamping `Buffer_TotalSizeCacluate` to the reference
 
-Проверено дорого. Подмена её результата на 3016 КиБ провела `alloc_buf_addr` дальше, после
-чего **камера зависла намертво**: пинг с потерями и дубликатами, все порты закрыты,
-сторожевой таймер не сработал, потребовалось снятие питания.
+Verified the expensive way. Substituting its result with 3016 KiB took `alloc_buf_addr` further, after
+which **the camera hung hard**: ping with losses and duplicates, all ports closed,
+the watchdog did not trigger, a power cycle was required.
 
-Причина: число буферов библиотека считает по своей таблице независимо. Сказать ей «места
-хватает», не исправив саму таблицу, — значит разрешить разложить буферы по адресам за
-пределами выделенного и писать в чужую память. Отказ `not get enough buffer` в этом смысле
-**защита, а не препятствие**. В коде перехват оставлен, но только как диагностика
-(`ISP_SHIM_TRACE_INIT`), без подмены.
+The reason: the library calculates the number of buffers from its own table independently. Telling it "there is
+enough room" without fixing the table itself means allowing it to lay out buffers at addresses
+beyond the allocated area and write into foreign memory. In this sense the `not get enough buffer` refusal is
+**a protection, not an obstacle**. The interception is kept in the code, but only as diagnostics
+(`ISP_SHIM_TRACE_INIT`), without substitution.
 
-### Обход выделения по эталонной раскладке (21.12.2026): работает, но неполон
+### Bypassing the allocation with the reference layout (2026-12-21): works, but incomplete
 
-Реализация — `src/plat/isp_alloc_shim.c`, включается `ISP_SHIM_ALLOC=1`. Подменяет
-`isp_core_alloc_buf_addr`: выделяет эталонные 3016 КиБ через `buffer_malloc_withname`,
-раскладывает описатели по `isp_core` и зовёт настоящую `isp_core_set_addr_to_reg`.
+The implementation is `src/plat/isp_alloc_shim.c`, enabled with `ISP_SHIM_ALLOC=1`. It replaces
+`isp_core_alloc_buf_addr`: allocates the reference 3016 KiB via `buffer_malloc_withname`,
+lays out the descriptors in `isp_core` and calls the real `isp_core_set_addr_to_reg`.
 
-Что сошлось:
+What matched:
 
-- **`isp_core` экспортирована** как GLOBAL-переменная, 10904 байта. Все нужные смещения
-  внутри неё: `0x1338`/`0x133c` (отображения регистров), `0x13d4`, `0x1404`, `0x1500`,
-  `0x1514` (описатели буферов);
-- `__get_phy_addr(p)` — это просто `*(uint32*)p`, то есть описатель начинается с
-  физического адреса, как и возвращает `buffer_malloc_withname` (`{paddr, vaddr, size}`);
-- `isp_core_set_addr_to_reg` раскладывает адреса по **17 регистрам** в обоих отображениях:
+- **`isp_core` is exported** as a GLOBAL variable, 10904 bytes. All the needed offsets
+  are inside it: `0x1338`/`0x133c` (register mappings), `0x13d4`, `0x1404`, `0x1500`,
+  `0x1514` (buffer descriptors);
+- `__get_phy_addr(p)` is simply `*(uint32*)p`, that is, a descriptor begins with the
+  physical address, just as `buffer_malloc_withname` returns it (`{paddr, vaddr, size}`);
+- `isp_core_set_addr_to_reg` distributes the addresses over **17 registers** in both mappings:
   `0xdc`, `0xe4`, `0x430`, `0x438`, `0x440`, `0x504`, `0x554`, `0x71c`, `0x804`, `0x854`,
   `0xa00`, `0xb10`, `0xd04`, `0xe40`, `0xe44`, `0xe48`, `0xe4c`;
-- четыре `ioctl` внутри `alloc_buf_addr` (`nr=4` 120 б, `nr=32`, `nr=5` 120 б, `nr=51`)
-  с таблицей драйвера совпадают.
+- the four `ioctl`s inside `alloc_buf_addr` (`nr=4` 120 B, `nr=32`, `nr=5` 120 B, `nr=51`)
+  match the driver table.
 
-Результат на железе:
+Result on the hardware:
 
 ```
-isp_alloc: блок isp выделен: paddr=0xa2880000 size=3088384 (3016 КиБ, эталон стока)
+isp_alloc: isp block allocated: paddr=0xa2880000 size=3088384 (3016 KiB, stock reference)
 isp_alloc:   [0x13d4] paddr=0xa2880000 size=339968
 isp_alloc:   [0x1404] paddr=0xa28d3000 size=684032
 isp_alloc:   [0x1500] paddr=0xa297a000 size=1372160
@@ -1000,334 +1004,334 @@ isp_alloc:   [0x1514] paddr=0xa2ac9000 size=692224
 isp_alloc: isp_core_set_addr_to_reg() = 0
 ```
 
-Отказ «not get enough buffer» ушёл, `API_ISP_Init` больше не возвращает `-3003`, и
-`/proc/driver/isp` впервые показал `Detect frame size: 6348x1350` вместо `0x0` — тот же
-размер, что у работающего стока.
+The "not get enough buffer" refusal is gone, `API_ISP_Init` no longer returns `-3003`, and
+`/proc/driver/isp` showed `Detect frame size: 6348x1350` instead of `0x0` for the first time — the same
+size as in the working stock.
 
-**Но дальше `isp_core_init` падает с `segfault`** на следующих шагах. Камера цела: падение
-пользовательское, ядро молчит, `mmz` освобождается полностью (в отличие от подмены
-`Buffer_TotalSizeCacluate`, которая вешала ядро).
+**But further on `isp_core_init` crashes with a `segfault`** in the next steps. The camera is intact: the crash is
+in userspace, the kernel is silent, `mmz` is released completely (unlike the substitution of
+`Buffer_TotalSizeCacluate`, which hung the kernel).
 
-Причина ясна: настоящая `alloc_buf_addr` заполняет в `isp_core` не четыре описателя, а
-целый массив — число буферов даёт `Buffer_GetBufferNum`, и доли между ними мы задали
-наугад (по частоте упоминания адреса в `set_addr_to_reg`). Следующие шаги читают поля,
-которых мы не заполнили.
+The reason is clear: the real `alloc_buf_addr` fills in `isp_core` not four descriptors but
+a whole array — the number of buffers comes from `Buffer_GetBufferNum`, and we set the shares between them
+at random (by how often the address is mentioned in `set_addr_to_reg`). The next steps read fields
+that we did not fill.
 
-### Обход `libispcore`: что выяснено перед началом (21.12.2026)
+### Bypassing `libispcore`: what was established before starting (2026-12-21)
 
-**Снять эталонную последовательность `ioctl` со стока нельзя привычным способом.**
-Проверено:
+**The reference `ioctl` sequence cannot be captured from stock in the usual way.**
+Verified:
 
-- ~~`ipcam` полностью статический~~ — **НЕВЕРНО, исправлено.** `readelf` показывает
-  сегмент `INTERP` (`/lib/ld-uClibc.so.0`) и 32 записи динамической секции, из них 8
+- ~~`ipcam` is fully static~~ — **WRONG, corrected.** `readelf` shows an
+  `INTERP` segment (`/lib/ld-uClibc.so.0`) and 32 dynamic section entries, 8 of them
   `NEEDED` (`libpthread`, `libm`, `libdl`, `librt`, `libstdc++`, `libresolv`,
-  `libgcc_s`, `libc.so.0`). То есть `LD_PRELOAD` на него В ПРИНЦИПЕ действует, и
-  `ld-uClibc.so.0` эту переменную поддерживает (строка есть в самом загрузчике).
-  Прежний отказ (`can't load library 'libc.so'`) был от другой причины: подсовывали
-  `.so`, собранный под **musl**, динамически слинкованному под **uClibc 0.9.33.2**
-  образу. Для перехвата нужен либо тулчейн uClibc (в системе его нет), либо
-  `.so` без зависимости от libc вовсе (голые системные вызовы);
-  перехватчик `src/plat/ispspy.c` пока собран под musl и потому годится только
-  для наших пробников. **Но для регистров ISP перехват ioctl бесполезен в любом
-  случае:** сток пишет их обычными записями в `mmap(/dev/mem)`, без системного
-  вызова на запись — трапить нечего;
-- `strace` на камере нет (`applet not found`), `ftrace` в ядре не собран
-  (`/sys/kernel/debug/tracing` пуст);
-- `trace_on` драйвера печатает работу PWM и `remap_pfn_range`, но **не номера `ioctl`**.
+  `libgcc_s`, `libc.so.0`). That is, `LD_PRELOAD` does work on it IN PRINCIPLE, and
+  `ld-uClibc.so.0` supports this variable (the string is in the loader itself).
+  The earlier refusal (`can't load library 'libc.so'`) had a different cause: we were feeding
+  a `.so` built for **musl** to an image dynamically linked against **uClibc 0.9.33.2**.
+  Interception needs either a uClibc toolchain (there is none on the system) or
+  a `.so` with no libc dependency at all (bare system calls);
+  the interceptor `src/plat/ispspy.c` is so far built against musl and is therefore only good
+  for our probes. **But for ISP registers intercepting ioctl is useless in any
+  case:** stock writes them with ordinary stores into `mmap(/dev/mem)`, without a system
+  call per write — there is nothing to trap;
+- there is no `strace` on the camera (`applet not found`), `ftrace` is not built into the kernel
+  (`/sys/kernel/debug/tracing` is empty);
+- the driver's `trace_on` prints PWM activity and `remap_pfn_range`, but **not `ioctl` numbers**.
 
-Зато `trace_on` дал **карту памяти работающего стока** — второе независимое подтверждение
-эталона:
+On the other hand `trace_on` gave the **memory map of the working stock** — a second independent confirmation of the
+reference:
 
-| блок | физ. адрес | размер |
+| block | phys. address | size |
 |---|---|---|
-| `vpu-sys` | `0xa2580000` | 88 КиБ |
-| `vpu-ch-0` | `0xa2596000` | 4560 КиБ |
-| `vpu-ch-1` | `0xa2a0a000` | 2028 КиБ |
-| `vpu-ch-2` | `0xa2c05000` | 580 КиБ |
-| `venc-sys` | `0xa2c96000` | 2572 КиБ |
-| **`isp`** | **`0xa2f20000`** | **3016 КиБ** |
-| `venc-ch-0` | `0xa3212000` | 6640 КиБ |
-| `venc-ch-1` | `0xa388e000` | 896 КиБ |
+| `vpu-sys` | `0xa2580000` | 88 KiB |
+| `vpu-ch-0` | `0xa2596000` | 4560 KiB |
+| `vpu-ch-1` | `0xa2a0a000` | 2028 KiB |
+| `vpu-ch-2` | `0xa2c05000` | 580 KiB |
+| `venc-sys` | `0xa2c96000` | 2572 KiB |
+| **`isp`** | **`0xa2f20000`** | **3016 KiB** |
+| `venc-ch-0` | `0xa3212000` | 6640 KiB |
+| `venc-ch-1` | `0xa388e000` | 896 KiB |
 
-Блок `isp` = 3 088 384 байта, ровно как в `/proc/driver/vmm`.
+The `isp` block = 3 088 384 bytes, exactly as in `/proc/driver/vmm`.
 
-**Библиотек V1.1.1 в открытом доступе не нашлось.** Проверено в OpenIPC/firmware:
-каталоги есть только для `fh8626`, `fh865x`, `fh8852v100` и `fh8852v200` — под **v201**
-(наш чип) отдельного нет, отсюда и наши V1.1.0.P12 из пакета v200. Пакет
-`fullhan-opensdk` тянет `openipc/openfullhan`, но там лежат только заголовки и драйверы
-сенсоров (`galaxycore_gc4653`, `imagedesign_mis4001` — **`cv2003` среди них нет**),
-исходников ISP нет, а `version.h` обнулён (`v0.0.0`).
+**No V1.1.1 libraries were found publicly.** Checked in OpenIPC/firmware:
+there are directories only for `fh8626`, `fh865x`, `fh8852v100` and `fh8852v200` — there is no separate one for **v201**
+(our chip), hence our V1.1.0.P12 from the v200 package. The package
+`fullhan-opensdk` pulls `openipc/openfullhan`, but that only has headers and sensor
+drivers (`galaxycore_gc4653`, `imagedesign_mis4001` — **`cv2003` is not among them**),
+there are no ISP sources, and `version.h` is zeroed (`v0.0.0`).
 
-Поиск по номеру строки, выручивший в `libispcore`, в `ipcam` не работает: сообщение то же
-(`%s(%d): isp core init not get enough buffer.`), но номер строки другой — исходники иной
-ветки. Таблица секций в `ipcam` вырезана, символов нет, размер 5.9 МиБ.
+The search by line number that helped in `libispcore` does not work in `ipcam`: the message is the same
+(`%s(%d): isp core init not get enough buffer.`), but the line number differs — the sources are from another
+branch. The section table is cut out of `ipcam`, there are no symbols, the size is 5.9 MiB.
 
-### Эталон со стокового ipcam (21.12.2026)
+### The reference from the stock ipcam (2026-12-21)
 
-Сток запускается напрямую, минуя `run.sh` (тот после выхода `ipcam` делает `reboot`):
+Stock is started directly, bypassing `run.sh` (which does a `reboot` after `ipcam` exits):
 
 ```sh
 cp /usr/app/bin/ipcam.lzma /tmp && cd /tmp && lzma -d ipcam.lzma && chmod +x ipcam
-./ipcam &            # остановить: kill -9
+./ipcam &            # to stop: kill -9
 ```
 
-При работающем стоке **кадры идут**: `ISPP PIC_START Count: 3758`, `Sensor FPS: 24.92`,
-`Detect input size: 1920x1080`. В `dmesg` при этом **ни одного** `mmb_alloc ... failed`.
+With stock running **frames are flowing**: `ISPP PIC_START Count: 3758`, `Sensor FPS: 24.92`,
+`Detect input size: 1920x1080`. Meanwhile there is **not a single** `mmb_alloc ... failed` in `dmesg`.
 
-`/proc/driver/vmm` даёт полную раскладку памяти рабочей системы:
+`/proc/driver/vmm` gives the full memory layout of a working system:
 
-| блок | размер | назначение |
+| block | size | purpose |
 |---|---|---|
-| `vpu-sys` | 88 КиБ | системный буфер VPSS |
-| `vpu-ch-0` | 4560 КиБ | канал 0 |
-| `vpu-ch-1` | 2028 КиБ | канал 1 |
-| `vpu-ch-2` | 580 КиБ | канал 2 (апскейл) |
-| `venc-sys` | 2572 КиБ | системный буфер кодера |
-| **`isp`** | **3016 КиБ** | **буферы ISP — наш эталон** |
-| `venc-ch-0` | 6640 КиБ | кодер, канал 0 |
-| `venc-ch-1` | 896 КиБ | кодер, канал 1 |
+| `vpu-sys` | 88 KiB | VPSS system buffer |
+| `vpu-ch-0` | 4560 KiB | channel 0 |
+| `vpu-ch-1` | 2028 KiB | channel 1 |
+| `vpu-ch-2` | 580 KiB | channel 2 (upscale) |
+| `venc-sys` | 2572 KiB | encoder system buffer |
+| **`isp`** | **3016 KiB** | **ISP buffers — our reference** |
+| `venc-ch-0` | 6640 KiB | encoder, channel 0 |
+| `venc-ch-1` | 896 KiB | encoder, channel 1 |
 
-Итого 19.9 МиБ из 26. Для ISP при 1920×1080 нужно **3 088 384 байта** (754 страницы).
+19.9 MiB of 26 in total. The ISP at 1920×1080 needs **3 088 384 bytes** (754 pages).
 
-**Правило «старшее полуслово — мусор» проверку эталоном не прошло.** Оно давало 12…60 КиБ,
-то есть в 50–250 раз меньше нужного; ни `низ16`, ни `низ24` ни в одном из семи наблюдений
-не дают 3 088 384. Аллокатор такой размер принимал и отказы `isp_malloc` исчезали, но на
-реальных кадрах буфера бы не хватило — оставлять такую «починку» было бы хуже явной ошибки.
-Теперь шим подставляет эталон стока, а для иных разрешений масштабирует по площади, честно
-сообщая об этом (формулы вендора у нас нет).
+**The rule "the upper halfword is garbage" failed the check against the reference.** It gave 12…60 KiB,
+that is, 50–250 times less than needed; neither `low16` nor `low24` gives 3 088 384 in any
+of the seven observations. The allocator accepted such a size and the `isp_malloc` refusals disappeared, but on
+real frames the buffers would not have been enough — keeping such a "fix" would be worse than an explicit error.
+Now the shim substitutes the stock reference, and for other resolutions scales it by area, honestly
+reporting this (we do not have the vendor formula).
 
-**Почему расходятся версии.** Стоковых `.so` на камере нет вовсе: `/usr/app/lib` содержит
-единственный README, а `ipcam` слинкован статически. Внутри него — ISP **V1.1.1 17.0.x**,
-тогда как наши библиотеки из OpenIPC — **V1.1.0.P12**. Это разные ветки SDK, отсюда и
-несовпадение номеров `ioctl`, из-за которого `Buffer_ModuleBufferSizeCacluate` не получает
-размеры модулей и считает по мусору.
+**Why the versions differ.** There are no stock `.so` files on the camera at all: `/usr/app/lib` holds
+a single README, and `ipcam` is statically linked. Inside it is ISP **V1.1.1 17.0.x**,
+whereas our libraries from OpenIPC are **V1.1.0.P12**. These are different SDK branches, hence
+the mismatch of `ioctl` numbers, because of which `Buffer_ModuleBufferSizeCacluate` does not get
+the module sizes and calculates from garbage.
 
-Любопытное следствие: строк `SET_USER_SPECIAL_FLAG` и `real_pic_size` в стоковом `ipcam`
-**нет вообще** — функции `isp_core_set_ispp_real_pic_size` в его ветке не существует. То
-есть блокер `nr=70` — не «драйвер потерял команду», а «наша библиотека шлёт команду, которой
-в этой версии железа никогда не было».
+A curious consequence: the strings `SET_USER_SPECIAL_FLAG` and `real_pic_size` are **not in the stock `ipcam`
+at all** — the function `isp_core_set_ispp_real_pic_size` does not exist in its branch. That
+is, the `nr=70` blocker is not "the driver lost a command" but "our library sends a command that
+never existed in this version of the hardware".
 
-### Перехват `isp_core_get_buf_size` (21.12.2026): память ISP заработала
+### Intercepting `isp_core_get_buf_size` (2026-12-21): ISP memory started working
 
-`API_ISP_GetBuffSize` перехватывать смысла не было: `API_ISP_MemInit` её **не зовёт**.
-Обе функции — тонкие обёртки над `isp_core_get_buf_size` из `libispcore`, и размер
-попадает в описатель прямо из неё:
+There was no point in intercepting `API_ISP_GetBuffSize`: `API_ISP_MemInit` does **not call** it.
+Both functions are thin wrappers over `isp_core_get_buf_size` from `libispcore`, and the size
+gets into the descriptor straight from it:
 
 ```
 libisp, API_ISP_MemInit (0x5a84):
-   5af4:  bl  isp_core_get_buf_size    <- размер в r0
-   5b1c:  str ip, [lr, #8]             <- в описатель, поле +8
+   5af4:  bl  isp_core_get_buf_size    <- size in r0
+   5b1c:  str ip, [lr, #8]             <- into the descriptor, field +8
    5b20:  bl  buffer_malloc_withname
 ```
 
-Поле `+8` — ровно то, что `isp_malloc` (0x124f0) считает размером пула. Символ
-`isp_core_get_buf_size` объявлен **GLOBAL**, поэтому перехватывается тем же приёмом, что
-и `ioctl`: своя функция в основном бинарнике, настоящая — через `dlsym(RTLD_NEXT)`.
-Реализация: `src/plat/isp_bufsize_shim.c`.
+Field `+8` is exactly what `isp_malloc` (0x124f0) takes as the pool size. The symbol
+`isp_core_get_buf_size` is declared **GLOBAL**, so it can be intercepted by the same technique as
+`ioctl`: our own function in the main binary, the real one via `dlsym(RTLD_NEXT)`.
+Implementation: `src/plat/isp_bufsize_shim.c`.
 
-Результат: **ошибки `isp_malloc` из лога исчезли, `dmesg` чист** — только успешные
-`remap_pfn_range`. Выделение памяти ISP больше не ломается.
+Result: **the `isp_malloc` errors disappeared from the log, `dmesg` is clean** — only successful
+`remap_pfn_range`. ISP memory allocation no longer breaks.
 
-Откуда брался мусор, выяснено точно. `isp_core_get_buf_size` → `Buffer_TotalSizeCacluate`
-(0x17ee8) читает **две** структуры: буфер с числом буферов (его `Buffer_GetBufferNum`
-заполняет полностью, все 16 слов — проверено) и глобальную таблицу размеров модулей,
-которую наполняет `Buffer_ModuleBufferSizeCacluate` запросами `ioctl` к `/dev/isp`.
-Часть этих запросов драйвер не знает — отсюда и мусор в итоговой сумме.
+Where the garbage came from is now known exactly. `isp_core_get_buf_size` → `Buffer_TotalSizeCacluate`
+(0x17ee8) reads **two** structures: a buffer with the buffer counts (which `Buffer_GetBufferNum`
+fills completely, all 16 words — verified) and a global table of module sizes,
+which `Buffer_ModuleBufferSizeCacluate` fills with `ioctl` requests to `/dev/isp`.
+The driver does not know some of these requests — hence the garbage in the total.
 
-**Сверка всех команд ISP, отправленных за прогон** (16 штук, расходятся 4):
+**A check of all ISP commands sent during a run** (16 of them, 4 differ):
 
-| команда | nr | размер | вердикт |
+| command | nr | size | verdict |
 |---|---|---|---|
-| `0x802c6926` | 38 | 44 б | драйвер ждёт 48 б — **чинит шим** |
-| `0x800c6929` | 41 | 12 б | драйвер ждёт 8 б — **чинит шим** |
-| `0x0000690a` | 10 | 0 б | драйвер не знает — **обойдено подстановкой адресов** |
-| `0x40046946` | 70 | 4 б | драйвер не знает — **остаётся блокером** |
+| `0x802c6926` | 38 | 44 B | the driver expects 48 B — **fixed by the shim** |
+| `0x800c6929` | 41 | 12 B | the driver expects 8 B — **fixed by the shim** |
+| `0x0000690a` | 10 | 0 B | unknown to the driver — **worked around by substituting the addresses** |
+| `0x40046946` | 70 | 4 B | unknown to the driver — **remains a blocker** |
 
-Остальные 12 совпадают точно.
+The other 12 match exactly.
 
-Правило «+100», выручившее с VPSS, здесь **не работает**: у кандидатов (`nr=110`, `nr=170`)
-не совпадают ни размер, ни направление — библиотека шлёт `dir 0/1`, а все кандидаты
-`dir 3`. Перебор же роняет ядро, так что номер придётся искать иначе.
+The "+100" rule that helped with VPSS **does not work** here: for the candidates (`nr=110`, `nr=170`)
+neither size nor direction matches — the library sends `dir 0/1`, while all candidates are
+`dir 3`. And brute force crashes the kernel, so the number will have to be found another way.
 
-При отказе `nr=70` библиотека не сдаётся сразу: `isp_core_set_ispp_real_pic_size` (0xd4f8)
-уходит в запасную ветку и открывает `/proc/driver/trace`. Это **только диагностика**
-(на камере файл отвечает `Media Mem Trace Not Create!`), после неё ошибка всё равно
-возвращается наверх — обходным путём ветка не является.
+On a `nr=70` refusal the library does not give up at once: `isp_core_set_ispp_real_pic_size` (0xd4f8)
+goes into a fallback branch and opens `/proc/driver/trace`. This is **diagnostics only**
+(on the camera the file answers `Media Mem Trace Not Create!`), after which the error is still
+returned upward — the branch is not a workaround.
 
-**`API_ISP_MemInit` просит невозможное.** В `dmesg`:
-`mmb_alloc(isp, 558665984, 0x00010000, 0, )` — 533 МиБ при пуле 26 МиБ, имя пустое. От
-прогона к прогону число меняется (456 МиБ, затем 533 МиБ) при тех же аргументах, а младшие
-16 бит совпадают: `0x1C80_9100` и `0x214C_9100`. То есть **нижняя половина размера
-посчитана, верхняя затёрта мусором**; `0x9100` = 37120 байт выглядит правдоподобно для
-буфера статистики ISP (это не кадры: кадр 1080p в NV12 — 3 МиБ).
+**`API_ISP_MemInit` asks for the impossible.** In `dmesg`:
+`mmb_alloc(isp, 558665984, 0x00010000, 0, )` — 533 MiB with a 26 MiB pool, the name is empty. From
+run to run the number changes (456 MiB, then 533 MiB) with the same arguments, while the low
+16 bits coincide: `0x1C80_9100` and `0x214C_9100`. That is, **the lower half of the size
+is calculated, the upper is overwritten with garbage**; `0x9100` = 37120 bytes looks plausible for
+an ISP statistics buffer (these are not frames: a 1080p frame in NV12 is 3 MiB).
 
-Проверять сигнатуру смысла нет: `API_ISP_MemInit(FH_UINT32 width, FH_UINT32 height)` в
-`isp_api.h` совпадает с нашим прототипом точно, мусора со стека нет. `API_ISP_GetBuffSize`
-без `FH_SYS_Init` возвращает те же «адреса, а не размеры»
-(`0xFBD0_1800`…`0xFC0A_3800` при 640×480…2560×1440 — разброс 4 МиБ на 12-кратной разнице
-разрешений), так что вызывать её отдельно бесполезно.
+There is no point checking the signature: `API_ISP_MemInit(FH_UINT32 width, FH_UINT32 height)` in
+`isp_api.h` matches our prototype exactly, there is no garbage from the stack. `API_ISP_GetBuffSize`
+without `FH_SYS_Init` returns the same "addresses instead of sizes"
+(`0xFBD0_1800`…`0xFC0A_3800` at 640×480…2560×1440 — a spread of 4 MiB for a 12-fold difference
+in resolution), so calling it separately is useless.
 
-### Чего делать не надо: перебирать nr подряд
+### What not to do: try nr values one after another
 
-Попытка просканировать `nr` от 0 до 255 для типа `'i'` закончилась **oops ядра** на
-`nr=102` (который вернул 0, то есть что-то успел сделать). Камера выжила, `mmz`
-освободилась, но приём негодный: номера надо брать из разбора `.ko`, а проверять
-точечно. Заодно выяснилось, что `nr` 84…99 отвечают `0x80254007` — это другая группа
-команд, не VPSS.
+An attempt to scan `nr` from 0 to 255 for type `'i'` ended in a **kernel oops** at
+`nr=102` (which returned 0, that is, it managed to do something). The camera survived, `mmz`
+was released, but the technique is unusable: numbers must be taken from analyzing the `.ko`, and checked
+one at a time. It also turned out that `nr` 84…99 answer `0x80254007` — this is a different group
+of commands, not VPSS.
 
-### Что осталось до первого кадра
+### What remains before the first frame
 
-1. **Достроить таблицу подмены для VPSS** — тем же шимом, что уже работает для ISP:
-   добавить правило «тип `'V'` → `'i'`, `nr += 100`» и точечно проверить пять исключений.
-   Это единственный настоящий блокер; всё остальное готово.
-2. `API_ISP_MemInit` отдельно: сейчас падает на `isp_mmap` с попыткой отобразить
-   `phyAddr=0xe8400000` — адрес **вне** нашей `mmz` (`0xa2580000`…`0xa3f7ffff`).
-   Похоже на следствие того же расхождения (адрес берётся командой, которая не прошла),
-   поэтому проверять после пункта 1, а не до.
-3. Встроенный генератор тестовой картинки: в `/proc/driver/isp` есть команда
-   `colorbar_[fps]`. Ею можно проверить тракт ISP → VPSS → VENC **без сенсора** и
-   развести «не работает захват» и «не работает кодирование». Стоит сделать до отладки AE.
+1. **Complete the substitution table for VPSS** — with the same shim that already works for the ISP:
+   add the rule "type `'V'` → `'i'`, `nr += 100`" and check the five exceptions one by one.
+   This is the only real blocker; everything else is ready.
+2. `API_ISP_MemInit` separately: it currently fails in `isp_mmap` while trying to map
+   `phyAddr=0xe8400000` — an address **outside** our `mmz` (`0xa2580000`…`0xa3f7ffff`).
+   Looks like a consequence of the same mismatch (the address is obtained with a command that did not go through),
+   so check it after item 1, not before.
+3. The built-in test pattern generator: `/proc/driver/isp` has the command
+   `colorbar_[fps]`. It can be used to check the ISP → VPSS → VENC pipeline **without the sensor** and
+   separate "capture does not work" from "encoding does not work". Worth doing before debugging AE.
 
-### Инструменты
+### Tools
 
-- `custom/app/src/plat/viprobe.c` — пробник захвата (свой `main`, цель `viprobe`).
-- `custom/app/src/plat/cv2003_sensor.c` — драйвер сенсора.
-- `custom/app/src/plat/isp_ioctl_shim.c` — подмена номеров `ioctl`.
+- `custom/app/src/plat/viprobe.c` — capture probe (its own `main`, target `viprobe`).
+- `custom/app/src/plat/cv2003_sensor.c` — sensor driver.
+- `custom/app/src/plat/isp_ioctl_shim.c` — `ioctl` number substitution.
 - `custom/app/src/plat/uclibc_compat.c` — `__assert`.
-- `custom/tools/gen_sensor_regs.py` — генерирует заголовки из `custom/sensor/*.txt`
-  (цель `make sensor-regs`, проверка актуальности `--check`).
-- `custom/tools/probe_run.sh [пробник] [хост] [-- аргументы]` — заливает и запускает;
-  список `.so` берёт из самого бинарника, а не угадывает.
+- `custom/tools/gen_sensor_regs.py` — generates headers from `custom/sensor/*.txt`
+  (target `make sensor-regs`, freshness check `--check`).
+- `custom/tools/probe_run.sh [probe] [host] [-- arguments]` — uploads and runs;
+  it takes the list of `.so` from the binary itself rather than guessing.
 
-## Свой ISP поверх `/dev/mem`, по стоковой схеме (21.12.2026)
+## Our own ISP on top of `/dev/mem`, following the stock scheme (2026-12-21)
 
-Тупик с девятью областями `isp_core_get_buffer_address` обойдён не подбором адресов,
-а отказом от `libispcore`: стоковое приложение управляет ISP **напрямую**, и эта схема
-воспроизведена своим кодом.
+The dead end with the nine areas of `isp_core_get_buffer_address` was bypassed not by guessing addresses
+but by dropping `libispcore`: the stock application drives the ISP **directly**, and this scheme
+is reproduced in our own code.
 
-### Как устроен ISP у стока
+### How the ISP works in stock
 
 ```
-mm_init()                      open("/dev/mem", O_RDWR|O_SYNC)        // флаги 0x1002
+mm_init()                      open("/dev/mem", O_RDWR|O_SYNC)        // flags 0x1002
 isp_mmap(phys, &dst, len)      mmap(NULL, len, RW, MAP_SHARED, fd, phys)
-isp_core_init                  isp_mmap(0xe8400000, ..., 0x3240)     // РОВНО ОДИН раз
-Ispp_Init / Ispf_Init          прямая запись регистров по смещениям от результата
-pkg_init / Isp_SetMode / Chip_Adapt_Init / Copy_Ispp2Pkg / Copy_Ispf2Pkg — заглушки (bx lr)
+isp_core_init                  isp_mmap(0xe8400000, ..., 0x3240)     // EXACTLY once
+Ispp_Init / Ispf_Init          direct register writes at offsets from the result
+pkg_init / Isp_SetMode / Chip_Adapt_Init / Copy_Ispp2Pkg / Copy_Ispf2Pkg — stubs (bx lr)
 ```
 
-Указатель на отображение лежит в `isp_core+0x1378`; и `Ispp_Init`, и цикл в её хвосте
-берут его одинаково (`ldr r3,[r5,#0x378]` при `r5 = isp_core+0x1000`). Полная
-последовательность запуска — в `isp_core_resume` (0x354e30).
+The pointer to the mapping is at `isp_core+0x1378`; both `Ispp_Init` and the loop in its tail
+fetch it the same way (`ldr r3,[r5,#0x378]` with `r5 = isp_core+0x1000`). The full
+startup sequence is in `isp_core_resume` (0x354e30).
 
-`Isp_PkgEnable` — пуск конвейера, три записи: `[0x100]=4`, `[0x34]=5`, `[0x100] |= 1`.
+`Isp_PkgEnable` starts the pipeline, three writes: `[0x100]=4`, `[0x34]=5`, `[0x100] |= 1`.
 
-Геометрия (`IspInPicCfg` → `SetInputPicSize` / `SetIspPicSize` / `SetIspPicCut`):
-размер кодируется как `(h-1)<<16 | (w-1)`, обрезка тем же словом без вычитания единицы.
-Регистры: вход `0x130`/`0x144`, выход `0x138`/`0x14c`/`0xd0`, обрезка `0x134`/`0x148`.
+Geometry (`IspInPicCfg` → `SetInputPicSize` / `SetIspPicSize` / `SetIspPicCut`):
+the size is encoded as `(h-1)<<16 | (w-1)`, cropping with the same word without subtracting one.
+Registers: input `0x130`/`0x144`, output `0x138`/`0x14c`/`0xd0`, cropping `0x134`/`0x148`.
 
-### Откуда взяты числа
+### Where the numbers come from
 
-`custom/tools/gen_isp_regs.py` исполняет линейный участок ARM-кода `Ispp_Init` и
-`Ispf_Init` эмулятором (mov/movw/movt/orr/add/ldr-literal/str) и собирает пары
-«смещение → значение»: компилятор разнёс константы по парам `movw`/`movt` вперемешку
-со `str`, руками их не выписать. Две кривые лежат в `.rodata`, адреса — в `.got`
-(гамма `.got[0x658]` → 0x547a64, 128 слов; LTM `.got[0x80c]` → 0x547c68, 80 слов);
-генератор проверяет их монотонность и падает, если адрес или длина неверны. Важно:
-смещение в файле считается **по таблице секций**, а не как `va-0x10000` — у `.got`
-и `.rodata` базы разные, и на этом легко ошибиться (сначала и ошибся: слот читался
-нулём).
+`custom/tools/gen_isp_regs.py` executes the straight-line part of the ARM code of `Ispp_Init` and
+`Ispf_Init` in an emulator (mov/movw/movt/orr/add/ldr-literal/str) and collects
+"offset → value" pairs: the compiler spread the constants over `movw`/`movt` pairs interleaved
+with `str`, they cannot be written out by hand. Two curves lie in `.rodata`, their addresses in `.got`
+(gamma `.got[0x658]` → 0x547a64, 128 words; LTM `.got[0x80c]` → 0x547c68, 80 words);
+the generator checks that they are monotonic and fails if the address or length is wrong. Important:
+the file offset is computed **from the section table**, not as `va-0x10000` — `.got`
+and `.rodata` have different bases, and it is easy to get this wrong (which happened at first: the slot read
+as zero).
 
-Итог — `src/plat/isp_regs_stock.h`, 639 регистров, все внутри `0x3240`. Руками не
-правится; сборка `ispown` сама проверяет актуальность (`--check`).
+The result is `src/plat/isp_regs_stock.h`, 639 registers, all within `0x3240`. It is not edited
+by hand; the `ispown` build checks by itself that it is up to date (`--check`).
 
-### Что подтверждено на живой камере
+### What is confirmed on a live camera
 
-| проверка | результат |
+| check | result |
 |---|---|
-| `devmem 0xe8400000` | `0x5A542093` — регистры отвечают, это ID ревизии |
-| область в `/proc/iomem` | **отсутствует** — драйвер её не захватывал, `mmap` проходит |
-| `mmap(0xe8400000, 0x3240)` | работает, ID читается из отображения |
-| `[0x130]` до любых действий | `0x0437077f` = 1920×1080 — **совпало с формулой бит в бит** |
-| версия драйвера | `V1.1.1 17.0.1` — та же ветка, что у стока, не наша P12 |
-| запись 639 регистров | камера жива, `dmesg` чист, конфликтов и сбросов ноль |
-| гамма-кривая `0x694…0x890` | легла **бит в бит**: `0x03000000`, `0x03FE037B`, …, `0xFDFCFBF1` |
+| `devmem 0xe8400000` | `0x5A542093` — the registers answer, this is the revision ID |
+| area in `/proc/iomem` | **absent** — the driver did not claim it, `mmap` succeeds |
+| `mmap(0xe8400000, 0x3240)` | works, the ID is read from the mapping |
+| `[0x130]` before any actions | `0x0437077f` = 1920×1080 — **matched the formula bit for bit** |
+| driver version | `V1.1.1 17.0.1` — the same branch as stock, not our P12 |
+| writing 639 registers | camera alive, `dmesg` clean, zero conflicts and resets |
+| gamma curve `0x694…0x890` | landed **bit for bit**: `0x03000000`, `0x03FE037B`, …, `0xFDFCFBF1` |
 
-Совпадение геометрии, записанной драйвером до нас, с формулой, выведенной из стока, —
-независимое доказательство, что и база регистров, и кодировка разобраны верно.
+The geometry written by the driver before us coinciding with the formula derived from stock is
+independent proof that both the register base and the encoding were worked out correctly.
 
-### Что показал полный прогон (пуск конвейера)
+### What a full run showed (pipeline start)
 
 ```
-isp: ispp_init_regs   22 из 22 принято
-isp: ispf_init_regs   157 из 169 принято, 10 с маскированием, 2 не принято
-isp: isp_gamma_regs   128 из 128 принято
-isp: isp_ltm_regs     0 из 320 принято (неактивная область)
-isp: конвейер запущен (ctrl 0x00000005, mode 0x00000005)
+isp: ispp_init_regs   22 of 22 accepted
+isp: ispf_init_regs   157 of 169 accepted, 10 with masking, 2 not accepted
+isp: isp_gamma_regs   128 of 128 accepted
+isp: isp_ltm_regs     0 of 320 accepted (inactive area)
+isp: pipeline started (ctrl 0x00000005, mode 0x00000005)
 ```
 
-Камера жива, `dmesg` чист, сбросов и конфликтов ноль. Все 12 расхождений в живой
-области — **разрядность полей**, а не ошибки:
+The camera is alive, `dmesg` is clean, zero resets and conflicts. All 12 mismatches in the live
+area are **field widths**, not errors:
 
-| регистр | записали | в железе | что это |
+| register | written | in hardware | what it is |
 |---|---|---|---|
-| `0x514`…`0x520` | `0x3ffffbff` | `0x0fff0bff` | поля 12-битные, сток пишет 14-битные |
-| `0x0a78` | `0x3ff3ff11` | `0x00000011` | старшие поля только для чтения |
-| `0x0250` | `…3983` | `…3982` | младший бит аппаратный |
-| `0x0414`, `0x055c`, `0x0590`, `0x0c74` | — | обрезано | то же, поля уже |
-| `0x02a8`, `0x05a8` | `2`, `0x3e6` | `0` | похоже, только для чтения |
+| `0x514`…`0x520` | `0x3ffffbff` | `0x0fff0bff` | fields are 12-bit, stock writes 14-bit ones |
+| `0x0a78` | `0x3ff3ff11` | `0x00000011` | upper fields are read-only |
+| `0x0250` | `…3983` | `…3982` | the lowest bit is hardware-controlled |
+| `0x0414`, `0x055c`, `0x0590`, `0x0c74` | — | truncated | the same, narrower fields |
+| `0x02a8`, `0x05a8` | `2`, `0x3e6` | `0` | apparently read-only |
 
-Во всех четырёх регистрах `0x514`…`0x520` потеряны ровно биты `0xf000` каждого
-полуслова, то есть маска `0x0fff` вместо `0x3fff` — закономерность, а не случайность.
-Это ожидаемо: сток собран под ISP 17.0.x, у нас ревизия V201, и часть полей ýже.
-Подбирать под них значения незачем — железо обрезает лишнее само.
+In all four registers `0x514`…`0x520` exactly the bits `0xf000` of each
+halfword are lost, that is, a mask of `0x0fff` instead of `0x3fff` — a pattern, not an accident.
+This is expected: stock is built for ISP 17.0.x, ours is revision V201, and some fields are narrower.
+There is no need to fit values for them — the hardware truncates the excess itself.
 
-### Не мешает: неактивная область с 0x1600
+### Does not matter: the inactive area from 0x1600
 
-Запись принимают смещения **до 0x1400** включительно; с `0x1600` и дальше регистры
-читаются нулями и значения не удерживают. Под это попадает вся LTM-таблица
-(`0x1a40`, `0x1b80`, `0x1cc0`, `0x1e00`, 320 записей из 639). Гамма при этом
-(`0x694…0x890`) ложится полностью, так что дело не в границе отображения.
+Offsets **up to 0x1400** inclusive accept writes; from `0x1600` onward the registers
+read as zeros and do not hold values. The whole LTM table falls into this
+(`0x1a40`, `0x1b80`, `0x1cc0`, `0x1e00`, 320 entries out of 639). Meanwhile gamma
+(`0x694…0x890`) lands completely, so the mapping boundary is not the issue.
 
-Проверено и отпало:
-- не ошибка разбора: в стоке `r3` в цикле — тот же указатель на отображение, что и в
-  начале `Ispp_Init` (оба `ldr r3,[r5,#0x378]`);
-- не нужен пуск конвейера: после `[0x100]=4; [0x34]=5; [0x100]|=1` область так же мертва;
-- не тактирование: `isp_aclk` и `pix_clk` оба включены (214 МГц, `enable_cnt=1`,
+Checked and ruled out:
+- not a parsing error: in stock `r3` in the loop is the same pointer to the mapping as at the
+  beginning of `Ispp_Init` (both `ldr r3,[r5,#0x378]`);
+- no pipeline start is needed: after `[0x100]=4; [0x34]=5; [0x100]|=1` the area is just as dead;
+- not clocking: `isp_aclk` and `pix_clk` are both on (214 MHz, `enable_cnt=1`,
   `/sys/kernel/debug/clk`);
-- не разрядность: мёртвые регистры возвращают именно 0, тогда как живые с неполной
-  разрядностью маскируют (`0x12345678` → `0x12045678` в `0x1000`).
+- not field width: dead registers return exactly 0, whereas live ones with incomplete
+  width mask (`0x12345678` → `0x12045678` at `0x1000`).
 
-**И это не мешает.** Сверка всего стока по указателю на регистры (`ldr rX,[rY,#0x378]`)
-дала исчерпывающий ответ: рабочий ISP укладывается в `0x0…0xeb0`. Это около сотни
-функций — `isp_core_set_*`, `stat_*`, все `*_ctrl_run`, `SetIspPicSize`, `isp_teardown`;
-максимальное смещение у `cie_ctrl` (`0xeb0`). За `0x1400` не выходит **ни одна**, и из
-области `0x1a40+` никто никогда не читает — туда только пишет тот самый цикл. Сама
-LTM-функция стока, `Ispp_Statltm_SetLogTab`, — пустая заглушка (`bx lr`).
+**And it does not matter.** A check of the whole stock by the register pointer (`ldr rX,[rY,#0x378]`)
+gave an exhaustive answer: the working ISP fits into `0x0…0xeb0`. That is about a hundred
+functions — `isp_core_set_*`, `stat_*`, all `*_ctrl_run`, `SetIspPicSize`, `isp_teardown`;
+the maximum offset belongs to `cie_ctrl` (`0xeb0`). **Not one** goes beyond `0x1400`, and nobody
+ever reads from the `0x1a40+` area — only that very loop writes there. The stock LTM
+function itself, `Ispp_Statltm_SetLogTab`, is an empty stub (`bx lr`).
 
-Значит запись LTM в рабочей прошивке ни на что не влияет: это рудимент. Таблица
-заливается, чтобы не расходиться со стоком, но её непринятие ошибкой не считается.
+So writing LTM affects nothing in the working firmware: it is a vestige. The table
+is uploaded so as not to diverge from stock, but its non-acceptance is not counted as an error.
 
-### Чего делать нельзя: перебирать физадреса через devmem
+### What must not be done: trying physical addresses via devmem
 
-Цикл `devmem` по `0xe8404000…0xe8600000` в поисках других окон **подвесил камеру
-намертво**: пинг пропал, SSH закрыт, сторожевой таймер не помог, понадобилось снятие
-питания. Обращение к адресу без устройства на этой шине не возвращает ни ошибку, ни
-`0xFFFFFFFF` — оно просто не завершается. То же правило, что и с номерами `ioctl`:
-адреса брать из разбора `.ko` и стока, проверять точечно и по одному.
+A `devmem` loop over `0xe8404000…0xe8600000` in search of other windows **hung the camera
+hard**: ping disappeared, SSH closed, the watchdog did not help, a power cycle was
+required. Accessing an address with no device behind it on this bus returns neither an error nor
+`0xFFFFFFFF` — it simply never completes. The same rule as with `ioctl` numbers:
+take addresses from analyzing the `.ko` and stock, check them selectively and one at a time.
 
-### Что это даёт
+### What this gives
 
-`ispown` не линкуется ни с одной вендорской библиотекой — 17 КБ, только libc.
-Ни `libisp`, ни `libispcore`, ни обёртка над `__assert` ему не нужны, то есть
-расхождение версий P12 против 17.0.x перестаёт быть препятствием для ISP.
-Инструменты: `src/plat/isp_core.c` (реализация), `src/plat/ispown.c` (пробник,
-шаги `--regs-only` / `--no-sensor` / полный), `custom/tools/gen_isp_regs.py`.
+`ispown` links with no vendor library at all — 17 KB, libc only.
+It needs neither `libisp`, nor `libispcore`, nor the `__assert` wrapper, that is,
+the P12 versus 17.0.x version mismatch stops being an obstacle for the ISP.
+Tools: `src/plat/isp_core.c` (implementation), `src/plat/ispown.c` (probe,
+steps `--regs-only` / `--no-sensor` / full), `custom/tools/gen_isp_regs.py`.
 
-## Сведение своего ISP с драйвером сенсора (21.12.2026)
+## Joining our own ISP with the sensor driver (2026-12-21)
 
-`src/plat/isp_sensor.c` поднимает сенсор без `libisp`: вендорские `API_ISP_SensorInit` /
-`SetSensorFmt` / `Init` / `SensorKick` разобраны по стоку и заменены прямыми вызовами
-хуков `struct isp_sensor_if`. Что делает каждая обёртка:
+`src/plat/isp_sensor.c` brings up the sensor without `libisp`: the vendor `API_ISP_SensorInit` /
+`SetSensorFmt` / `Init` / `SensorKick` are analyzed from stock and replaced with direct calls to the
+`struct isp_sensor_if` hooks. What each wrapper does:
 
 ```
 API_ISP_SensorInit   -> sensor->init()
@@ -1336,104 +1340,104 @@ API_ISP_Init         -> get_vi_attr, isp_core_set_mode(h), isp_core_init(attr,w,
 API_ISP_SensorKick   -> sensor->kick()
 ```
 
-Порядок цепочки — стоковый (`isp_core_resume`, 0x354e30): сенсор `init` → сброс GPIO →
-`set_sns_fmt` → регистры ISP → `ioctl 0x6919` → `Isp_PkgEnable` → `kick`.
+The order of the chain is the stock one (`isp_core_resume`, 0x354e30): sensor `init` → GPIO reset →
+`set_sns_fmt` → ISP registers → `ioctl 0x6919` → `Isp_PkgEnable` → `kick`.
 
-### Находки по стоковому драйверу cv2003
+### Findings on the stock cv2003 driver
 
-Таблица стокового драйвера лежит по `0x5b923c` (124 байта, 31 указатель). Её разбор дал
-две вещи, которых у нас не было:
+The stock driver table is at `0x5b923c` (124 bytes, 31 pointers). Analyzing it gave
+two things we did not have:
 
-1. **Стрим включает `0x3141 = 1`, а не `0x3000`.** Стоковый `set_sns_fmt` в самом конце
-   делает `usleep(10000); Sensor_Write(0x3141, 1)` (адрес 0x386810). У нас записи
-   `0x3141` не было вовсе — исправлено.
-2. **Стоковый `kick` — пустая заглушка** (`mov r3,#0; bx lr` по 0x386f20): весь пуск
-   происходит в `set_sns_fmt`.
+1. **The stream is enabled by `0x3141 = 1`, not `0x3000`.** The stock `set_sns_fmt` at its very end
+   does `usleep(10000); Sensor_Write(0x3141, 1)` (address 0x386810). We had no write to
+   `0x3141` at all — fixed.
+2. **The stock `kick` is an empty stub** (`mov r3,#0; bx lr` at 0x386f20): the whole startup
+   happens in `set_sns_fmt`.
 
-Ещё: стоковый `get_sensor_attribute` отвечает на **единственное** имя `"WDR"` — ни
-`VI_POL`, ни `lane_num`, ни `fps` он не знает, значит ISP берёт их не у сенсора.
-Параметры режима его `get_vi_attr` читает из таблицы по 20 байт (указатель `0x7ac1bc`,
-заполняется в рантайме — статически не извлекается).
+Also: the stock `get_sensor_attribute` answers to a **single** name, `"WDR"` — it knows neither
+`VI_POL`, nor `lane_num`, nor `fps`, so the ISP does not get them from the sensor.
+Its `get_vi_attr` reads the mode parameters from a table of 20 bytes per entry (pointer `0x7ac1bc`,
+filled at runtime — cannot be extracted statically).
 
-### Регистры VI мы намеренно не трогаем
+### We deliberately do not touch the VI registers
 
-Во всём стоке `0x1a4`/`0x1a8`/`0x1ac`/`0x1b0` пишет ровно одна функция,
-`isp_core_set_vi_gen_cfg`, и **её никто не зовёт**: единственный путь к ней,
-`API_ISP_SetViGenCfg`, не вызывается нигде. То есть сток получает кадры, ни разу их не
-записав, — приём с MIPI поднимает сам `isp.ko`. Её разбор всё же полезен, формулы такие:
+In the whole stock exactly one function writes `0x1a4`/`0x1a8`/`0x1ac`/`0x1b0`,
+`isp_core_set_vi_gen_cfg`, and **nobody calls it**: the only path to it,
+`API_ISP_SetViGenCfg`, is not called anywhere. That is, stock gets frames without ever having
+written them — `isp.ko` itself brings up reception from MIPI. Analyzing it is still useful, the formulas are:
 `[0x1a4] = 0x80000000 | (w-x0) | ((h-y0)<<16)`, `[0x1ac] = ((10*w/8)<<16) | 1`
-(10/8 — это RAW10), `[0x1b0] = 1` последним; `ioctl 0x8014690e` там нужен **только**
-ради паузы в кадр: из его 20 байт читается частота кадров и делается
+(10/8 means RAW10), `[0x1b0] = 1` last; `ioctl 0x8014690e` is needed there **only**
+for a one-frame pause: the frame rate is read from its 20 bytes and turned into
 `usleep((1000/fps+1)*1000)`.
 
-### Состояние: кадров нет, приёмник MIPI молчит
+### State: no frames, the MIPI receiver is silent
 
-| что | состояние |
+| what | state |
 |---|---|
-| сенсор по I2C | отвечает, Chip ID `0x2004` |
-| таблица 1080P25 | записана, читается обратно (`0x3300=03`, `0x3422=bf`, `0x3148=64`) |
-| высота кадра | `0x0a8c` = 1350 строк, VTS сошёлся |
-| регистры стрима | держатся: `0x3000=0`, `0x3141=1` |
-| `cis_clk_out`, `mipi_dphy_clk` | по 24 МГц, включены |
-| `isp_aclk`, `pix_clk` | 214 МГц, `enable_cnt=1` |
-| `ioctl 0x6919`, `0x6910` | проходят, rc=0 |
-| **`/proc/driver/mipi`** | **все счётчики нули, не реагируют на вкл/выкл стрима** |
-| **`/proc/driver/isp`** | **`Detect input size: 0x0`, все `PIC_START/END` нули** |
-| `dmesg` от MIPI | ни одной ошибки — приёмник просто не запущен |
+| sensor over I2C | answers, Chip ID `0x2004` |
+| 1080P25 table | written, reads back (`0x3300=03`, `0x3422=bf`, `0x3148=64`) |
+| frame height | `0x0a8c` = 1350 lines, VTS matched |
+| stream registers | hold: `0x3000=0`, `0x3141=1` |
+| `cis_clk_out`, `mipi_dphy_clk` | 24 MHz each, enabled |
+| `isp_aclk`, `pix_clk` | 214 MHz, `enable_cnt=1` |
+| `ioctl 0x6919`, `0x6910` | succeed, rc=0 |
+| **`/proc/driver/mipi`** | **all counters are zero, no reaction to stream on/off** |
+| **`/proc/driver/isp`** | **`Detect input size: 0x0`, all `PIC_START/END` are zero** |
+| `dmesg` from MIPI | not a single error — the receiver is simply not started |
 
-Своя часть при этом ведёт себя чисто: ни одного oops, ни одного программного сброса ISP
-за прогон.
+Our own part meanwhile behaves cleanly: not a single oops, not a single software reset of the ISP
+during a run.
 
-### Проверено и отпало
+### Checked and ruled out
 
-- **Второй блок `0xe8500000`** (len 40960, отвечает тем же ID, содержит живые данные):
-  стоковый ipcam его **не использует вовсе** — слово `0xe8500000` встречается в образе
-  один раз по невыровненному адресу, то есть это случайные байты, а `0xe8400000`
-  строится через `movw`/`movt`. Блок приходит из `isp_core_get_buffer_address` нашей
-  P12, то есть это тупик той же ветки, а не недостающее звено.
-- **Команды `/proc/driver/mipi`**: `mipi_parse_cmdline` вызывается из `mipi_proc_writre`
-  (а не из разбора командной строки ядра, как показалось по имени), но единственная
-  команда в строковой таблице `isp.ko` — `help`.
-- **Параметр ядра/модуля**: в `/proc/cmdline` про mipi ничего нет, у модуля параметр
-  один (`vpu_mode`). Значит `mipi lane: 4` — умолчание драйвера, а не чья-то настройка;
-  cv2003 при этом однолинейный.
-- **Тактирование**: отпало, см. таблицу выше.
+- **The second block `0xe8500000`** (len 40960, answers with the same ID, holds live data):
+  the stock ipcam **does not use it at all** — the word `0xe8500000` occurs in the image
+  once at an unaligned address, that is, these are random bytes, while `0xe8400000`
+  is built with `movw`/`movt`. The block comes from `isp_core_get_buffer_address` of our
+  P12, that is, it is a dead end of the same branch, not a missing link.
+- **`/proc/driver/mipi` commands**: `mipi_parse_cmdline` is called from `mipi_proc_writre`
+  (not from parsing the kernel command line, as the name suggested), but the only
+  command in the string table of `isp.ko` is `help`.
+- **Kernel/module parameter**: `/proc/cmdline` has nothing about mipi, the module has one
+  parameter (`vpu_mode`). So `mipi lane: 4` is the driver default, not anyone's setting;
+  while cv2003 is single-lane.
+- **Clocking**: ruled out, see the table above.
 
-### Ловушка, на которой легко ошибиться
+### A trap that is easy to fall into
 
-`deinit` драйвера сенсора гасит стрим (`0x3000=1`) сразу при выходе пробника, поэтому
-наружная проверка через `i2ctransfer` показывает **остановленный** сенсор и выглядит
-как «kick не сработал». Для этого у `ispown` есть `--hold N`: держит поток N секунд, не
-останавливая. Я на этом успел сделать неверный вывод, прежде чем добавил ключ.
+The sensor driver's `deinit` turns off the stream (`0x3000=1`) as soon as the probe exits, so
+an external check with `i2ctransfer` shows a **stopped** sensor and looks
+as though "kick did not work". For this `ispown` has `--hold N`: keeps the stream for N seconds without
+stopping it. I managed to draw a wrong conclusion from this before adding the option.
 
-### Следующий шаг
+### Next step
 
-VI принадлежит **VPSS**, а не ISP: у стока вход поднимается вместе с
-`FH_VPSS_SetViAttr` / `SetChnAttr` / `OpenChn`, и приёмник, похоже, включается только
-когда открыт канал, куда складывать кадры. Наш `ispown` VPSS не поднимает вовсе.
-Проверить это через `viprobe` пока нельзя: там `FH_VPSS_SetViAttr` сам отказывает
-(`0x80094081`), а следом `libdsp` роняет ядро в `ioctl` — это давняя несовместимость
-номеров команд VPSS, не связанная со своим ISP.
+VI belongs to **VPSS**, not to the ISP: in stock the input comes up together with
+`FH_VPSS_SetViAttr` / `SetChnAttr` / `OpenChn`, and the receiver apparently turns on only
+when there is an open channel to put frames into. Our `ispown` does not bring up VPSS at all.
+This cannot be checked with `viprobe` yet: there `FH_VPSS_SetViAttr` itself refuses
+(`0x80094081`), and then `libdsp` crashes the kernel in an `ioctl` — this is the old incompatibility
+of VPSS command numbers, unrelated to our own ISP.
 
-## Свой VPSS поверх `/dev/isp`, мимо `libdsp` (21.12.2026)
+## Our own VPSS on top of `/dev/isp`, bypassing `libdsp` (2026-12-21)
 
-Код: [`vpss_core.c`](../src/plat/vpss_core.c), [`vpss_core.h`](../src/plat/vpss_core.h).
+Code: [`vpss_core.c`](../src/plat/vpss_core.c), [`vpss_core.h`](../src/plat/vpss_core.h).
 
-### Почему `libdsp` отказывала
+### Why `libdsp` refused
 
-VPSS — не отдельное устройство. Стоковый `fh_vpu_init` (0x336eb8) открывает
-`/dev/isp` и кладёт дескриптор в `[глобаль+0]`, а все 56 команд VPSS шлёт туда же
-с типом `'i'` (0x69), причём их номера на 100 больше библиотечных. `libdsp.so`
-шлёт те же команды с типом `'V'` на свой дескриптор — отсюда и отказ
-`0x80094081` на `FH_VPSS_SetViAttr`, и oops ядра следом.
+VPSS is not a separate device. The stock `fh_vpu_init` (0x336eb8) opens
+`/dev/isp` and puts the descriptor into `[global+0]`, and sends all 56 VPSS commands there
+with type `'i'` (0x69), their numbers being 100 more than the library ones. `libdsp.so`
+sends the same commands with type `'V'` to its own descriptor — hence the
+`0x80094081` refusal on `FH_VPSS_SetViAttr`, followed by a kernel oops.
 
-Проверено по `isp.ko`: из 13 нужных номеров 12 находятся прямым сканом
-литералов, `nr=115` (`OpenChn`) — через разбор диспетчера `vpu_hook_drv_ioctl`
-(двоичный поиск, ветка `bcc` по 0x94ac уводит в `bl vpu_open_chn`).
+Verified against `isp.ko`: of the 13 numbers needed, 12 are found by a direct scan of
+literals, `nr=115` (`OpenChn`) through analyzing the dispatcher `vpu_hook_drv_ioctl`
+(binary search, the `bcc` branch at 0x94ac leads to `bl vpu_open_chn`).
 
-### Команды
+### Commands
 
-| Команда | ioctl | Размер | Функция стока |
+| Command | ioctl | Size | Stock function |
 |---|---|---|---|
 | `SysInitMem` | `0xc00c6964` | 12 | 0x334b7c |
 | `QuerySysMem` | `0xc0046966` | 4 | 0x33489c |
@@ -1447,189 +1451,189 @@ VPSS — не отдельное устройство. Стоковый `fh_vpu_
 | `QueryUseCache` | `0xc00469b5` | 4 | 0x334870 |
 | `SetVOMode` | `0xc00869a4` | 8 | — |
 
-### Память: `libvmm`, а не `libdsp`
+### Memory: `libvmm`, not `libdsp`
 
-Сток берёт память через `buffer_malloc_withname` из `libvmm` — это тонкая
-обёртка над `/dev/vmm_userdev` (не `/dev/vmm`!), к `libdsp` отношения не имеет.
-Сигнатура снята с кода самой библиотеки (0x10c0):
-`buffer_malloc_withname(out, size, align, name)`, внутри зовёт
-`FH_SYS_VmmAllocEx` с `(out+4)` и дописывает размер в `[out+8]`.
+Stock takes memory through `buffer_malloc_withname` from `libvmm` — a thin
+wrapper over `/dev/vmm_userdev` (not `/dev/vmm`!), unrelated to `libdsp`.
+The signature was taken from the code of the library itself (0x10c0):
+`buffer_malloc_withname(out, size, align, name)`, inside it calls
+`FH_SYS_VmmAllocEx` with `(out+4)` and appends the size at `[out+8]`.
 
-Раскладку полей назвал **сам драйвер**: `vpu_create_grp` (`isp.ko` 0xd19c)
-берёт три слова (`ldm r7, {r0,r1,r2}`) и зовёт `ioremap(r0, r2)`. Значит первое
-слово — физический адрес, третье — размер. Сходится и с наблюдением: между
-запусками первое слово постоянно (`0xa2580000` для `vpu-sys`), второе гуляет,
-как и положено адресу отображения. Размер драйверу передаётся **запрошенный**
-(`[sp+4]` у стока), а не тот, что дописала библиотека.
+The field layout was named by **the driver itself**: `vpu_create_grp` (`isp.ko` 0xd19c)
+takes three words (`ldm r7, {r0,r1,r2}`) and calls `ioremap(r0, r2)`. So the first
+word is the physical address, the third the size. This also agrees with an observation: between
+runs the first word is constant (`0xa2580000` for `vpu-sys`), the second wanders,
+as a mapping address should. The size passed to the driver is the **requested** one
+(`[sp+4]` in stock), not the one the library appended.
 
-Имена буферов — из `.rodata`: `vpu-sys` (0x54128c) и `vpu-ch-N`, склеенное
-`sprintf("%s-%d", "vpu-ch", chn)` (0x5411e8 + 0x50c468). Выравнивание 8.
+Buffer names come from `.rodata`: `vpu-sys` (0x54128c) and `vpu-ch-N`, glued together by
+`sprintf("%s-%d", "vpu-ch", chn)` (0x5411e8 + 0x50c468). Alignment 8.
 
-### Порядок обязателен
+### The order is mandatory
 
-`vpu_set_chn_attr` (`isp.ko` 0x11e5c) адресует контекст как
-`[глобаль+0x104] + 7056*chn + 800 + 1888*поле`. Пока `SysInitMem` не отдал
-драйверу системный буфер, база нулевая, и `ldr r2,[r4,#640]` идёт по мусору —
-ровно тот oops (`Code: … e5942280`), что уже ловили на этой камере. Поэтому:
+`vpu_set_chn_attr` (`isp.ko` 0x11e5c) addresses the context as
+`[global+0x104] + 7056*chn + 800 + 1888*field`. Until `SysInitMem` has given the
+driver a system buffer, the base is zero, and `ldr r2,[r4,#640]` walks into garbage —
+exactly the oops (`Code: … e5942280`) already caught on this camera. Therefore:
 
 ```
 QuerySysMem -> buffer_malloc_withname("vpu-sys") -> SysInitMem
 QueryUseCache
-для каждого канала: GetChnCapality -> QueryChnMem -> malloc -> ChnInitMem
+for each channel: GetChnCapality -> QueryChnMem -> malloc -> ChnInitMem
 SetViAttr -> SetChnAttr -> Enable -> OpenChn
 ```
 
-### Что получилось на камере
+### What came out on the camera
 
-Всё проходит без единой ошибки, ядро живо. Драйвер сам назвал конфигурацию:
+Everything passes without a single error, the kernel is alive. The driver named the configuration itself:
 
 ```
-VPSS: системе нужно 88064 Б (86 КиБ)
+VPSS: system needs 88064 B (86 KiB)
 VPSS: vpu-sys paddr=0xa2580000 uaddr=0xb6e8a000 size=88064
-VPSS: канал 0 ёмкость 1920x1088 -> 6403072 Б
-VPSS: канал 1 ёмкость  720x576  -> 1246208 Б
-VPSS: канал 2 ёмкость  512x288  -> 1180672 Б
-VPSS: каналов всего 3 (драйвер отверг 3)
+VPSS: channel 0 capacity 1920x1088 -> 6403072 B
+VPSS: channel 1 capacity  720x576  -> 1246208 B
+VPSS: channel 2 capacity  512x288  -> 1180672 B
+VPSS: 3 channels in total (the driver rejected 3)
 ```
 
-Распределение подтверждается ядром: `dmesg` показывает ровно эти четыре буфера
+The allocation is confirmed by the kernel: `dmesg` shows exactly these four buffers
 (`remap_pfn_range … phy:0xa2580 / 0xa2596 / 0xa2bb2 / 0xa2ce3, nocached`).
 
-Сколько каналов — задаёт конфигурация драйвера (`[глобаль+0x4c]-1` в
-`vpu_chn_get_capacity`, 0x7c24), а не константа. Отказ `GetChnCapality` на
-канале 3 — это не ошибка, а конец перечня.
+How many channels there are is set by the driver configuration (`[global+0x4c]-1` in
+`vpu_chn_get_capacity`, 0x7c24), not by a constant. The `GetChnCapality` refusal on
+channel 3 is not an error but the end of the list.
 
-### Кадров по-прежнему нет
+### Still no frames
 
-Весь VPSS принят, канал открыт — счётчики `/proc/driver/isp` остаются нулевыми,
-`Detect input size: 0x0`, MIPI пуст. Гипотеза «приёмник включается открытым
-каналом VPSS» **не подтвердилась**. Показательно, что `/proc/driver/vpu`
-остаётся пустым (`VPU STATUS` без единой строки о каналах) даже при открытом
-канале: драйвер VPU не считает тракт запущенным.
+The whole VPSS is accepted, the channel is open — the `/proc/driver/isp` counters remain zero,
+`Detect input size: 0x0`, MIPI is empty. The hypothesis "the receiver turns on with an open
+VPSS channel" **was not confirmed**. Tellingly, `/proc/driver/vpu`
+stays empty (`VPU STATUS` without a single line about channels) even with an open
+channel: the VPU driver does not consider the pipeline started.
 
-### Попутно: пропущенный шаг согласования линий MIPI
+### Along the way: a missed MIPI lane negotiation step
 
-Стоковый `API_ISP_SensorInit` (0x3445e0) — это ровно два вызова:
+The stock `API_ISP_SensorInit` (0x3445e0) is exactly two calls:
 
 ```
 isp_core_set_mipi_lane_num_to_sensor()   -> sns->set_lane_num_max(2)
 isp_core_init_sensor()                   -> sns->init()
 ```
 
-Первый я пропускал. Двойка зашита намертво (`mov r0, #2` в 0x354c18) — это
-предел ISP, а не желание сенсора; cv2003 отвечает своей единицей через
-`get_sns_reg_info("lane_num")`. Шаг добавлен в `isp_sensor_up`, но кадров он
-сам по себе не дал: `mipi lane: 4` в `/proc/driver/mipi` не меняется, и
-переключателя там нет (у `/proc/driver/mipi` только `help`), параметра модуля
-тоже нет (у `isp.ko` только `vpu_mode`).
+I was skipping the first one. The two is hardcoded (`mov r0, #2` at 0x354c18) — this is
+the ISP limit, not the sensor's wish; cv2003 answers with its own one through
+`get_sns_reg_info("lane_num")`. The step was added to `isp_sensor_up`, but by itself it did not
+give any frames: `mipi lane: 4` in `/proc/driver/mipi` does not change, and there is
+no switch there (`/proc/driver/mipi` only has `help`), nor a module
+parameter (`isp.ko` only has `vpu_mode`).
 
-### Что ещё не сделано из `isp_core_resume`
+### What is still not done from `isp_core_resume`
 
-Сверка с `isp_core_resume` (0x354e30) показала три вызова между настройкой
-регистров и `Isp_PkgEnable`, которых у нас нет:
+A comparison with `isp_core_resume` (0x354e30) showed three calls between configuring the
+registers and `Isp_PkgEnable` that we do not have:
 
-* `isp_startup_IspInPicCfg` (0x3571e4) — геометрию (`SetInputPicSize`,
-  `SetIspPicSize`, `SetIspPicCut`) мы делаем, но **хвост функции пишет регистр
-  `0x28`** — порядок цветов Байера из параметров сенсора (`bfi` в биты 1..2 и
-  3..4). Плюс `SetLscTab`, `SetNr3dDrcWin`, `SetNr3dTab`, `SetCnrExpTab`,
+* `isp_startup_IspInPicCfg` (0x3571e4) — we do the geometry (`SetInputPicSize`,
+  `SetIspPicSize`, `SetIspPicCut`), but **the tail of the function writes register
+  `0x28`** — the Bayer color order from the sensor parameters (`bfi` into bits 1..2 and
+  3..4). Plus `SetLscTab`, `SetNr3dDrcWin`, `SetNr3dTab`, `SetCnrExpTab`,
   `SetDehazeTab`.
-* `sensorDp_setAttribute2Isp` (0x3565b4) — передаёт ISP атрибуты сенсора.
-* `isp_common_set_stat_param` (0x357fd4), дважды.
+* `sensorDp_setAttribute2Isp` (0x3565b4) — passes the sensor attributes to the ISP.
+* `isp_common_set_stat_param` (0x357fd4), twice.
 
-Это следующее, что стоит проверить: `ioctl 0x6919`, которым мы «вооружаем VI»,
-приёмник **не включает** — его обработчик (`isp_ioctl` 0x4cf4) лишь обнуляет
-180 байт статистики по смещению 644 и ставит два флага.
+This is the next thing worth checking: `ioctl 0x6919`, with which we "arm the VI",
+does **not turn on** the receiver — its handler (`isp_ioctl` 0x4cf4) only zeroes
+180 bytes of statistics at offset 644 and sets two flags.
 
-## `IspInPicCfg` и `sensorDp_setAttribute2Isp` добавлены (21.12.2026)
+## `IspInPicCfg` and `sensorDp_setAttribute2Isp` added (2026-12-21)
 
-### `SetIspPicSize`: блочная сетка и длины строк
+### `SetIspPicSize`: block grid and line lengths
 
-Геометрию (`size_word` в `0x130`/`0x144`/`0x138`/`0x14c`/`0x0d0`, обрезка в
-`0x134`/`0x148`) мы писали и раньше. Но стоковый `SetIspPicSize` (0x356618)
-пишет **двадцать** регистров, а не три: ISP режет кадр на блоки 32×32 и на
-полосы, и остальные регистры задают их число и длины строк.
+We were already writing the geometry (`size_word` into `0x130`/`0x144`/`0x138`/`0x14c`/`0x0d0`, cropping into
+`0x134`/`0x148`). But the stock `SetIspPicSize` (0x356618)
+writes **twenty** registers, not three: the ISP cuts the frame into 32×32 blocks and into
+stripes, and the remaining registers set their number and line lengths.
 
-Вся арифметика снята дословно и проверена эмуляцией — для 1920×1080 совпала
-с железом бит в бит:
+All the arithmetic was taken verbatim and verified by emulation — for 1920×1080 it matched
+the hardware bit for bit:
 
-| Регистр | Значение при 1920×1080 | Формула |
+| Register | Value at 1920×1080 | Formula |
 |---|---|---|
 | `0x490` | `0x27` | `(w/3)/32 - 1` |
 | `0x500`, `0x504` | `0` | — |
 | `0x508` | `0x78007800` | `((h/32-1)<<24) \| 0x78000000 \| 0x7800` |
-| `0x4e0` | `0x0f0f203b` | `(старое & 0xe0000000) \| 0x0f0f0000 \| ((h/32-1)<<8) \| (w/32-1)` |
+| `0x4e0` | `0x0f0f203b` | `(old & 0xe0000000) \| 0x0f0f0000 \| ((h/32-1)<<8) \| (w/32-1)` |
 | `0x4e8` | `0x00010000` | — |
 | `0x2e8` | `0x960` | `((w*10+7)/8) & ~7` |
-| `0x2f0` | `0x80000960` | то же со взведённым старшим битом |
+| `0x2f0` | `0x80000960` | the same with the top bit set |
 | `0x2f8`, `0x300` | `0x80000280` | — |
 | `0x308`, `0x318` | `0x258` | `(((w/4)*10+7)/8) & ~7` |
-| `0x310`, `0x320` | `0x80000258` | то же со старшим битом |
+| `0x310`, `0x320` | `0x80000258` | the same with the top bit |
 | `0x41c`, `0xaa8` | `0x258` | `(((w/4)*10+7)/8) & 0xfff8` |
 | `0x648`, `0x658` | `0x80000348` | — |
 
-Деление на 3 сток делает умножением на `0xaaaaaaab` со сдвигом на 33 — обычное
-целочисленное деление, компилятор лишь избегает `div`. Множитель 10 и деление
-на 8 в длинах строк — это 10 бит на отсчёт, переведённые в байты.
+Stock does the division by 3 by multiplying by `0xaaaaaaab` with a shift by 33 — an ordinary
+integer division, the compiler merely avoids `div`. The multiplier 10 and the division
+by 8 in the line lengths are 10 bits per sample converted to bytes.
 
-`0x4e0` — единственный здесь регистр чтения-модификации: старшие три бита
-принадлежат железу и сохраняются.
+`0x4e0` is the only read-modify register here: the top three bits
+belong to the hardware and are preserved.
 
-Проверено на камере: `0x4e0 = 0x0f0f203b` и `0x2e8 = 0x960` легли точно.
-`0x490` читается как `0x13` вместо записанного `0x27` — железо хранит поле со
-сдвигом на бит; это из разряда уже known маскирований (см. 12 расхождений в
-живой области), не ошибка расчёта.
+Verified on the camera: `0x4e0 = 0x0f0f203b` and `0x2e8 = 0x960` landed exactly.
+`0x490` reads as `0x13` instead of the written `0x27` — the hardware stores the field
+shifted by one bit; this belongs to the already known masking cases (see the 12 mismatches in
+the live area), not a calculation error.
 
-### `sensorDp_setAttribute2Isp`: для cv2003 — пустая операция
+### `sensorDp_setAttribute2Isp`: a no-op for cv2003
 
-Разбор (0x3565b4) показал, что это диспетчер на два хука из таблицы по
+The analysis (0x3565b4) showed that it is a dispatcher to two hooks from a table at
 `.got+0x874` → `.data 0x5b4a38`:
 
-* `vi_pol` (0x35655c) — спрашивает у сенсора атрибут **`"VI_POL"`** (строка
-  `.rodata 0x54593c`) через хук `get_sensor_attribute` и правит биты 2..3
-  регистра `0x100` (pkg ctrl);
-* `lf_yoffset` (0x3565b0) — пустая заглушка `bx lr`.
+* `vi_pol` (0x35655c) — asks the sensor for the attribute **`"VI_POL"`** (string
+  `.rodata 0x54593c`) through the `get_sensor_attribute` hook and adjusts bits 2..3
+  of register `0x100` (pkg ctrl);
+* `lf_yoffset` (0x3565b0) — an empty stub `bx lr`.
 
-Хук сидит по смещению `0x34` в `struct isp_sensor_if` — это `get_sensor_attribute`
-(смещения посчитаны по самому заголовку SDK при 32-битной сборке и совпали с
-реальной стоковой таблицей cv2003 по `0x5b923c`).
+The hook sits at offset `0x34` in `struct isp_sensor_if` — it is `get_sensor_attribute`
+(offsets were computed from the SDK header itself in a 32-bit build and matched the
+real stock cv2003 table at `0x5b923c`).
 
-**Ключевое:** `vi_pol` при ответе `-1` (`cmn r0,#1`, затем `ldrne`/`bicne`/
-`orrne`/`strne`) регистр не трогает **ни на бит**. А стоковый драйвер cv2003
-(`get_sensor_attribute` по 0x386ec4) знает ровно одно имя — `"WDR"`, и на
-`"VI_POL"` возвращает `-1`. То есть для этого сенсора шаг пустой по
-построению; полярности остаются те, что задала таблица регистров.
+**The key point:** on an answer of `-1` (`cmn r0,#1`, then `ldrne`/`bicne`/
+`orrne`/`strne`) `vi_pol` does not touch the register **by a single bit**. And the stock cv2003 driver
+(`get_sensor_attribute` at 0x386ec4) knows exactly one name, `"WDR"`, and returns `-1` for
+`"VI_POL"`. That is, for this sensor the step is empty by
+construction; the polarities remain those set by the register table.
 
-Функция `isp_set_vi_pol` всё равно реализована: смысл её в том, чтобы сенсор
-**мог** переопределить полярности, и другой сенсор на этой плате сможет.
-Проверено на камере — работает ровно как разобрано:
+The `isp_set_vi_pol` function is implemented anyway: its point is that a sensor
+**can** override the polarities, and another sensor on this board will be able to.
+Verified on the camera — works exactly as analyzed:
 
 ```
-cv2003: ISP спросил неизвестный атрибут "VI_POL"
-isp: сенсор не задаёт VI_POL — полярности из таблицы
+cv2003: ISP asked for unknown attribute "VI_POL"
+isp: sensor does not set VI_POL — polarities from the table
 ```
 
-### Кадров по-прежнему нет
+### Still no frames
 
-Оба шага добавлены, регистры легли, ошибок нет, ядро живо — счётчики
-`/proc/driver/isp` остаются нулевыми, `Detect input size: 0x0`, MIPI пуст.
+Both steps are added, the registers landed, there are no errors, the kernel is alive — the
+`/proc/driver/isp` counters remain zero, `Detect input size: 0x0`, MIPI is empty.
 
-Из `isp_core_resume` остался нереализованным только `isp_common_set_stat_param`
-(0x357fd4, зовётся дважды) — он настраивает окна статистики (AE/AWB), к приёму
-кадров прямого отношения не имеет.
+Of `isp_core_resume` only `isp_common_set_stat_param`
+(0x357fd4, called twice) remains unimplemented — it configures the statistics windows (AE/AWB) and has
+no direct relation to frame reception.
 
-Расхождение `mipi lane: 4` против одной линии сенсора остаётся главным
-подозреваемым, и источник четвёрки найти не удалось: в `isp.ko` число только
-печатается, параметра модуля нет (только `vpu_mode`), в `/proc/driver/mipi`
-лишь `help`, `/proc/iomem` и devicetree на этой прошивке пусты. Поиск базы
-регистров MIPI в модуле дал ложный след — единственный кандидат `0xe88d5000`
-оказался инструкцией `stm sp, {ip, lr}`, совпавшей по битам.
+The `mipi lane: 4` versus a single sensor lane discrepancy remains the main
+suspect, and the source of the four could not be found: in `isp.ko` the number is only
+printed, there is no module parameter (only `vpu_mode`), in `/proc/driver/mipi`
+only `help`, `/proc/iomem` and the devicetree are empty on this firmware. A search for the MIPI
+register base in the module gave a false lead — the only candidate `0xe88d5000`
+turned out to be an `stm sp, {ip, lr}` instruction that coincided bitwise.
 
-## Эталон снят с живого стока (21.12.2026)
+## Reference taken from a live stock (2026-12-21)
 
-Стоковое приложение запущено вручную (`/usr/app/bin/ipcam.lzma` → распаковать
-в `/tmp`, `LD_LIBRARY_PATH=/lib:/usr/lib:/usr/app/lib:/usr/app/wifi/lib`).
-`run.sh` целиком не проходит (обрывается после настройки сети), но сам бинарник
-поднимается и **даёт картинку**:
+The stock application was started by hand (`/usr/app/bin/ipcam.lzma` → unpack
+into `/tmp`, `LD_LIBRARY_PATH=/lib:/usr/lib:/usr/app/lib:/usr/app/wifi/lib`).
+`run.sh` does not run through completely (it breaks off after network setup), but the binary itself
+comes up and **gives a picture**:
 
 ```
 Sensor FPS:          25/1(25.00)
@@ -1641,360 +1645,360 @@ sf width/heigh:      1920 / 1080
 sensor input data:   yes
 ```
 
-Это дало эталон для побитового сравнения. Регистры ISP при живом стоке
-совпали с нашими **полностью** — после того, как нашлись три ошибки моей
-эмуляции `SetIspPicSize`:
+This gave a reference for bit-by-bit comparison. The ISP registers with stock running
+matched ours **completely** — after three errors in my emulation of
+`SetIspPicSize` were found:
 
-* пропущена инструкция `orr ip, r5, ip, lsl #16` (0x356658) — оба поля `0x490`
-  упакованы в старшую половину слова, а не лежат числом в младших битах;
-* `umull` с множителем `0xaaaaaaab` даёт **2w/3**, а не `w/3`
-  (`0xaaaaaaab/2^32 = 2/3`) — идиома деления прочитана неверно;
-* по той же причине были неверны `0x508` и `0x4e8`.
+* the instruction `orr ip, r5, ip, lsl #16` (0x356658) was missed — both fields of `0x490`
+  are packed into the upper half of the word rather than lying as a number in the low bits;
+* `umull` with the multiplier `0xaaaaaaab` gives **2w/3**, not `w/3`
+  (`0xaaaaaaab/2^32 = 2/3`) — the division idiom was misread;
+* for the same reason `0x508` and `0x4e8` were wrong.
 
-После исправления (проверено на камере при живом пробнике):
+After the fix (verified on the camera with the probe alive):
 `0x490 = 0x20270000`, `0x508 = 0x7820783B`, `0x4e0 = 0x0F0F203B`,
-`0x2e8 = 0x960`, `0x0e0 = 0x00400102` — всё как у стока. Расходится только
-`0x4e8` (`0x00013FF1` против записанного `0x0001FFF1`): железо маскирует биты.
+`0x2e8 = 0x960`, `0x0e0 = 0x00400102` — everything as in stock. Only
+`0x4e8` differs (`0x00013FF1` versus the written `0x0001FFF1`): the hardware masks bits.
 
-**Важно при замерах:** читать регистры нужно, пока пробник ЖИВ (`--hold N`).
-После его выхода они нулевые, и на этом легко сделать ложный вывод — я его
-сделал дважды.
+**Important when measuring:** the registers must be read while the probe is ALIVE (`--hold N`).
+After it exits they are zero, and it is easy to draw a false conclusion from that — I
+drew it twice.
 
-### Снято подозрение с масок прерываний
+### Suspicion lifted from the interrupt masks
 
-`0x10`, `0x14`, `0x18`, `0x30` у стока и у нас различаются, но после **чистой
-загрузки**, когда ничего не запускалось, их значения совпадают с нашими
-(`0x0003FFFF`, `0x00001FFF`, `0x0007FFFF`, `0x00FEFF82`). Значит их ставит
-драйвер, а расхождение создаёт сам сток, настраивая маски под себя.
+`0x10`, `0x14`, `0x18`, `0x30` differ between stock and ours, but after a **clean
+boot**, when nothing has been started, their values match ours
+(`0x0003FFFF`, `0x00001FFF`, `0x0007FFFF`, `0x00FEFF82`). So they are set by the
+driver, and the discrepancy is created by stock itself, configuring the masks for itself.
 
-### `API_ISP_SetViGenCfg` — не то, что искали
+### `API_ISP_SetViGenCfg` is not what we were looking for
 
 `isp_core_set_vi_gen_cfg` (0x352974, `_IOW('i',14,20)` = `0x8014690e`)
-настраивает **VIGEN — генератор тестового входа из DDR**, а не приёмник с
-сенсора: структура `ISP_VIGEN_CFG` объявлена в `isp_common.h` и первым полем
-несёт `u32ViAddr`, адрес картинки в памяти. У живого стока VIGEN выключен —
-`0x1a4`…`0x1b0` нули. К приёму кадров отношения не имеет.
+configures **VIGEN — a test input generator from DDR**, not the receiver from the
+sensor: the `ISP_VIGEN_CFG` structure is declared in `isp_common.h` and its first field
+is `u32ViAddr`, the address of a picture in memory. In a live stock VIGEN is off —
+`0x1a4`…`0x1b0` are zeros. It has nothing to do with frame reception.
 
-### Добавлен пропущенный `isp_start`
+### The missed `isp_start` added
 
-Стоковый `isp_core_init` (0x355f0c) первым делом шлёт `ioctl 0x690a` на
-`/dev/isp` — в драйвере это `isp_start` (`isp_ioctl` 0x4ea0) — и только потом
-отображает регистры. Голая команда без размера, как и `0x6919`. Шаг добавлен
-(`isp_core_driver_start`), драйвер его принимает.
+The stock `isp_core_init` (0x355f0c) first of all sends `ioctl 0x690a` to
+`/dev/isp` — in the driver this is `isp_start` (`isp_ioctl` 0x4ea0) — and only then
+maps the registers. A bare command without a size, like `0x6919`. The step is added
+(`isp_core_driver_start`), the driver accepts it.
 
-### Кадров по-прежнему нет
+### Still no frames
 
-ISP теперь настроен как у стока бит в бит, `isp_start` сделан, но вход молчит:
-`mipi lane: 4` (у стока 1), `sf width/heigh: 0/0` (у стока 1920/1080),
-`sensor input data: no` (у стока yes).
+The ISP is now configured like stock bit for bit, `isp_start` is done, but the input is silent:
+`mipi lane: 4` (stock has 1), `sf width/heigh: 0/0` (stock has 1920/1080),
+`sensor input data: no` (stock has yes).
 
-Следующее, что стоит искать, — кто заполняет `sf width/heigh` и переключает
-число линий. Это не таблицы регистров ISP (они совпали), не `isp_start`,
-не VIGEN и не `0x6919`. Сток шлёт на `/dev/isp` 93 разные команды типа `'i'`;
-разобраны пока единицы, и среди неразобранных есть кандидаты в районе
-`0x6920`…`0x6940` (там же `isp_core_run` `0x6923`/`0x6924`).
+The next thing worth looking for is who fills in `sf width/heigh` and switches
+the number of lanes. It is not the ISP register tables (they matched), not `isp_start`,
+not VIGEN and not `0x6919`. Stock sends 93 different type `'i'` commands to `/dev/isp`;
+only a few have been analyzed so far, and among the unanalyzed ones there are candidates around
+`0x6920`…`0x6940` (`isp_core_run` `0x6923`/`0x6924` is there too).
 
-Отдельно стоит проверить `isp_core_set_cis_clk` (`0x690f`): тактирование
-сенсора сейчас никто явно не задаёт, хотя `cis_clk_out` и так 24 МГц.
+Separately worth checking is `isp_core_set_cis_clk` (`0x690f`): nobody currently sets the
+sensor clocking explicitly, although `cis_clk_out` is 24 MHz anyway.
 
-## Где настраивается MIPI: поиск сузился до драйвера (21.12.2026)
+## Where MIPI is configured: the search narrowed to the driver (2026-12-21)
 
-### Регистры MIPI приложение не трогает
+### The application does not touch the MIPI registers
 
-Самое важное, что дал живой сток, — его карта памяти:
+The most important thing the live stock gave is its memory map:
 
 ```
 b6fc6000-b6fcf000 rwxs bfff5000 00:10 /dev/rtxbus
 b6fcf000-b6fd3000 rwxs e8400000 00:10 /dev/mem
 ```
 
-`/dev/mem` отображён **ровно один раз** — `0xe8400000`, те же 16 КиБ, что и у
-нас. Никакой второй области под регистры MIPI нет. Значит приёмник настраивает
-**драйвер по команде ioctl**, а не приложение записью в регистры, и искать базу
-регистров MIPI бессмысленно.
+`/dev/mem` is mapped **exactly once** — `0xe8400000`, the same 16 KiB as
+ours. There is no second area for MIPI registers. So the receiver is configured by
+**the driver on an ioctl command**, not by the application writing registers, and looking for the MIPI
+register base is pointless.
 
-Побочно: сток держит **два** дескриптора `/dev/isp` (мы — один) и открывает
-`/dev/rtxbus` (major 10, minor 49; рядом с `isp` 47 и `media_process` 48),
-которого мы не открываем вовсе.
+On the side: stock keeps **two** `/dev/isp` descriptors (we have one) and opens
+`/dev/rtxbus` (major 10, minor 49; next to `isp` 47 and `media_process` 48),
+which we do not open at all.
 
-### Настройка переживает смерть приложения
+### The setup survives the death of the application
 
-После `killall -9 ipcam` в `/proc/driver/mipi` остаётся `mipi lane: 1`,
-`sf width: 1920`, `sensor input data: yes`. То есть состояние живёт в драйвере,
-а не в процессе. Это и подсказало проверку: запустить наш пробник по уже
-настроенному стоком MIPI.
+After `killall -9 ipcam`, `/proc/driver/mipi` still shows `mipi lane: 1`,
+`sf width: 1920`, `sensor input data: yes`. That is, the state lives in the driver,
+not in the process. This suggested the check: run our probe over a MIPI already
+configured by stock.
 
-### ОСТОРОЖНО: этот эксперимент вешает камеру намертво
+### CAUTION: this experiment hangs the camera hard
 
-Запуск `ispown` после работавшего стока **повесил камеру без возврата**: сеть
-пропала, UART молчит и на ввод, и пассивно, сторожевой таймер НЕ перезагрузил
-(в отличие от прошлого зависания, где он сработал через ~6 минут).
-Потребовалось снятие питания.
+Running `ispown` after stock had been working **hung the camera with no return**: the network
+disappeared, the UART is silent both on input and passively, the watchdog did NOT reboot it
+(unlike the previous hang, where it fired after ~6 minutes).
+A power cycle was required.
 
-Причина, по-видимому, в конфликте: драйвер остался в состоянии работающего
-конвейера от стока, а наш пробник поверх этого заново настраивает ISP и VPSS и
-заново раздаёт те же буферы mmz. Повторять этот опыт не следует; если он всё же
-нужен — только после перезагрузки, то есть смысла в нём уже нет.
+The cause is apparently a conflict: the driver was left in the state of a running
+pipeline from stock, and our probe on top of that configures the ISP and VPSS anew and
+hands out the same mmz buffers again. This experiment should not be repeated; if it is
+needed after all — only after a reboot, which means there is no longer any point in it.
 
-### Чего НЕ дала трассировка драйвера
+### What the driver trace did NOT give
 
-`/proc/driver/trace` умеет `modlog_[id]_[lev]_[mlev]` (модули IPB 007, IPF 008,
-VPU 009, …) и `zonelog`. Уровни подняты до 5/5 для IPB и IPF — в `dmesg`
-**ничего** не появилось ни на нашем пробнике, ни на живом стоке. Номера ioctl
-драйвер не печатает ни при каких уровнях.
+`/proc/driver/trace` understands `modlog_[id]_[lev]_[mlev]` (modules IPB 007, IPF 008,
+VPU 009, …) and `zonelog`. The levels were raised to 5/5 for IPB and IPF — **nothing**
+appeared in `dmesg` either with our probe or with a live stock. The driver does not print
+ioctl numbers at any level.
 
-### Почему не ищется по модулю
+### Why it cannot be found by searching the module
 
-Строки `mipi lane`, `sf width`, `sensor input data` лежат в `.rodata.str1.4`
-модуля `isp.ko`, но **ни одной релокации из `.text` на эту секцию нет** (все 88
-ссылок из кода идут в `.rodata`), и указателей на эти смещения в `.rodata` тоже
-не нашлось. Как собирается адрес строки — осталось невыясненным; на этот путь
-потрачено много времени без результата.
+The strings `mipi lane`, `sf width`, `sensor input data` lie in `.rodata.str1.4`
+of the `isp.ko` module, but **there is not a single relocation from `.text` into this section** (all 88
+references from the code go into `.rodata`), and no pointers to these offsets were found in `.rodata`
+either. How the string address is assembled remained unclear; a lot of time was
+spent on this path without result.
 
-### Что остаётся
+### What remains
 
-Искать команду среди тех 93, что сток шлёт на `/dev/isp`. Разобраны пока:
-`0x690a` (isp_start), `0x690e` (VIGEN, не то), `0x690f` (set_cis_clk),
-`0x6919` (обнуление статистики), `0x6923`/`0x6924` (isp_core_run),
-`0x6925` (soft_reset), плюс весь набор VPSS (`0x6964`…`0x69b5`).
+Look for the command among those 93 that stock sends to `/dev/isp`. Analyzed so far:
+`0x690a` (isp_start), `0x690e` (VIGEN, not it), `0x690f` (set_cis_clk),
+`0x6919` (zeroing the statistics), `0x6923`/`0x6924` (isp_core_run),
+`0x6925` (soft_reset), plus the whole VPSS set (`0x6964`…`0x69b5`).
 
-Неразобранными и перспективными остаются `0x6920`…`0x6940` и `0x6948`,
-`0x6954`, `0x6955`. Разбирать их следует **по дизассемблеру**, а не перебором
-на камере: перебор номеров уже ронял ядро (см. «расхождение ioctl библиотек и
-модулей»).
+Unanalyzed and promising remain `0x6920`…`0x6940` and `0x6948`,
+`0x6954`, `0x6955`. They should be analyzed **from the disassembly**, not by trying them
+on the camera: trying numbers has already crashed the kernel (see "ioctl mismatch between the libraries and
+modules").
 
-## НАЙДЕНО: приёмник MIPI настраивает `mipi_init` (21.12.2026)
+## FOUND: the MIPI receiver is configured by `mipi_init` (2026-12-21)
 
-Разбор оставшихся команд ISP по дизассемблеру дал ответ. Среди 93 команд,
-которые сток шлёт на `/dev/isp`, две принадлежат функции **`mipi_init`**
+Analyzing the remaining ISP commands in the disassembly gave the answer. Among the 93 commands
+that stock sends to `/dev/isp`, two belong to the function **`mipi_init`**
 (`0x3873a0`):
 
-| ioctl | Кодировка | Размер |
+| ioctl | Encoding | Size |
 |---|---|---|
-| `0x40066955` | `_IOR('i', 85, 6)` | 6 байт |
-| `0x40036954` | `_IOR('i', 84, 3)` | 3 байта |
+| `0x40066955` | `_IOR('i', 85, 6)` | 6 bytes |
+| `0x40036954` | `_IOR('i', 84, 3)` | 3 bytes |
 
-`mipi_init` **открывает `/dev/isp` отдельно** (`open`, затем две команды, затем
-`close`) — это и есть тот второй дескриптор `/dev/isp`, который виден у живого
-стока в `/proc/PID/fd`. При отказе печатает `Mipi Device Init Failed!`.
+`mipi_init` **opens `/dev/isp` separately** (`open`, then two commands, then
+`close`) — this is that second `/dev/isp` descriptor visible in the live
+stock in `/proc/PID/fd`. On failure it prints `Mipi Device Init Failed!`.
 
-### Структура входа
+### Input structure
 
-`mipi_init(cfg)` принимает шесть слов и раскладывает их по двум буферам:
+`mipi_init(cfg)` takes six words and lays them out into two buffers:
 
 ```
-cfg+0x00 -> вторая команда, байт [1]
-cfg+0x04 -> первая команда: бит 0 в байт [1], бит 1 в байт [2]
-cfg+0x08 -> первая команда, байт [3]
-cfg+0x0c -> первая команда, байт [4]
-cfg+0x10 -> первая команда, байт [5]
-cfg+0x14 -> вторая команда, байт [2]
+cfg+0x00 -> second command, byte [1]
+cfg+0x04 -> first command: bit 0 into byte [1], bit 1 into byte [2]
+cfg+0x08 -> first command, byte [3]
+cfg+0x0c -> first command, byte [4]
+cfg+0x10 -> first command, byte [5]
+cfg+0x14 -> second command, byte [2]
 ```
 
-Байт `[0]` обоих буферов **не заполняется** — остаётся мусор со стека. Видимо,
-драйвер его не читает (обе команды `_IOR`, то есть «читать из драйвера»).
+Byte `[0]` of both buffers is **not filled in** — stack garbage remains there. Apparently
+the driver does not read it (both commands are `_IOR`, that is, "read from the driver").
 
-### Что передаёт cv2003
+### What cv2003 passes
 
-Вызов в драйвере cv2003 (`0x3860c8`) заполняет структуру так:
+The call in the cv2003 driver (`0x3860c8`) fills the structure like this:
 
 ```
 cfg[0x00] = mode_tbl[mode].byte12        (0x3860fc: ldrb [r3,#12])
 cfg[0x04] = WDR ? 1 : 0
-cfg[0x08] = 1                            (константа)
+cfg[0x08] = 1                            (constant)
 cfg[0x0c] = 0
 cfg[0x10] = WDR ? 1 : 0
 cfg[0x14] = mode_tbl[mode].byte13        (0x386134: ldrb [r3,#13])
 ```
 
-где `mode` — поле `+56` состояния cv2003 (`0x5b9200`, читается как `ldrsb`),
-а флаг WDR — поле `+16` того же состояния (его же отдаёт
-`get_sensor_attribute` на имя `"WDR"` — теперь понятно, зачем это
-единственное имя, которое знает стоковый драйвер).
+where `mode` is field `+56` of the cv2003 state (`0x5b9200`, read as `ldrsb`),
+and the WDR flag is field `+16` of the same state (it is also what
+`get_sensor_attribute` returns for the name `"WDR"` — now it is clear why this is
+the only name the stock driver knows).
 
-Таблица режимов лежит по указателю `0x7ac1bc`, запись 20 байт. Сама таблица
-в `.bss`, то есть в образе её нет — значения появляются только в работе.
+The mode table is at pointer `0x7ac1bc`, 20 bytes per entry. The table itself is
+in `.bss`, that is, it is not in the image — the values appear only at run time.
 
-Для линейного режима (WDR выключен, как у нас) структура сводится к:
+For linear mode (WDR off, as in ours) the structure reduces to:
 
 ```
 cfg = { tbl.b12, 0, 1, 0, 0, tbl.b13 }
 ```
 
-Сопоставление с живым стоком (`mipi lane: 1`, `wdr mode: OFF`, `sf vc id: 0`)
-говорит, что `tbl.byte12` — это почти наверняка **число линий MIPI**, то самое,
-что мы видим как `4` вместо `1`. Проверить это можно вызовом: подставить 1 и
-посмотреть `/proc/driver/mipi`.
+Comparison with the live stock (`mipi lane: 1`, `wdr mode: OFF`, `sf vc id: 0`)
+says that `tbl.byte12` is almost certainly the **number of MIPI lanes**, the very thing
+we see as `4` instead of `1`. This can be checked by a call: substitute 1 and
+look at `/proc/driver/mipi`.
 
-### Почему поиск шёл так долго
+### Why the search took so long
 
-Три тупиковых пути, каждый стоил времени:
+Three dead ends, each cost time:
 
-* **регистры MIPI** — их нет: карта памяти живого стока показала ровно одно
-  отображение `/dev/mem` (`0xe8400000`), приёмник настраивает драйвер;
-* **трассировка драйвера** — `modlog` для IPB/IPF на уровне 5/5 не печатает
-  ничего ни на нашем пробнике, ни на живом стоке;
-* **поиск по строкам в `isp.ko`** — строки `mipi lane`, `sf width` лежат в
-  `.rodata.str1.4`, но релокаций из `.text` на эту секцию нет вовсе (все 88
-  идут в `.rodata`), и указателей на их смещения в `.rodata` тоже нет.
+* **MIPI registers** — there are none: the memory map of the live stock showed exactly one
+  `/dev/mem` mapping (`0xe8400000`), the receiver is configured by the driver;
+* **driver tracing** — `modlog` for IPB/IPF at level 5/5 prints
+  nothing either with our probe or with a live stock;
+* **string search in `isp.ko`** — the strings `mipi lane`, `sf width` lie in
+  `.rodata.str1.4`, but there are no relocations from `.text` into this section at all (all 88
+  go into `.rodata`), and there are no pointers to their offsets in `.rodata` either.
 
-Сработало простое сопоставление номеров `ioctl` с именами функций стока по
-дизассемблеру — с него и стоило начинать.
+What worked was a simple matching of `ioctl` numbers to stock function names in the
+disassembly — that is where it was worth starting.
 
-## Регистры состояния ISP: 0x270, 0x274 и остальной список
+## ISP status registers: 0x270, 0x274 and the rest of the list
 
-Сверка срезов (`ispdump` у нас и у живого стока) дала список регистров,
-нулевых у нас и заполненных у стока: `0x010c`, `0x0270`, `0x0274`,
+A comparison of snapshots (`ispdump` with ours and with a live stock) gave a list of registers
+that are zero in ours and filled in stock: `0x010c`, `0x0270`, `0x0274`,
 `0x02a4`, `0x02cc`, `0x02e0`, `0x04a0`, `0x04a8`, `0x0604`.
 
-**Ни в один из них не пишет ни сток, ни драйвер.** Это регистры
-состояния: их наполняет само железо по мере обработки кадров. Драйвер
-только читает:
+**Neither stock nor the driver writes to any of them.** These are status
+registers: the hardware itself fills them as it processes frames. The driver
+only reads them:
 
 ```
 ispp_get_stat (isp.ko 0x128c):
-  12b4: ldr r6, [r3, #0x270]   ← читаем
+  12b4: ldr r6, [r3, #0x270]   ← read
   12c4: ldr r5, [r3, #0x274]
-  1378: str r6, [r3, r1]       ← кладём в буфер статистики по +0x60c0
-  1384: str r5, [r7, r2]       ←                            по +0x60c4
+  1378: str r6, [r3, r1]       ← put into the statistics buffer at +0x60c0
+  1384: str r5, [r7, r2]       ←                               at +0x60c4
 ```
 
-Нули в них означают лишь, что ISP не обработал ни одного кадра —
-следствие, а не причина. Заполнять их не нужно и нечем.
+Zeros in them only mean that the ISP has not processed a single frame —
+an effect, not a cause. There is no need to fill them, and nothing to fill them with.
 
-### Как проверять «незаполненный» регистр
+### How to check an "unfilled" register
 
-Искать запись в него: `str rN, [rM, #смещение]`. Если записи нет ни у
-стока, ни в драйвере — это регистр состояния.
+Look for a write to it: `str rN, [rM, #offset]`. If there is no write either in
+stock or in the driver, it is a status register.
 
-**Базу проверять обязательно.** Совпадения по смещению в `isp.ko`
-обманчивы: они принадлежат другим базам — структурам VPU
+**The base must be checked.** Offset matches in `isp.ko`
+are deceptive: they belong to other bases — VPU structures
 (`vpu_hook_interrupt`, `vpu_save_newbgmframe`, `vpu_add_ext_buf`,
-`vpu_release_ext_buf`, `vpu_hook_drv_open`, `save_chan_stream`) и
-выводу `/proc` (`v_seq_show`). Без этой проверки легко принять поле
-структуры за регистр.
+`vpu_release_ext_buf`, `vpu_hook_drv_open`, `save_chan_stream`) and
+`/proc` output (`v_seq_show`). Without this check it is easy to take a structure
+field for a register.
 
-## Сверка срезов регистров ISP: что она нашла
+## ISP register snapshot comparison: what it found
 
-Срез регистров (`ispdump`) у нас и у живого стока, сравнённый обычным
-`diff`, дал 246 расхождений. Разбор их снял число до 107 (где оба
-значения ненулевые — с 161 до 23). Найденные причины:
+A register snapshot (`ispdump`) from ours and from a live stock, compared with a plain
+`diff`, gave 246 mismatches. Analyzing them brought the number down to 107 (where both
+values are non-zero — from 161 to 23). Causes found:
 
-| причина | регистры | как обнаружена |
+| cause | registers | how it was detected |
 |---|---|---|
-| гамма со сдвигом на ячейку | `0x0690`…`0x0890` (129 шт.) | 127 из 128 совпали при сдвиге |
-| не звали `isp_core_system_reset` | `0x00f0`, `0x00f4` | по коду `0x3528fc` |
-| правка битов терялась в генераторе | `0x00e4` | `ldr -> orr #2 -> str` |
-| не писали окна статистики | `0x02ac`…`0x02d8` (8 шт.) | `setStatWinSize` `0x3646ac` |
-| не писали маску модулей | `0x0030` | `isp_common_set_ipb_module_cfg` |
-| не сбрасывали бит 3 | `0x0590` | `setSideBoundaryAndSatParam` |
+| gamma shifted by one cell | `0x0690`…`0x0890` (129 regs) | 127 of 128 matched with a shift |
+| `isp_core_system_reset` was not called | `0x00f0`, `0x00f4` | from the code `0x3528fc` |
+| a bit edit was lost in the generator | `0x00e4` | `ldr -> orr #2 -> str` |
+| statistics windows were not written | `0x02ac`…`0x02d8` (8 regs) | `setStatWinSize` `0x3646ac` |
+| module mask was not written | `0x0030` | `isp_common_set_ipb_module_cfg` |
+| bit 3 was not cleared | `0x0590` | `setSideBoundaryAndSatParam` |
 
-### Порядок полей в [0x138]
+### Field order in [0x138]
 
-**Верхние 12 бит — высота, нижние — ширина:** `(h-1) << 16 | (w-1)`.
-Подтверждено дважды: чтением регистра на камере (`0x0437077f` при
-1920×1080) и кодом `nr3d_ctrl_init` (`0x3641b8`), который перемножает оба
-поля и получает площадь кадра — ровно 2 073 600.
+**The upper 12 bits are the height, the lower ones the width:** `(h-1) << 16 | (w-1)`.
+Confirmed twice: by reading the register on the camera (`0x0437077f` at
+1920×1080) and by the code of `nr3d_ctrl_init` (`0x3641b8`), which multiplies both
+fields and gets the frame area — exactly 2 073 600.
 
-### Биты, которые ведёт железо
+### Bits driven by the hardware
 
-Запись в них не держится, хотя у стока те же биты стоят как записано:
+Writes to them do not stick, although in stock the same bits are as written:
 
-- `0x0030` биты 21–22 — пишем `0x00fedf83`, читается `0x009edf83`
-- `0x0590` биты 2–3 — пишем `0x0a`, читается `0x06`
+- `0x0030` bits 21–22 — we write `0x00fedf83`, it reads `0x009edf83`
+- `0x0590` bits 2–3 — we write `0x0a`, it reads `0x06`
 
-Значения при этом устойчивы при повторном чтении, то есть это не
-счётчики, а состояние по режиму: следствие работающего конвейера.
+The values are stable on repeated reads, that is, these are not
+counters but a mode-dependent state: a consequence of a working pipeline.
 
-### Чего сверка не объяснила
+### What the comparison did not explain
 
-Три регистра остаются различными по понятным причинам:
+Three registers remain different for understandable reasons:
 
-- `0x0114` — счётчик, меняется каждое чтение
-- `0x0570`, `0x0574` — усиления баланса белого (`isp_core_set_awb_gain`),
-  зависят от освещения
+- `0x0114` — a counter, changes on every read
+- `0x0570`, `0x0574` — white balance gains (`isp_core_set_awb_gain`),
+  depend on the lighting
 
-И два держатся в послезагрузочном `0x0007ffff`, но по базе ISP в них не
-пишет никто: `0x0018` и `0x0064`.
+And two stay at the after-boot `0x0007ffff`, yet nobody writes to them on the ISP
+base: `0x0018` and `0x0064`.
 
-### Группа 0x0004..0x0064: состояние и готовность, не настройки
+### The 0x0004..0x0064 group: status and readiness, not settings
 
-Версия, что `0x0018` и `0x0064` задаёт драйвер, проверена и **не
-подтвердилась**. Установлено:
+The theory that `0x0018` and `0x0064` are set by the driver was checked and **was not
+confirmed**. Established:
 
-- **Писать в них нельзя.** Прямая проверка `devmem` на камере: ни запись
-  единиц (подтверждение флага), ни запись нулей значения не меняют.
-- **Никто и не пишет.** Ни приложение (нет `str` по базе ISP, то есть по
-  регистру, куда грузили `[rN, #888]`), ни драйвер (`isp.ko` обращается
-  к этой области только чтением).
-- **От конвейера не зависят.** Значения одни и те же при `[0x100] = 0`
-  и при `[0x100] = 5`, то есть и со стоящим, и с запущенным конвейером.
+- **They cannot be written.** A direct `devmem` check on the camera: neither writing
+  ones (acknowledging a flag) nor writing zeros changes the values.
+- **Nobody writes them either.** Neither the application (there is no `str` on the ISP base, that is, on the
+  register into which `[rN, #888]` was loaded) nor the driver (`isp.ko` accesses
+  this area only by reading).
+- **They do not depend on the pipeline.** The values are the same with `[0x100] = 0`
+  and with `[0x100] = 5`, that is, both with the pipeline stopped and running.
 
-Прерывания драйвер ведёт через **`0x0004`**: `isp_interrupt` (0x2b0c)
-читает оттуда слово состояния, передаёт в `handle_isp_interrupt`, а тот
-записывает прочитанное обратно (0x1f68) — так флаги и снимаются.
-Обработчик разбирает биты 0, 1 и 17 (`0x20000`).
+The driver handles interrupts through **`0x0004`**: `isp_interrupt` (0x2b0c)
+reads the status word from there, passes it to `handle_isp_interrupt`, and that
+writes the value read back (0x1f68) — that is how the flags are cleared.
+The handler processes bits 0, 1 and 17 (`0x20000`).
 
-Разница со стоком объясняется тем, что у него через конвейер **шли
-кадры**: у нас во всей группе «все биты взведены» (`0x1fff`, `0x7ffff`),
-у стока — выборочные подмножества (бит 11 в `0x0018`; биты 0..7 и 15 в
-`0x0064`). Это показание готовности ступеней конвейера, то есть
-следствие идущего потока, а не его условие.
+The difference from stock is explained by the fact that in stock **frames were going**
+through the pipeline: in ours the whole group has "all bits set" (`0x1fff`, `0x7ffff`),
+in stock selective subsets (bit 11 in `0x0018`; bits 0..7 and 15 in
+`0x0064`). This is a readiness indication of the pipeline stages, that is,
+a consequence of a flowing stream, not its condition.
 
-Пара `0x0008` = `0x07ffffff` и `0x0010` = `0x0003ffff` совпадает со
-стоком — это, по-видимому, константы разрядности.
+The pair `0x0008` = `0x07ffffff` and `0x0010` = `0x0003ffff` matches
+stock — these are apparently bit width constants.
 
-## Сверка порядка обращений к ISP со стоком
+## Comparing the order of ISP accesses with stock
 
-Полная цепочка стока (`_media_driver_config`, зовёт по порядку):
+The full stock chain (`_media_driver_config`, calls in order):
 
-| шаг | что внутри |
+| step | what is inside |
 |---|---|
 | `API_ISP_MemInit` | `isp_core_set_mode`, `set_frame_max_size`, `get_buf_size`, `buffer_malloc_withname`, `isp_stat_buff_init` |
-| `API_ISP_SensorRegCb` | регистрация методов сенсора |
-| `API_ISP_SensorInit` | подъём сенсора |
+| `API_ISP_SensorRegCb` | registration of the sensor methods |
+| `API_ISP_SensorInit` | sensor bring-up |
 | `API_ISP_SetSensorFmt` | `isp_core_set_sensor_fmt`, `get_sensor_vi_attr`, **`API_ISP_SetViAttr`** |
 | `API_ISP_Init` | `GetViAttr`, `set_mode`, **`isp_core_init`**, `get_param_addr` |
-| `API_ISP_SensorKick` | запуск потока |
+| `API_ISP_SensorKick` | stream start |
 
-А сам `isp_core_init` (0x355f0c) зовёт по порядку: `ioctl`, `isp_mmap`,
+And `isp_core_init` itself (0x355f0c) calls in order: `ioctl`, `isp_mmap`,
 `isp_core_get_buf_size`, **`isp_core_system_reset`**, `common_init`,
 `isp_core_set_init_flag`, **`isp_startup`**, `isp_module_bypass`,
 `stat_init`, `Fifo_Init`.
 
-### Шаги, которых мы не делаем, — и почему это неважно
+### Steps we do not do — and why it does not matter
 
-Проверены все; признак работы с регистрами — **двойное разыменование**
-(`+0x1000`, затем `ldr [rN, #888]` = `+0x378`), в отличие от работы со
-структурой, где разыменование одно:
+All were checked; the sign of register access is a **double dereference**
+(`+0x1000`, then `ldr [rN, #888]` = `+0x378`), unlike access to a
+structure, where there is a single dereference:
 
-- `common_init`, `stat_init`, `isp_stat_buff_init` — только `malloc` и
-  указатели в структуре;
-- `isp_core_set_mode` — пишет тройки в `+0x580`/`+0x5a8`/`+0x5d0`
-  **структуры**, не регистров (по срезу эти регистры совпадают со стоком
-  и троек не содержат);
-- `isp_core_set_sensor_fmt`, `isp_core_kick_sensor` — переход на метод
-  сенсора (`bx r3`);
-- `isp_core_get_sensor_vi_attr` — чтение структуры настроек;
-- `isp_module_bypass` — **единственный**, кто пишет регистр: бит 10 в
-  `0x02c`, и только при нулевом первом аргументе. У стока этот бит
-  сброшен, значит вызов ушёл по ветке `bne` без записи.
+- `common_init`, `stat_init`, `isp_stat_buff_init` — only `malloc` and
+  pointers in a structure;
+- `isp_core_set_mode` — writes triples into `+0x580`/`+0x5a8`/`+0x5d0` of the
+  **structure**, not of the registers (according to the snapshot these registers match stock
+  and contain no triples);
+- `isp_core_set_sensor_fmt`, `isp_core_kick_sensor` — a jump to the sensor
+  method (`bx r3`);
+- `isp_core_get_sensor_vi_attr` — reading the settings structure;
+- `isp_module_bypass` — the **only one** that writes a register: bit 10 in
+  `0x02c`, and only when the first argument is zero. In stock this bit
+  is cleared, so the call went down the `bne` branch without writing.
 
-### Расхождения в порядке
+### Differences in order
 
-- **Буферы.** Сток выделяет их первым шагом (`MemInit`), мы — после
-  заливки таблиц и геометрии. Безразлично: при заливке таблиц
-  `isp_core_init` о буферах не знает, а `isp_stat_buff_init` регистров не
-  трогает.
-- **VPSS `SetViAttr`.** Сток зовёт его внутри `SetSensorFmt`, то есть
-  **до** `isp_core_init`; мы — после буферов. Размеры он берёт из
-  структуры настроек сенсора, регистров не трогает.
+- **Buffers.** Stock allocates them as the first step (`MemInit`), we after
+  uploading the tables and geometry. It does not matter: during the table upload
+  `isp_core_init` does not know about buffers, and `isp_stat_buff_init` does not touch
+  registers.
+- **VPSS `SetViAttr`.** Stock calls it inside `SetSensorFmt`, that is,
+  **before** `isp_core_init`; we after the buffers. It takes the sizes from
+  the sensor settings structure and does not touch registers.
 
-## Кадры доходят до ISP: дело в переполнении входа
+## Frames reach the ISP: the problem is input overflow
 
-Счётчики, которые я смотрел всё это время (`ISPP PIC_START Count`), —
-**текущие**, и драйвер обнуляет их при каждом сбросе. Поэтому они почти
-всегда нули. Итог виден ниже по тому же `/proc/driver/isp`:
+The counters I had been looking at all this time (`ISPP PIC_START Count`) are
+**current** ones, and the driver zeroes them on every reset. That is why they are almost
+always zero. The total is visible below in the same `/proc/driver/isp`:
 
 ```
 HISTORY TOTAL COUNT:
@@ -2009,85 +2013,85 @@ ISP Reset Type Count:
     Vi Overflow Count:            2016
 ```
 
-Значит **кадры до ISP доходят и обработка начинается** — 2022 раза.
-Завершилась она 6 раз, остальные 2016 кончились переполнением входа
-(`Vi Overflow`), после каждого драйвер делает программный сброс ISP и
-обнуляет текущие счётчики.
+So **frames do reach the ISP and processing begins** — 2022 times.
+It completed 6 times, the other 2016 ended in input overflow
+(`Vi Overflow`), after each of which the driver does a software reset of the ISP and
+zeroes the current counters.
 
-Шесть завершённых кадров — те, что прошли до первого переполнения.
+The six completed frames are those that got through before the first overflow.
 
-То есть вход живой, а узкое место — в вывозе данных: ISP не успевает
-отдавать обработанное, приёмник переполняется. Искать надо не в
-настройках входа и не в геометрии (они совпадают со стоком), а в тракте
-вывода: VPSS-канал, адреса буферов записи, прерывания завершения.
+That is, the input is alive, and the bottleneck is in moving data out: the ISP cannot keep up
+handing over what it has processed, and the receiver overflows. The place to look is not the
+input settings or the geometry (they match stock) but the output
+pipeline: the VPSS channel, write buffer addresses, completion interrupts.
 
-`Detect frame size: 6349x0` при этом объясняется так же: поле заполняется
-по завершении кадра, а завершений почти нет.
+`Detect frame size: 6349x0` is explained the same way: the field is filled
+on frame completion, and there are almost no completions.
 
-## Отладка через /proc/driver/isp
+## Debugging via /proc/driver/isp
 
-У драйвера есть своя справка: `echo help > /proc/driver/isp`, ответ
-уходит в `dmesg`. Полезные команды:
+The driver has its own help: `echo help > /proc/driver/isp`, the answer
+goes to `dmesg`. Useful commands:
 
-| команда | что делает |
+| command | what it does |
 |---|---|
-| `info` | обновляет счётчики, читать потом `cat /proc/driver/isp` |
-| `addr` | адреса модулей ISP |
-| `mod` | какие модули включены в железе |
-| `rst` | сбросить ISP вручную |
-| `autoreset_[on/off]` | **выключить автосброс по переполнению** |
-| `colorbar_[fps]` | встроенный генератор картинки; `colorbar_0` — выключить |
-| `trace_[on/off]` | трассировка функций ISP |
+| `info` | updates the counters, read them afterwards with `cat /proc/driver/isp` |
+| `addr` | ISP module addresses |
+| `mod` | which modules are enabled in hardware |
+| `rst` | reset the ISP manually |
+| `autoreset_[on/off]` | **turn off the auto-reset on overflow** |
+| `colorbar_[fps]` | built-in picture generator; `colorbar_0` turns it off |
+| `trace_[on/off]` | ISP function tracing |
 
-`colorbar` и `nr3d` действуют только до инициализации системы (так прямо
-написано в справке).
+`colorbar` and `nr3d` work only before system initialization (the help says so
+outright).
 
-Ответ на `info`/`addr`/`mod` в журнал **не печатается** — команда лишь
-обновляет содержимое самого `/proc/driver/isp`, который надо прочитать
-следом.
+The answer to `info`/`addr`/`mod` is **not printed** to the log — the command only
+updates the contents of `/proc/driver/isp` itself, which must then
+be read.
 
-### Что установлено опытом
+### What was established by experiment
 
-- **Без кадров переполнений нет.** Прогон `--no-sensor` (конвейер не
-  пускается): все счётчики нули, включая `Vi Overflow`.
-- **Переполнения приходят с кадрами сенсора.** При обычном прогоне на
-  5365 начатых кадров — 5353 переполнения и 5358 сбросов; соотношение
-  устойчиво между запусками.
-- **Завершается около дюжины кадров.** 12 из 5365 — те, что успевают
-  пройти до первого переполнения; дальше ISP сбрасывается по кругу.
+- **Without frames there are no overflows.** A `--no-sensor` run (the pipeline is not
+  started): all counters are zero, including `Vi Overflow`.
+- **Overflows come with sensor frames.** In a normal run, for
+  5365 started frames there are 5353 overflows and 5358 resets; the ratio
+  is stable between runs.
+- **About a dozen frames complete.** 12 of 5365 are those that manage to
+  get through before the first overflow; after that the ISP resets in a loop.
 
-### Чего проверить не удалось
+### What could not be checked
 
-Отделить вход от вывода встроенным генератором не вышло: `colorbar`
-требует работающего конвейера, а единственный ключ, убирающий сенсор
-(`--no-sensor`), выходит до пуска конвейера. Нужен отдельный режим
-«пуск без сенсора», которого в пробнике пока нет.
+Separating the input from the output with the built-in generator did not work out: `colorbar`
+requires a running pipeline, and the only option that removes the sensor
+(`--no-sensor`) exits before the pipeline is started. A separate
+"start without sensor" mode is needed, which the probe does not have yet.
 
-## autoreset_off: ISP видит картинку правильно
+## autoreset_off: the ISP sees the picture correctly
 
-`echo autoreset_off > /proc/driver/isp` на работающем пробнике — и
-показания сразу сошлись с эталоном стока:
+`echo autoreset_off > /proc/driver/isp` with the probe running — and
+the readings immediately matched the stock reference:
 
-| | до | после | у стока |
+| | before | after | in stock |
 |---|---|---|---|
 | `Detect frame size` | `6348x0` | **`6348x1350`** | `6348x1350` |
 | `Detect input size` | `0x0` | **`1920x1080`** | `1920x1080` |
 
-То есть **вход настроен верно**, а нули в этих полях были следствием
-бесконечных сбросов: драйвер сбрасывал ISP по переполнению раньше, чем
-тот успевал дозаполнить поля.
+That is, **the input is configured correctly**, and the zeros in these fields were a consequence of
+endless resets: the driver reset the ISP on overflow before
+it could finish filling in the fields.
 
-Это снимает все прежние версии о неверной геометрии и настройках входа:
-ISP распознаёт кадр 1920x1080 и полный размер 6348x1350 точно как сток.
+This removes all previous theories about wrong geometry and input settings:
+the ISP recognizes a 1920x1080 frame and the full size 6348x1350 exactly like stock.
 
-Остаётся само переполнение: `ISPP OVERFLOW Total` растёт лавинообразно
-(миллион за несколько секунд, когда сбросы выключены), а завершается
-по-прежнему лишь пара кадров. Значит ISP обрабатывает кадр, но готовый
-результат никто не забирает — и переполняется выход.
+The overflow itself remains: `ISPP OVERFLOW Total` grows like an avalanche
+(a million in a few seconds with resets turned off), while still only
+a couple of frames complete. So the ISP processes a frame, but nobody takes the finished
+result — and the output overflows.
 
-## Назначение кусков пула: драйвер называет их сам
+## Purpose of the pool pieces: the driver names them itself
 
-`echo addr > /proc/driver/isp`, затем `cat /proc/driver/isp`:
+`echo addr > /proc/driver/isp`, then `cat /proc/driver/isp`:
 
 ```
 MEM ADDR:
@@ -2101,84 +2105,84 @@ MEM ADDR:
     DRC STAT BUF  :ADDR = 0xa285f400
 ```
 
-Адреса сошлись с нашей раскладкой до байта, но **назначение кусков иное**,
-чем я думал:
+The addresses matched our layout to the byte, but **the purpose of the pieces is different**
+from what I thought:
 
-| смещение | я считал | на деле |
+| offset | what I assumed | what it really is |
 |---|---|---|
-| `+0x000200` | под регистр `0x524` | ISPP STAT |
-| `+0x012500` | под `0x2f4` | NR3D STAT BUF |
-| `+0x017500` | **буфер кадра** | **NR3D BUFF0** (шумоподавитель) |
-| `+0x290200` | под `0x304` | NR3D COF BUFF0 |
-| `+0x2df400` | под `0x644` | DRC STAT BUF |
+| `+0x000200` | for register `0x524` | ISPP STAT |
+| `+0x012500` | for `0x2f4` | NR3D STAT BUF |
+| `+0x017500` | **frame buffer** | **NR3D BUFF0** (noise reducer) |
+| `+0x290200` | for `0x304` | NR3D COF BUFF0 |
+| `+0x2df400` | for `0x644` | DRC STAT BUF |
 
-То есть весь пул уходит под статистику и шумоподавление, а **буфера
-кадра в нём нет**: готовый кадр ISP пишет не сюда. Это согласуется с
-тем, что переполняется именно выход.
+That is, the whole pool goes to statistics and noise reduction, and **there is no output frame
+buffer in it**: the ISP writes the finished frame elsewhere. This is consistent with
+it being the output that overflows.
 
-`DRV REG: ADDR = 0x0` — регистры драйвера не отображены; `ISPF STAT`
-содержит `0x278d0`, то есть размер, а не адрес.
+`DRV REG: ADDR = 0x0` — the driver registers are not mapped; `ISPF STAT`
+contains `0x278d0`, that is, a size, not an address.
 
-## Тракт вывода: кадр забирает кольцевой буфер кодировщика
+## Output pipeline: the frame is taken by the encoder ring buffer
 
-Цепочка от прерывания ISP до потребителя кадра (всё в `isp.ko`):
+The chain from the ISP interrupt to the frame consumer (all in `isp.ko`):
 
 ```
 isp_interrupt (0x2b0c)
-  читает слово состояния по [база+4]  <- регистр 0x0004
+  reads the status word at [base+4]  <- register 0x0004
   handle_isp_interrupt (0x1f28)
-    пишет прочитанное обратно в 0x0004 (подтверждение)
-    бит 1 -> ветка нормального кадра (0x20f4):
-        triBuf_switch_in    тройная буферизация в памяти драйвера
-        ispf_get_stat       сбор статистики
+    writes the value read back into 0x0004 (acknowledgement)
+    bit 1 -> normal frame branch (0x20f4):
+        triBuf_switch_in    triple buffering in driver memory
+        ispf_get_stat       statistics collection
         __wake_up
         vpu_hook_interrupt (0x1268c)
-            [+0x104] == 0 -> ВЫХОД, кадр никуда не уходит
+            [+0x104] == 0 -> EXIT, the frame goes nowhere
             check_chan_status (0xc0d4):
-                vpu_reg_query_chn_en — биты 20/21/22 регистра 0x030
-                                       (каналы 0/1/2 VPU)
-                [+0x284] от vpu_set_chn_attr
-                [+0x318] от vpu_set_chn_attr, снимает vpu_freeze_video
-                [+0x4e4] от vpu_open_chn
+                vpu_reg_query_chn_en — bits 20/21/22 of register 0x030
+                                       (VPU channels 0/1/2)
+                [+0x284] from vpu_set_chn_attr
+                [+0x318] from vpu_set_chn_attr, cleared by vpu_freeze_video
+                [+0x4e4] from vpu_open_chn
 ```
 
-Проверка каналов объяснила то, что раньше выглядело загадкой: **`0x030`
-не принимал биты 21–22** не потому, что их ведёт железо, а потому что это
-биты включения каналов 1 и 2, которых пробник не открывает. Бит 20
-(канал 0) стоит как надо.
+Checking the channels explained what had looked like a riddle: **`0x030`
+did not accept bits 21–22** not because the hardware drives them but because these are
+the enable bits of channels 1 and 2, which the probe does not open. Bit 20
+(channel 0) is set as it should be.
 
-Готовый кадр ISP пишет в **кольцевой буфер** (`vpu_loopbuf_*`):
-`vpu_set_chn_size_and_vomode` его настраивает (зовётся из
-`vpu_set_chn_attr`, то есть у нас настраивается), запись разрешается
-битами 4–5 регистра `+0x18` этого буфера, а запускается
-`vpu_loopbuf_trigger_wr` из `vpu_kickoff_by_isp`.
+The ISP writes the finished frame into a **ring buffer** (`vpu_loopbuf_*`):
+`vpu_set_chn_size_and_vomode` configures it (called from
+`vpu_set_chn_attr`, so in our case it is configured), writing is enabled
+by bits 4–5 of register `+0x18` of this buffer, and it is started by
+`vpu_loopbuf_trigger_wr` from `vpu_kickoff_by_isp`.
 
-**Кольцевой буфер обслуживает кодировщик, не VPSS.** В `/proc/kallsyms`
-все `*_loopbuf_*` принадлежат модулям `enc` и `jpeg`
-(`hhe_loopbuf_drop`, `jpeg_loopbuf_start`, `jpeg_reset_for_loopbuf`), а
-`lsmod` показывает у обоих нулевой счётчик использования: кодировщик не
-запущен.
+**The ring buffer serves the encoder, not VPSS.** In `/proc/kallsyms`
+all `*_loopbuf_*` belong to the modules `enc` and `jpeg`
+(`hhe_loopbuf_drop`, `jpeg_loopbuf_start`, `jpeg_reset_for_loopbuf`), and
+`lsmod` shows a zero use count for both: the encoder is not
+running.
 
-Отсюда рабочая версия: ISP обрабатывает кадр и кладёт его в кольцевой
-буфер, но забирать оттуда некому — канал кодировщика не создан, — буфер
-переполняется, и драйвер сбрасывает ISP. Это согласуется со всем, что
-намерено: вход верен (`Detect input size: 1920x1080`), обработка
-начинается (5365 раз), а завершается лишь дюжина кадров.
+Hence the working theory: the ISP processes a frame and puts it into the ring
+buffer, but there is nobody to take it from there — the encoder channel is not created — the buffer
+overflows, and the driver resets the ISP. This is consistent with everything that was
+measured: the input is correct (`Detect input size: 1920x1080`), processing
+begins (5365 times), yet only a dozen frames complete.
 
-## ISP пишет кадр в буфер: картинка есть
+## The ISP writes a frame into the buffer: there is a picture
 
-Адреса вывода канала 0 лежат в регистрах VPU `0x1350`/`0x1354`
-(`vpu_set_chn_addr`, 0x145e4: канал 0 -> `0x1340+0x10` и `+0x14`,
-канал 1 -> `+0x1c`/`+0x20`). На работающем пробнике там:
+The channel 0 output addresses are in the VPU registers `0x1350`/`0x1354`
+(`vpu_set_chn_addr`, 0x145e4: channel 0 -> `0x1340+0x10` and `+0x14`,
+channel 1 -> `+0x1c`/`+0x20`). With the probe running they hold:
 
 ```
-1350 a2888000   <- ровно vpu-ch-0 из нашего журнала
-1354 a2a86000   <- цветность, смещение 0x1fe000 (кадр 1920x1088)
-1358 07800780   <- шаг строки 1920 по обеим плоскостям
+1350 a2888000   <- exactly vpu-ch-0 from our log
+1354 a2a86000   <- chroma, offset 0x1fe000 (frame 1920x1088)
+1358 07800780   <- line stride 1920 for both planes
 ```
 
-Раскладка верна целиком. А чтение самого буфера показало **настоящие
-данные изображения**:
+The layout is correct as a whole. And reading the buffer itself showed **real
+image data**:
 
 ```
 0xa2888000 = 0xF1F1F2F1
@@ -2187,39 +2191,39 @@ isp_interrupt (0x2b0c)
 0xa2900000 = 0xF6F7F7F7
 ```
 
-Соседние байты близки — это картинка, а не мусор. **ISP обрабатывает
-кадр и записывает его в буфер канала.**
+Neighboring bytes are close — this is a picture, not garbage. **The ISP processes
+a frame and writes it into the channel buffer.**
 
-Но содержимое **не обновляется**: три чтения подряд с паузой в 2 с дают
-одно и то же значение. Кадр записан один раз и застыл — ровно как
-говорят счётчики (`PIC_END Total` = 2 при тысячах `PIC_START`).
+But the contents **are not updated**: three reads in a row with a 2 s pause give
+the same value. The frame was written once and froze — exactly as
+the counters say (`PIC_END Total` = 2 against thousands of `PIC_START`).
 
-### Режим вывода
+### Output mode
 
-`vpu_set_chn_output` (0x13308) ветвится по полю `+0x28c` структуры
-канала:
+`vpu_set_chn_output` (0x13308) branches on field `+0x28c` of the channel
+structure:
 
-- **0** — обычный буфер: адреса считаются (`vpu_calc_cdata_offset`,
-  `calc_output_ystride`, `calc_output_cstride`) и пишутся
-  `vpu_set_chn_addr`. Это наш случай, и он работает;
-- **не 0** — кольцевой буфер (`vpu_get_lpbuf_fake_base`), механизм
-  кодировщика.
+- **0** — an ordinary buffer: the addresses are computed (`vpu_calc_cdata_offset`,
+  `calc_output_ystride`, `calc_output_cstride`) and written by
+  `vpu_set_chn_addr`. This is our case, and it works;
+- **not 0** — a ring buffer (`vpu_get_lpbuf_fake_base`), a mechanism of the
+  encoder.
 
-Поле задаёт `vpu_create_channel` (0xdb28) из аргумента создания канала;
-при нуле не пишется вовсе. Значит кольцевой буфер и кодировщик для
-получения кадра **не нужны** — прежняя версия об этом неверна.
+The field is set by `vpu_create_channel` (0xdb28) from the channel creation argument;
+when zero it is not written at all. So the ring buffer and the encoder are **not needed**
+to obtain a frame — the previous theory about this is wrong.
 
-## Переполнение: кадр никто не забирает
+## Overflow: nobody takes the frame
 
-Переполнение — **бит 2 слова состояния `0x0004`**. Ветка в
-`handle_isp_interrupt` (0x2468) наращивает счётчики `+0x294` и `+0x348`
-(`ISPP OVERFLOW Total`), а затем, при трёх условиях, вызывает
+The overflow is **bit 2 of the status word `0x0004`**. The branch in
+`handle_isp_interrupt` (0x2468) increments the counters `+0x294` and `+0x348`
+(`ISPP OVERFLOW Total`), and then, under three conditions, calls
 `vpu_hook_reset`.
 
-Карта счётчиков в структуре драйвера (сверено с порядком строк
+Map of the counters in the driver structure (checked against the order of lines
 `/proc/driver/isp`):
 
-| смещение | счётчик |
+| offset | counter |
 |---|---|
 | `+0x33c` | ISPP PIC_START Total |
 | `+0x338` | ISPP PIC_END Total |
@@ -2230,175 +2234,175 @@ isp_interrupt (0x2b0c)
 | `+0x354` | ISP Soft Reset Total |
 | `+0x35c` | Vi Overflow Count |
 
-Порядок снят с самого печатающего кода (`0x2f48`..`0x3014`): он читает
-счётчики в последовательности `0x34c`, `0x354`, затем после заголовка
+The order was taken from the printing code itself (`0x2f48`..`0x3014`): it reads
+the counters in the sequence `0x34c`, `0x354`, then after the header
 `HISTORY TOTAL COUNT` — `0x33c`, `0x338`, `0x344`, `0x340`, `0x348`.
-Сопоставление с порядком строк в `/proc/driver/isp` даёт таблицу выше.
+Matching this with the order of lines in `/proc/driver/isp` gives the table above.
 
-Прежняя моя запись путала `+0x338` и `+0x33c` местами: я сопоставлял
-по возрастанию смещения, а печать идёт не по нему.
+My earlier record had `+0x338` and `+0x33c` swapped: I matched them
+by increasing offset, but the printing does not follow it.
 
-Автосброс включается параметром ядра (`isp_parse_cmdline` пишет в
-`+0xba0`), у нас в `/proc/cmdline` его нет — значит действует умолчание.
+The auto-reset is enabled by a kernel parameter (`isp_parse_cmdline` writes into
+`+0xba0`), we do not have it in `/proc/cmdline` — so the default applies.
 
-### Кто должен забирать кадр
+### Who is supposed to take the frame
 
-`vpu_get_chn_frame` и `vpu_unlock_chan_buffer` вызываются **только через
-ioctl**, то есть из пользовательской программы. Номера сняты с
-библиотеки:
+`vpu_get_chn_frame` and `vpu_unlock_chan_buffer` are called **only through
+ioctl**, that is, from a user program. The numbers were taken from the
+library:
 
-| команда | номер | размер |
+| command | number | size |
 |---|---|---|
-| `FH_VPSS_GetChnFrame_Ex` (0x333e90) | `0xc0686970` | nr=112, 104 б |
-| `FH_VPSS_UnlockChnFrameAdv` (0x334518) | `0xc0086976` | nr=118, 8 б |
+| `FH_VPSS_GetChnFrame_Ex` (0x333e90) | `0xc0686970` | nr=112, 104 B |
+| `FH_VPSS_UnlockChnFrameAdv` (0x334518) | `0xc0086976` | nr=118, 8 B |
 
-Раскладка запроса: `+0x00` — канал, `+0x58` — время ожидания в мс
-(сток шлёт 1000), `+0x5c` — ноль. Ответ железо кладёт в тот же буфер;
-индекс буфера в `+0x08`, его же возвращают в `UnlockChnFrameAdv`.
+Request layout: `+0x00` — channel, `+0x58` — timeout in ms
+(stock sends 1000), `+0x5c` — zero. The hardware puts the answer into the same buffer;
+the buffer index is at `+0x08`, and it is what is returned in `UnlockChnFrameAdv`.
 
-Размер драйвер ждёт тот же — 104 байта (`arm_copy_from_user` по 0xb200),
-так что расхождения версий здесь нет.
+The driver expects the same size — 104 bytes (`arm_copy_from_user` at 0xb200),
+so there is no version mismatch here.
 
-### Чего не хватает
+### What is missing
 
-Вызов возвращает `EINVAL`. Разбор `vpu_get_chn_frame` (0xfa10) показал
-три условия, и одно из них объясняет отказ: поле **`+0x280`** структуры
-канала заполняет `vpu_create_channel`, а не `set_chn_attr` и не
-`open_chn`. То есть помимо шагов, которые мы делаем, нужен **отдельный
-шаг создания канала** — его буфер 24 байта (`arm_copy_from_user` по
+The call returns `EINVAL`. Analysis of `vpu_get_chn_frame` (0xfa10) showed
+three conditions, and one of them explains the refusal: field **`+0x280`** of the channel
+structure is filled by `vpu_create_channel`, not by `set_chn_attr` and not by
+`open_chn`. That is, besides the steps we do, a **separate
+channel creation step** is needed — its buffer is 24 bytes (`arm_copy_from_user` at
 0xadfc).
 
-Остальные условия выполнены: `+0x284` ставит `vpu_set_chn_attr` (зовём),
-включённость канала 0 подтверждена битом 20 регистра `0x030`.
+The other conditions are met: `+0x284` is set by `vpu_set_chn_attr` (we call it),
+channel 0 being enabled is confirmed by bit 20 of register `0x030`.
 
-### get_chn_frame: никакого EINVAL не было
+### get_chn_frame: there was no EINVAL at all
 
-**`EINVAL` оказался моей ошибкой в отчёте, а не ответом драйвера.**
-Обёртка печатала `strerror(errno)`, не проверив, что `errno` вообще
-выставлен. Драйвер возвращает коды MPP (`0x8009xxxx`) прямо из `ioctl`,
-а такое значение не помещается в `errno`: ядро отдаёт его как
-положительный результат, `errno` остаётся от прошлого вызова. Печать
-`ioctl` вернул -2146877430 (0x8009400a), errno 0 (не выставлен)` сразу
-закрыла вопрос.
+**`EINVAL` turned out to be my reporting error, not the driver's answer.**
+The wrapper printed `strerror(errno)` without checking that `errno` had been
+set at all. The driver returns MPP codes (`0x8009xxxx`) straight from `ioctl`,
+and such a value does not fit into `errno`: the kernel passes it as a
+positive result, and `errno` is left over from a previous call. Printing
+`ioctl` returned -2146877430 (0x8009400a), errno 0 (not set)` immediately
+settled the question.
 
-Теперь обёртка `vpss_ioctl` печатает и сырой код возврата, и `errno`
-по отдельности — иначе любой код MPP читается как случайный `errno`.
+Now the `vpss_ioctl` wrapper prints both the raw return code and `errno`
+separately — otherwise any MPP code reads as a random `errno`.
 
-**`0x8009400a` — это истечение времени ожидания**, а не отказ в разборе
-запроса. Возвращается в `vpu_get_chn_frame` по адресу `0xfc54`, после
-`finish_wait`, когда счётчик попыток `r6` дошёл до нуля. Счётчик
-получается делением времени ожидания на 10 (`smull` с `0x66666667`
-в прологе). То есть вызов правилен, команда и раскладка верны,
-драйвер честно ждал и кадра не дождался.
+**`0x8009400a` is a timeout**, not a refusal to parse the
+request. It is returned in `vpu_get_chn_frame` at address `0xfc54`, after
+`finish_wait`, when the retry counter `r6` has reached zero. The counter
+is obtained by dividing the timeout by 10 (`smull` with `0x66666667`
+in the prologue). That is, the call is correct, the command and layout are right,
+the driver honestly waited and got no frame.
 
-Прежние версии об отказе проверены и отброшены:
+The previous theories about the refusal were checked and discarded:
 
-- **размер буфера** — драйвер ждёт ровно 104 байта
-  (`arm_copy_from_user` по 0xb200), столько библиотека и шлёт;
-- **расхождение версий** — его здесь нет, размеры сходятся;
-- **устройство** — дескриптор библиотека берёт из той же глобальной
-  переменной, что и для `SetChnAttr`, который проходит;
-- **раскладка запроса** — индексы в буфере перепроверены
-  (`arg[0]`, `arg[22]`, `arg[23]` дают `+0x00`, `+0x58`, `+0x5c`);
-- **проверка перед копированием** (0xb1c4..0xb1e8) — это обычный
-  `access_ok`, он проходит.
+- **buffer size** — the driver expects exactly 104 bytes
+  (`arm_copy_from_user` at 0xb200), and that is what the library sends;
+- **version mismatch** — there is none here, the sizes agree;
+- **device** — the library takes the descriptor from the same global
+  variable as for `SetChnAttr`, which succeeds;
+- **request layout** — the indices in the buffer were rechecked
+  (`arg[0]`, `arg[22]`, `arg[23]` give `+0x00`, `+0x58`, `+0x5c`);
+- **the check before copying** (0xb1c4..0xb1e8) is an ordinary
+  `access_ok`, it passes.
 
-### Версия с номером группы: не подтвердилась
+### The group number theory: not confirmed
 
-`vpu_get_chn_frame` (0xfa10) действительно принимает номер группы в
-`r0`, а канал читает из первого слова буфера (`ldr r6, [r1]`). Но в
-группу «не ту» вызов не уходит: перед `bl fa10` (0xb228) регистр `r0`
-никто не задаёт заново — последняя запись в него это `add r0, sp, #16`
-(0xb208), адрес приёмного буфера для `arm_copy_from_user`, а сам
-`arm_copy_from_user` возвращает в `r0` число нескопированных байт,
-то есть **ноль при успехе**. Значит группа всегда 0, и это верно.
+`vpu_get_chn_frame` (0xfa10) does take the group number in
+`r0`, and reads the channel from the first word of the buffer (`ldr r6, [r1]`). But the call
+does not go to the "wrong" group: before `bl fa10` (0xb228) nobody
+sets register `r0` anew — the last write to it is `add r0, sp, #16`
+(0xb208), the address of the receiving buffer for `arm_copy_from_user`, and
+`arm_copy_from_user` itself returns in `r0` the number of bytes not copied,
+that is, **zero on success**. So the group is always 0, and that is right.
 
-Разбор пути вызова заодно показал, что `EINVAL` неоткуда взяться:
+Analyzing the call path also showed that `EINVAL` has nowhere to come from:
 
-- диспетчер `isp_ioctl` сличает полное слово команды и при
-  несовпадении отдаёт всё в `vpu_hook_drv_ioctl` (0x56f0), ничего
-  не меняя; возврат проходит насквозь (`mov r0, r5` в 0x4a20);
-- ветка нашей команды найдена: `cmp r4, #0xc0686970` → `beq b1c0`
-  (0x92d8), то есть номер команды верен;
-- отказы на этом пути — `0x80094006` (0xb38c, нулевой указатель) и
-  `-14 EFAULT` (0xbb6c, недоступная память); внутри
+- the `isp_ioctl` dispatcher compares the full command word and on
+  mismatch hands everything to `vpu_hook_drv_ioctl` (0x56f0) without
+  changing anything; the return value passes straight through (`mov r0, r5` at 0x4a20);
+- the branch of our command was found: `cmp r4, #0xc0686970` → `beq b1c0`
+  (0x92d8), so the command number is right;
+- the failures on this path are `0x80094006` (0xb38c, null pointer) and
+  `-14 EFAULT` (0xbb6c, inaccessible memory); inside
   `vpu_get_chn_frame` — `0x80094008`, `0x80094081`, `0x80094087`.
-  Кода `-22` нет нигде.
+  There is no code `-22` anywhere.
 
-### Кадр публикует прерывание IPF PIC_START
+### The frame is published by the IPF PIC_START interrupt
 
-Ожидание в `vpu_get_chn_frame` висит на поле `[r4+0x18c]` — признаке
-готового кадра для канала (0xfacc). Выставляет его единственное место:
-`vpu_hook_interrupt` по адресу `0x129cc`, сразу после
-`save_chan_stream`, и тут же будит ожидающих (`__wake_up`, 0x129d8).
+The wait in `vpu_get_chn_frame` hangs on field `[r4+0x18c]` — the flag of a
+ready frame for the channel (0xfacc). Only one place sets it:
+`vpu_hook_interrupt` at address `0x129cc`, right after
+`save_chan_stream`, and it immediately wakes the waiters (`__wake_up`, 0x129d8).
 
-`vpu_hook_interrupt` вызывается только из `handle_isp_interrupt`,
-дважды (0x2008 и 0x2194). Первый вызов стоит в ветке, которая
-наращивает `+0x290` и `+0x344`, то есть **IPF PIC_START**.
+`vpu_hook_interrupt` is called only from `handle_isp_interrupt`,
+twice (0x2008 and 0x2194). The first call is in the branch that
+increments `+0x290` and `+0x344`, that is, **IPF PIC_START**.
 
-Отсюда прямое следствие: сколько раз сработал `IPF PIC_START`, столько
-кадров и опубликовано. У нас этот счётчик равен **2** при двух
-выделенных буферах — конвейер заполнил оба и встал.
+The direct consequence: as many times as `IPF PIC_START` fired, that many
+frames were published. In ours this counter is **2** with two
+allocated buffers — the pipeline filled both and stalled.
 
-Гейты перед публикацией проверены и к делу не относятся:
+The gates before publication were checked and are not relevant:
 
-- `[r6+0x4e0] >= [r6+0x1f8]` — порог интервала кадров; `vpu_set_chn_size`
-  (0x131b4) ставит его в **1**, то есть он проходит на каждом кадре;
-- `check_chan_size` (0x111dc) при несовпадении размеров возвращает
-  `0x80094087` — значение положительное, так что проверка
-  `cmp r0, r7 / blt` его не ловит и кадр не отбрасывает.
+- `[r6+0x4e0] >= [r6+0x1f8]` — the frame interval threshold; `vpu_set_chn_size`
+  (0x131b4) sets it to **1**, so it passes on every frame;
+- `check_chan_size` (0x111dc) returns
+  `0x80094087` on a size mismatch — a positive value, so the
+  `cmp r0, r7 / blt` check does not catch it and does not drop the frame.
 
-Соответствие команд и обработчиков драйвера (по размеру буфера в
-`arm_copy_from_user` рядом с вызовом):
+Correspondence of commands and driver handlers (by the buffer size in
+`arm_copy_from_user` next to the call):
 
-| обработчик | размер | команда библиотеки |
+| handler | size | library command |
 |---|---|---|
-| `vpu_create_grp` (0x9460) | 12 б | `SysInitMem` nr=100 — зовём |
-| `vpu_create_channel` (0xae24) | 24 б | `ChnInitMem` nr=104 — зовём |
-| `vpu_get_chn_frame` (0xb228) | 104 б | `GetChnFrame_Ex` nr=112 |
+| `vpu_create_grp` (0x9460) | 12 B | `SysInitMem` nr=100 — we call it |
+| `vpu_create_channel` (0xae24) | 24 B | `ChnInitMem` nr=104 — we call it |
+| `vpu_get_chn_frame` (0xb228) | 104 B | `GetChnFrame_Ex` nr=112 |
 
-То есть и группа, и канал у нас создаются, а поле `+0x280`, которого
-требует проверка в `vpu_get_chn_frame`, заполняется именно
+That is, we do create both the group and the channel, and field `+0x280`, which
+the check in `vpu_get_chn_frame` requires, is filled precisely
 `vpu_create_channel`.
 
-### Какие биты публикуют кадр
+### Which bits publish a frame
 
-Разбор `handle_isp_interrupt` по слову состояния `0x0004` (регистр
-`r5` — прочитанное значение, оно же записывается обратно в 0x1f68):
+Analysis of `handle_isp_interrupt` by the status word `0x0004` (register
+`r5` is the value read, the same one is written back at 0x1f68):
 
-| бит | ветка | что делает |
+| bit | branch | what it does |
 |---|---|---|
-| 1 | 0x20f4 | IPF PIC_END: `triBuf_switch_in`, `ispf_get_stat`, затем `vpu_hook_interrupt(2)` |
+| 1 | 0x20f4 | IPF PIC_END: `triBuf_switch_in`, `ispf_get_stat`, then `vpu_hook_interrupt(2)` |
 | 0 | 0x2048 | — |
-| 17 | 0x1f84 | IPF PIC_START: счётчики `+0x290`/`+0x344`, затем `vpu_hook_interrupt` |
-| 2 | 0x2468 | переполнение входа |
+| 17 | 0x1f84 | IPF PIC_START: counters `+0x290`/`+0x344`, then `vpu_hook_interrupt` |
+| 2 | 0x2468 | input overflow |
 
-То есть кадр публикуется только по битам 1 и 17.
+That is, a frame is published only on bits 1 and 17.
 
-Два условия перед вторым вызовом (`+0x628` в 0x217c и `+0x8b4`
-в 0x2188) публикацию не отменяют: обе ветки лишь досчитывают кривую
-DRC (0x2514) или гамму (0x250c) и возвращаются на тот же путь.
+The two conditions before the second call (`+0x628` at 0x217c and `+0x8b4`
+at 0x2188) do not cancel publication: both branches merely finish computing the DRC
+curve (0x2514) or gamma (0x250c) and return to the same path.
 
-Маска разрешения прерываний `[0x0010]` у нас `0x0003ffff` — биты 0..17
-взведены, биты 1 и 17 в том числе. Значит дело не в маске.
+Our interrupt enable mask `[0x0010]` is `0x0003ffff` — bits 0..17
+are set, bits 1 and 17 among them. So the mask is not the problem.
 
-### Чем кончился заход
+### How the session ended
 
-Факт, который держится: `IPF PIC_START` и `IPF PIC_END` оба равны
-**2** и дальше не растут, тогда как `ISPP PIC_START` растёт (сотни),
-а `ISPP OVERFLOW` — миллионы. IPF обрабатывает ровно два кадра и
-встаёт.
+The fact that holds: `IPF PIC_START` and `IPF PIC_END` are both equal to
+**2** and do not grow further, while `ISPP PIC_START` grows (hundreds),
+and `ISPP OVERFLOW` — millions. IPF processes exactly two frames and
+stalls.
 
-Версия «буферов всего два, оттого и кадра два» проверена и
-**отброшена**: с `--frames 4` счётчики те же, `IPF 2/2`.
+The theory "there are only two buffers, hence two frames" was checked and
+**discarded**: with `--frames 4` the counters are the same, `IPF 2/2`.
 
-Прерывания при этом идут: в `/proc/interrupts` безымянная строка 39
-набрала 2 031 063 (это шторм переполнения, сходится с `overflow`),
-строка 50 — 4081.
+Interrupts keep coming meanwhile: in `/proc/interrupts` the unnamed line 39
+accumulated 2 031 063 (this is the overflow storm, it agrees with `overflow`),
+line 50 — 4081.
 
-## Останавливается не IPF, а ISPP
+## It is not IPF that stops but ISPP
 
-Счётчики с камеры после заходa с рабочим циклом:
+Counters from the camera after a session with the run loop:
 
 ```
 ISPP PIC_START Total:   2228
@@ -2408,107 +2412,107 @@ IPF  PIC_END   Total:     14
 ISPP OVERFLOW  Total: 5795812
 ```
 
-Три последних равны между собой и двигаются вместе. Значит **IPF не
-останавливается вовсе**: он честно обрабатывает каждый кадр, который
-ISPP довёл до конца, и отдаёт его дальше.
+The last three are equal to each other and move together. So **IPF does not
+stop at all**: it honestly processes every frame that
+ISPP has completed and passes it on.
 
-Разрыв — между `ISPP PIC_START` (2228) и `ISPP PIC_END` (14). **ISPP
-начинает кадр и не заканчивает его**, остальное уходит в переполнение.
+The break is between `ISPP PIC_START` (2228) and `ISPP PIC_END` (14). **ISPP
+begins a frame and does not finish it**, the rest goes into overflow.
 
-Прежняя моя формулировка «IPF обрабатывает два кадра и встаёт» была
-неверной: я смотрел на IPF, не заметив, что `ISPP PIC_END` стоит
-ровно на том же числе. Останавливается ступень раньше.
+My earlier wording "IPF processes two frames and stalls" was
+wrong: I was looking at IPF without noticing that `ISPP PIC_END` stands
+at exactly the same number. An earlier stage stops.
 
-Биты слова состояния `0x0004`, уточнённо:
+Bits of the status word `0x0004`, refined:
 
-| бит | ветка | счётчик | кольцо |
+| bit | branch | counter | ring |
 |---|---|---|---|
 | 0 | 0x2048 | ISPP PIC_END `+0x338` | `+0xb8` |
 | 1 | 0x20f4 | IPF PIC_END `+0x340` | `+0xe0` |
 | 17 | 0x1f84 | IPF PIC_START `+0x344` | — |
 | 2 | 0x2468 | OVERFLOW `+0x348` | — |
 
-### Рабочий цикл ISP: нашли и сделали, но дело не в нём
+### ISP run loop: found and implemented, but it is not the cause
 
-Сток крутит `API_ISP_Run` (0x34a8fc → `isp_core_run` 0x35fbf0) из
-своего потока. За оборот тот зовёт `stat_update`,
-`isp_core_set_stat_ready`, `handle_no_pic_end` и два десятка
-`*_ctrl_run` (автоматика экспозиции, баланса белого, гаммы, шумов).
+Stock runs `API_ISP_Run` (0x34a8fc → `isp_core_run` 0x35fbf0) from
+its own thread. Each turn that calls `stat_update`,
+`isp_core_set_stat_ready`, `handle_no_pic_end` and two dozen
+`*_ctrl_run` (automation of exposure, white balance, gamma, noise).
 
-Оттуда сняты три команды, которых у нас не было:
+Three commands that we did not have were taken from there:
 
-| команда | размер | откуда |
+| command | size | from where |
 |---|---|---|
-| `0x80786905` | 120 Б | `stat_update` (0x3585b0) — забрать статистику |
-| `0x40016911` | 1 Б = 1 | `isp_core_set_stat_ready` (0x3545e4) |
-| `0x40046909` | 4 Б | `handle_no_pic_end` (0x355be8) — надзор за остановкой |
+| `0x80786905` | 120 B | `stat_update` (0x3585b0) — fetch the statistics |
+| `0x40016911` | 1 B = 1 | `isp_core_set_stat_ready` (0x3545e4) |
+| `0x40046909` | 4 B | `handle_no_pic_end` (0x355be8) — stall supervision |
 
-Ветка первой команды в драйвере (`isp_ioctl` 0x510c) — **единственное
-место, откуда зовётся `triBuf_switch_out`**, и сразу для двух колец
-(`+0xb8` и `+0xe0`). Казалось, что без неё кольца не проворачиваются и
-конвейер обязан встать.
+The branch of the first command in the driver (`isp_ioctl` 0x510c) is **the only
+place from which `triBuf_switch_out` is called**, and for two rings at once
+(`+0xb8` and `+0xe0`). It seemed that without it the rings do not turn and the
+pipeline is bound to stall.
 
-Реализовано в `isp_core_run_once` (ключ `--no-run` отключает),
-встроено в цикл выборки кадров, время ожидания кадра снижено с 1 с до
-60 мс, чтобы цикл не простаивал.
+Implemented in `isp_core_run_once` (the `--no-run` option disables it),
+built into the frame fetch loop, the frame wait timeout reduced from 1 s to
+60 ms so that the loop does not sit idle.
 
-**Результат: 116 оборотов, обе команды приняты без ошибки, счётчики
-не изменились.** Версия «кольца статистики не проворачиваются»
-проверена и отброшена: кольца `+0xb8`/`+0xe0` обслуживают статистику
-ISPP, а не буферы кадра.
+**Result: 116 turns, both commands accepted without error, the counters
+did not change.** The theory "the statistics rings do not turn"
+was checked and discarded: the rings `+0xb8`/`+0xe0` serve the ISPP
+statistics, not the frame buffers.
 
-## Переполнение — не потерянные кадры, а незакрываемый флаг
+## The overflow is not lost frames but a flag that is never cleared
 
-Замер частоты событий на работающем конвейере (прирост за ~12 с
-удержания, сенсор 25 к/с):
+Measurement of the event rate on a running pipeline (increase over ~12 s
+of holding, sensor 25 fps):
 
-| событие | за 12 с | в секунду |
+| event | over 12 s | per second |
 |---|---|---|
 | ISPP PIC_START | 338 | **28,2** |
 | ISPP OVERFLOW | 2 189 620 | **182 468** |
 
-`ISPP PIC_START` идёт ровно с частотой сенсора. **Вход полностью
-исправен**, кадры приходят все до одного.
+`ISPP PIC_START` runs exactly at the sensor rate. **The input is fully
+functional**, every single frame arrives.
 
-А переполнение срабатывает 182 тысячи раз в секунду — это 6478 раз
-на каждый кадр. Столько кадров не теряется физически: это **уровневое
-состояние, которое обработчик не снимает**, и прерывание входит
-заново на скорости шины.
+Yet the overflow fires 182 thousand times per second — that is 6478 times
+per frame. That many frames cannot physically be lost: this is a **level
+condition that the handler does not clear**, and the interrupt re-enters
+at bus speed.
 
-Подтверждение из `/proc/interrupts`: безымянная строка 39 растёт
-синхронно с `ISPP OVERFLOW Total` (1 990 813 против 1 990 500), то
-есть строка 39 — это и есть прерывание переполнения. Между запусками
-счётчик стоит на месте, значит шторм идёт только при работающем
-конвейере.
+Confirmation from `/proc/interrupts`: the unnamed line 39 grows
+in sync with `ISPP OVERFLOW Total` (1 990 813 against 1 990 500), that
+is, line 39 is the overflow interrupt. Between runs
+the counter stands still, so the storm happens only with a running
+pipeline.
 
-Поэтому прежняя картина «кадры переполняются и теряются» неверна в
-сути: теряется не вход, а выход — ISPP начинает каждый кадр
-(`PIC_START` 28/с) и заканчивает лишь единицы (`PIC_END` = 2 за весь
-заход), и всё это время висит незакрытый флаг переполнения.
+Therefore the previous picture "frames overflow and are lost" is wrong in
+essence: it is not the input that is lost but the output — ISPP begins every frame
+(`PIC_START` 28/s) and finishes only a few (`PIC_END` = 2 over the whole
+session), and all this time an uncleared overflow flag is hanging.
 
-### Что проверено и отброшено
+### What was checked and discarded
 
-- **NR3D** — подозрение было сильным: это единственная ступень,
-  которой нужен опорный кадр и лишняя полоса, и драйвер требует
-  ставить `nr3d_off` до инициализации. Проверено на чистой загрузке:
-  с `NR3D SEL: OFF` картина та же, 297 начатых кадров против 2
-  законченных. **Не причина.**
-- **Кольца статистики** (`triBuf_switch_out` через `0x80786905`) —
-  116 оборотов рабочего цикла, обе команды приняты, счётчики не
-  сдвинулись. **Не причина.**
-- **Снятие флага состояния** — ветка 0x1f68 пишет слово обратно, а
-  при неподходящей базе (0x1f64 → 0x2460) то же делает
-  `isp_write.part.1` и возвращается на общий путь. Флаг снимается в
-  обоих случаях. **Не причина.**
-- **`Vi Overflow Count` = 0** при `ISPP OVERFLOW Total` ≈ 2 млн —
-  это разные переполнения, и переполнения входа (Vi) нет вовсе.
-  Ещё одно подтверждение, что вход здоров.
+- **NR3D** — the suspicion was strong: it is the only stage
+  that needs a reference frame and an extra stripe, and the driver requires
+  setting `nr3d_off` before initialization. Checked after a clean boot:
+  with `NR3D SEL: OFF` the picture is the same, 297 started frames against 2
+  finished. **Not the cause.**
+- **Statistics rings** (`triBuf_switch_out` via `0x80786905`) —
+  116 turns of the run loop, both commands accepted, the counters did not
+  move. **Not the cause.**
+- **Clearing the status flag** — branch 0x1f68 writes the word back, and
+  with an unsuitable base (0x1f64 → 0x2460) `isp_write.part.1` does the same
+  and returns to the common path. The flag is cleared in
+  both cases. **Not the cause.**
+- **`Vi Overflow Count` = 0** with `ISPP OVERFLOW Total` ≈ 2 million —
+  these are different overflows, and there is no input (Vi) overflow at all.
+  One more confirmation that the input is healthy.
 
-## VPU стоит в режиме низкого энергопотребления
+## VPU is in low power mode
 
-`trace_on` вывода не дал ни в `dmesg`, ни в `/proc/driver/trace`
-(там своё: «Media Mem Trace Not Create!»). Зато нашёлся **отдельный
-узел `/proc/driver/vpu`**, и он показывает главное:
+`trace_on` produced no output either in `dmesg` or in `/proc/driver/trace`
+(that one has its own: "Media Mem Trace Not Create!"). On the other hand a **separate
+node `/proc/driver/vpu`** was found, and it shows the main thing:
 
 ```
             VPU STATUS
@@ -2517,8 +2521,8 @@ DRIVER VERSION : g5e638b64
 [Low Power Mode]
 ```
 
-Строкой `[Low Power Mode]` вывод и обрывается. У работающего стока на
-её месте идёт всё остальное — строки есть в `isp.ko` рядом:
+The output breaks off at the line `[Low Power Mode]`. In a working stock
+everything else comes in its place — the strings are next to it in `isp.ko`:
 
 ```
 Video Input:  [Width] [Height] [Frame Rate]
@@ -2528,129 +2532,129 @@ Video Process Info:
       PIC_KICKOFF_CNT  PIC_BLK_SYNC_CNT
 ```
 
-Режим держится **и при работающем конвейере**: ISPP в это время
-начинает кадры с частотой сенсора, а VPU их не берёт.
+The mode persists **even with a running pipeline**: ISPP at that time
+starts frames at the sensor rate, but VPU does not take them.
 
-### Как устроен признак
+### How the flag works
 
-`media_is_low_power_mode` (media_process.ko 0x6d00) проверяет магию
-объекта (`0x2019a354` или `0x2019b859`) и возвращает истину, когда
-**поле `+8` равно нулю**. Всё.
+`media_is_low_power_mode` (media_process.ko 0x6d00) checks the object's
+magic (`0x2019a354` or `0x2019b859`) and returns true when
+**field `+8` is zero**. That is all.
 
-`media_close_low_power` (0x721c) ставит `[obj+8] = 1` и зовёт
-**`media_enable_clk`** — то есть включает тактирование. Это и
-объясняет симптом: ISPP начинает кадр, а ступень за ним стоит
-без такта и кадра не заканчивает.
+`media_close_low_power` (0x721c) sets `[obj+8] = 1` and calls
+**`media_enable_clk`** — that is, enables clocking. This also
+explains the symptom: ISPP begins a frame, while the stage behind it stands
+without a clock and does not finish the frame.
 
-Объект один и тот же в обоих местах: `isp.ko` передаёт
-`[vpu] + 0x3f84` и в проверку (0x6c3c), и в закрытие (0x8f20).
+The object is one and the same in both places: `isp.ko` passes
+`[vpu] + 0x3f84` both to the check (0x6c3c) and to the close (0x8f20).
 
-### Ключевое слово — lowpoweroff
+### The keyword is lowpoweroff
 
-Выход из режима зовётся из `vpu_parse_cmdline`, причём эта функция
-обслуживает **и `/proc/driver/vpu`** (`vpu_write_proc` 0x66a8), и
-загрузку модуля (`vpu_hook_drv_init` 0x69d0).
+Exiting the mode is called from `vpu_parse_cmdline`, and this function
+serves **both `/proc/driver/vpu`** (`vpu_write_proc` 0x66a8) and
+module loading (`vpu_hook_drv_init` 0x69d0).
 
-Слово найдено через таблицу перемещений: ветка на `media_close_low_power`
-приходит с `0x8368`, где `strncasecmp` сличает **11 символов** с меткой
-`.LC128` = **`lowpoweroff`**. Строка есть и в списке имён команд
-модуля, но в `help` её нет — команда недокументированная.
+The word was found through the relocation table: the branch to `media_close_low_power`
+comes from `0x8368`, where `strncasecmp` compares **11 characters** with the label
+`.LC128` = **`lowpoweroff`**. The string is also in the module's list of command
+names, but it is not in `help` — the command is undocumented.
 
-**Команда не работает — проверено по независимым признакам.**
+**The command does not work — verified by independent signs.**
 
-Прошлый вывод «не удалось подать» опирался на обрыв отчёта и потому
-ничего не доказывал: строка `[Low Power Mode]` срезает **весь**
-остаток `/proc/driver/vpu`, включая строки состояния команд
-(`Circle Buf En`, `use cache`), так что по этому отчёту нельзя
-проверить ни одну команду VPU.
+The previous conclusion "could not submit it" relied on the report breaking off and therefore
+proved nothing: the `[Low Power Mode]` line cuts off the **whole**
+rest of `/proc/driver/vpu`, including the command state lines
+(`Circle Buf En`, `use cache`), so not a single VPU command can be
+checked from this report.
 
-Проверка по `clk_summary` (признак помимо отчёта) показала
-однозначно: ни на покоящемся конвейере, ни на работающем команда
-`lowpoweroff` тактирование не включает — `veu_clk`, `jpeg_clk`,
-`bgm_clk` остаются `enable_cnt 0`.
+A check via `clk_summary` (a sign other than the report) showed
+unambiguously: neither on an idle pipeline nor on a running one does the
+`lowpoweroff` command enable the clocking — `veu_clk`, `jpeg_clk`,
+`bgm_clk` remain at `enable_cnt 0`.
 
-Что команды proc вообще принимаются, подтверждено отдельно на узле
-`isp`: `nr3d_off` / `nr3d_on` исправно переключают `NR3D SEL`.
+That proc commands are accepted at all was confirmed separately on the
+`isp` node: `nr3d_off` / `nr3d_on` properly toggle `NR3D SEL`.
 
-Причина, по-видимому, в том, что **обработчик включения такта не
-зарегистрирован**: `media_enable_clk` (0x6d74) вызывает указатель
-`[obj+0x24]`, а `vpu_init_low_power` в isp.ko (0xbeb8) — заглушка
-из двух инструкций, `mov r0, #0; bx lr`. Поле `[obj+4]` (0x6da0)
-при этом тоже проверяется и при нуле даёт немедленный возврат.
+The cause is apparently that the **clock enable handler is not
+registered**: `media_enable_clk` (0x6d74) calls the pointer
+`[obj+0x24]`, and `vpu_init_low_power` in isp.ko (0xbeb8) is a stub
+of two instructions, `mov r0, #0; bx lr`. Field `[obj+4]` (0x6da0)
+is also checked in the process and causes an immediate return when zero.
 
-Осторожно с методом разрешения меток: имя `.LC137` в модуле встречается
-**дважды** (0xce8 и 0x1cb8), и по первому попадению читается `rst2`
-вместо `pts`. Адрес надо брать из строки перемещения для конкретной
-инструкции, а не из таблицы символов по имени.
+Be careful with the method of resolving labels: the name `.LC137` occurs in the module
+**twice** (0xce8 and 0x1cb8), and taking the first hit reads `rst2`
+instead of `pts`. The address must be taken from the relocation line for the specific
+instruction, not from the symbol table by name.
 
-### Тактирование
+### Clocking
 
-В `/sys/kernel/debug/clk/clk_summary` при поднятом конвейере:
-`isp_aclk` включён (214 МГц), `jpeg_adapt_clk` и `veu_adapt_clk`
-включены, а `veu_clk`, `jpeg_clk`, `bgm_clk` — **выключены**
-(`enable_cnt 0`). То есть обработчики-потребители кадра стоят без
-такта, ровно как и говорит `[Low Power Mode]`.
+In `/sys/kernel/debug/clk/clk_summary` with the pipeline up:
+`isp_aclk` is enabled (214 MHz), `jpeg_adapt_clk` and `veu_adapt_clk`
+are enabled, while `veu_clk`, `jpeg_clk`, `bgm_clk` are **disabled**
+(`enable_cnt 0`). That is, the frame consumer blocks stand without a
+clock, just as `[Low Power Mode]` says.
 
-## «Low Power Mode» оказался ложным показанием
+## "Low Power Mode" turned out to be a false reading
 
-Задача «включить такт напрямую» отпала: **включать нечего, и режима
-нет**. Разбор довёл до конца.
+The task "enable the clock directly" fell away: **there is nothing to enable, and there is no
+such mode**. The analysis was carried to the end.
 
-### Такты ISP и так включены
+### The ISP clocks are enabled anyway
 
-`isp.ko` знает ровно два такта — строки в модуле: `isp_aclk` и
-`pix_clk. Оба в `clk_summary` включены (214 МГц каждый). Выключены
-только `veu_clk`, `jpeg_clk` и `bgm_clk`, но это ядра **кодировщика,
-JPEG и фонового моделирования** — чужие модули, которых мы не
-запускаем. Их шинные такты (`veu_hclk_gate`, `veu_adapt_hclk`,
-`veu_adapt_clk`, `jpg_hclk_gate`, `jpeg_adapt_clk`) тоже включены.
+`isp.ko` knows exactly two clocks — the strings in the module: `isp_aclk` and
+`pix_clk. Both are enabled in `clk_summary` (214 MHz each). Only
+`veu_clk`, `jpeg_clk` and `bgm_clk` are disabled, but these are the cores of the **encoder,
+JPEG and background modeling** — other modules, which we do not
+start. Their bus clocks (`veu_hclk_gate`, `veu_adapt_hclk`,
+`veu_adapt_clk`, `jpg_hclk_gate`, `jpeg_adapt_clk`) are enabled too.
 
-Через `debugfs` такт включить нельзя: файлы `clk_enable_count` и
-прочие — только для чтения.
+A clock cannot be enabled via `debugfs`: the `clk_enable_count` and
+other files are read-only.
 
-### Почему печатается строка
+### Why the line is printed
 
-`media_is_low_power_mode` (0x6d00) возвращает:
+`media_is_low_power_mode` (0x6d00) returns:
 
-| условие | возврат |
+| condition | return |
 |---|---|
 | `r0 == 0` | **-1** (`mvn r0, #0`, 0x6d38) |
-| магия не совпала | **-1** |
-| магия совпала | `[obj+8] == 0`, то есть 0 или 1 |
+| magic did not match | **-1** |
+| magic matched | `[obj+8] == 0`, that is 0 or 1 |
 
-А печатающий код (`vpu_proc` 0x6c40) проверяет `cmp r0, #0 / bne`.
-**Минус единица не равна нулю — значит печатается `[Low Power Mode]`.**
+And the printing code (`vpu_proc` 0x6c40) checks `cmp r0, #0 / bne`.
+**Minus one is not equal to zero — so `[Low Power Mode]` gets printed.**
 
-Объект же не инициализирован: магию и обработчик такта ставит
-`media_init_low_power` (media_process.ko 0x7308), а в isp.ko
-`vpu_init_low_power` (0xbeb8) — **заглушка из двух инструкций**,
-`mov r0, #0; bx lr`. Магия остаётся нулевой.
+And the object is not initialized: the magic and the clock handler are set by
+`media_init_low_power` (media_process.ko 0x7308), while in isp.ko
+`vpu_init_low_power` (0xbeb8) is a **stub of two instructions**,
+`mov r0, #0; bx lr`. The magic remains zero.
 
-Поэтому и `media_close_low_power` ничего не делает: он выходит на
-первой же проверке магии (0x7238).
+That is also why `media_close_low_power` does nothing: it exits at
+the very first magic check (0x7238).
 
-**Итог: строка `[Low Power Mode]` означает «объект энергосбережения не
-инициализирован», а не «блок обесточен».** На стоке она печатается
-ровно так же — функция-заглушка принадлежит самому вендорскому
-модулю, а не нашей настройке.
+**Bottom line: the `[Low Power Mode]` line means "the power saving object is not
+initialized", not "the block is powered off".** On stock it is printed
+in exactly the same way — the stub function belongs to the vendor module
+itself, not to our configuration.
 
-Отсюда же понятно, почему обрывается отчёт: ветка `bne 72b8` уводит
-печать в конец, минуя `Video Input`, `PIC_KICKOFF_CNT` и строки
-состояния команд. Поэтому **по `/proc/driver/vpu` нельзя проверить ни
-одну команду VPU** — отчёт всегда обрывается на этой строке.
+This also explains why the report breaks off: the `bne 72b8` branch takes
+printing to the end, skipping `Video Input`, `PIC_KICKOFF_CNT` and the command
+state lines. Therefore **not a single VPU command can be checked through
+`/proc/driver/vpu`** — the report always breaks off at this line.
 
-## MIPI в порядке: поток идёт, обрывается только с пробником
+## MIPI is fine: the stream flows and breaks off only with the probe
 
-(Ниже оставлен прежний разбор — он опирался на замеры, сделанные
-ПОСЛЕ выхода пробника, и вывод в нём неверен. Исправление в конце.)
+(The previous analysis is left below — it relied on measurements taken
+AFTER the probe exited, and its conclusion is wrong. Correction at the end.)
 
-## [устарело] MIPI замирает на середине кадра
+## [outdated] MIPI freezes in the middle of a frame
 
-Узел **`/proc/driver/mipi`** (третий узел isp.ko, печатает его
-`v_seq_show` по 0x2b7c — он без проверки энергосбережения, поэтому
-не обрывается) даёт прямой счёт кадров приёмника.
+The **`/proc/driver/mipi`** node (the third isp.ko node, printed by its
+`v_seq_show` at 0x2b7c — it has no power saving check, so
+it does not break off) gives a direct count of receiver frames.
 
-Замер на работающем конвейере, четыре выборки с шагом 3 с:
+Measurement on a running pipeline, four samples 3 s apart:
 
 ```
 mipi start=3100 end=3099
@@ -2659,45 +2663,45 @@ mipi start=3100 end=3099
 mipi start=3100 end=3099
 ```
 
-**Счётчики стоят**, а `start` на единицу впереди `end`: кадр начат и
-не закончен. При этом `overflow: 0`, геометрия верная (1920x1080),
+**The counters stand still**, and `start` is one ahead of `end`: a frame has begun and
+not finished. Meanwhile `overflow: 0`, the geometry is correct (1920x1080),
 `mipi lane: 1`.
 
-В то же окно ISPP-счётчик рос: 50 → 672 за удержание.
+In the same window the ISPP counter grew: 50 → 672 over the hold.
 
-### Это опровергает прежний вывод
+### This refutes the previous conclusion
 
-Раньше я заключил, что вход исправен, потому что `ISPP PIC_START` идёт
-с частотой сенсора (28/с при 25 к/с). Вывод неверен: **`PIC_START`
-растёт и тогда, когда MIPI не передаёт ни одного кадра**. Значит это
-не счёт принятых кадров, а что-то иное — скорее всего повторные
-попытки после сброса, вызванного переполнением.
+Earlier I concluded that the input was fine because `ISPP PIC_START` runs
+at the sensor rate (28/s at 25 fps). The conclusion is wrong: **`PIC_START`
+grows even when MIPI is not delivering a single frame**. So it is
+not a count of received frames but something else — most likely repeated
+attempts after a reset caused by the overflow.
 
-Настоящий признак входа — `sframe start/end` в `/proc/driver/mipi`, и
-он говорит обратное: **приём встал**, причём ровно посередине кадра.
+The real indicator of the input is `sframe start/end` in `/proc/driver/mipi`, and
+it says the opposite: **reception has stalled**, exactly in the middle of a frame.
 
-### Чем это согласуется
+### What this agrees with
 
-Картина сходится с остальными числами: `ISPP PIC_END`, `IPF PIC_START`
-и `IPF PIC_END` замирают на 2, потому что после второго кадра приёмник
-больше ничего не доводит до конца. `ISPP OVERFLOW` молотит 182 тыс/с —
-это переполнение на незавершённом кадре, а не потерянные кадры.
+The picture fits the other numbers: `ISPP PIC_END`, `IPF PIC_START`
+and `IPF PIC_END` freeze at 2 because after the second frame the receiver
+no longer completes anything. `ISPP OVERFLOW` hammers 182 thousand/s —
+this is overflow on the unfinished frame, not lost frames.
 
-### Оговорка о воспроизводимости
+### A caveat about reproducibility
 
-Запуски идут неодинаково: в части из них конвейер вообще не
-стартует (все счётчики нули, MIPI стоит с прошлого раза). Отличать
-такие запуски обязательно — по строке «ISP СЧИТАЕТ КАДРЫ» в выводе
-пробника, иначе замеры MIPI бессмысленны.
+Runs do not go the same way: in some of them the pipeline does not start
+at all (all counters zero, MIPI standing since last time). Such runs
+must be told apart — by the line "ISP IS COUNTING FRAMES" in the probe
+output, otherwise the MIPI measurements are meaningless.
 
-## Исправление: приёмник MIPI исправен
+## Correction: the MIPI receiver is fine
 
-Вывод «приём встаёт посередине кадра» был ошибкой замера: я снимал
-`/proc/driver/mipi` **после** того, как пробник отработал удержание и
-вышел. Остановленный поток выглядит в точности как зависший —
-счётчики стоят, `start` на единицу впереди `end`.
+The conclusion "reception stalls in the middle of a frame" was a measurement error: I took
+`/proc/driver/mipi` **after** the probe had finished its hold and
+exited. A stopped stream looks exactly like a hung one —
+the counters stand, `start` is one ahead of `end`.
 
-Выборка с шагом 2 с, начиная ДО пуска потока (`--hold 60`):
+Sampling 2 s apart, starting BEFORE the stream start (`--hold 60`):
 
 ```
  1 no  4667
@@ -2708,15 +2712,15 @@ mipi start=3100 end=3099
 30 yes 6061
 ```
 
-Поток идёт **все 56 секунд без единого перерыва**: 1371 кадр,
-25,1 к/с — ровно частота сенсора. Признак `sensor input data`
-держится `yes` всё это время и возвращается в `no` только когда
-пробник завершается.
+The stream runs **all 56 seconds without a single break**: 1371 frames,
+25.1 fps — exactly the sensor rate. The `sensor input data` flag
+stays `yes` all that time and returns to `no` only when
+the probe exits.
 
-На коротком удержании (`--hold 30`) поток так же шёл ровно до выхода
-пробника, а не обрывался сам.
+With a short hold (`--hold 30`) the stream likewise ran right up to the probe's
+exit and did not break off by itself.
 
-### Состояние приёмника при идущем потоке
+### Receiver state with the stream running
 
 ```
 sframe start: 6279     sframe end: 6278
@@ -2727,12 +2731,12 @@ phy/pkt/frame fatal status: ok
 phy/pkt/frame status:       ok
 ```
 
-Ни одной ошибки. Разница `start`/`end` в единицу — это кадр в
-процессе приёма, нормальное состояние живого потока.
+Not a single error. The `start`/`end` difference of one is a frame in
+the process of being received, the normal state of a live stream.
 
-### Что это означает
+### What this means
 
-Счётчики ISP в тот же момент:
+The ISP counters at the same moment:
 
 ```
 Detect frame size: 6348x1350   Detect input size: 1920x1080
@@ -2741,58 +2745,58 @@ IPF  PIC_START Total:   22     IPF  PIC_END Total:   22
 ISPP OVERFLOW Total: 31424143
 ```
 
-Итак: **сенсор стримит, MIPI принимает без ошибок, геометрия верная
-и распознана** (`Detect input size: 1920x1080`), а ISPP всё равно
-заканчивает 22 кадра из 5378.
+So: **the sensor is streaming, MIPI receives without errors, the geometry is correct
+and recognized** (`Detect input size: 1920x1080`), yet ISPP still
+finishes 22 frames out of 5378.
 
-Разрыв остаётся там же, где и был — между `ISPP PIC_START` и
-`ISPP PIC_END`, то есть **внутри самой обработки ISP**, а не на входе
-и не на выходе.
+The break remains where it was — between `ISPP PIC_START` and
+`ISPP PIC_END`, that is, **inside the ISP processing itself**, not at the input
+and not at the output.
 
-## Признак занятости VPU и счётчики: разобрано
+## The VPU busy flag and counters: analyzed
 
-### Как устроен `[base+0xf64]`
+### How `[base+0xf64]` works
 
-Это **признак «VPU занят обработкой кадра»**, и протокол вокруг него
-симметричный:
+It is the **"VPU is busy processing a frame" flag**, and the protocol around it
+is symmetric:
 
-| адрес | что делает |
+| address | what it does |
 |---|---|
-| 0x1276c (ветка PIC_START) | **ставит** признак в 1, растит `PIC_START_IRQ_CNT` |
-| 0x1287c (ветка PIC_END) | **снимает** признак в 0, растит `PIC_END_IRQ_CNT` |
-| 0xc76c (`vpu_hw_reset_clr`) | снимает в 0 |
-| 0xc88c (`vpu_hw_reset`) | снимает в 0 |
-| 0xc988 (`vpu_kickoff_by_isp`) | **читает**: если не ноль — вместо пинка `vpu_hw_reset` и повтор |
+| 0x1276c (PIC_START branch) | **sets** the flag to 1, increments `PIC_START_IRQ_CNT` |
+| 0x1287c (PIC_END branch) | **clears** the flag to 0, increments `PIC_END_IRQ_CNT` |
+| 0xc76c (`vpu_hw_reset_clr`) | clears to 0 |
+| 0xc88c (`vpu_hw_reset`) | clears to 0 |
+| 0xc988 (`vpu_kickoff_by_isp`) | **reads**: if non-zero — `vpu_hw_reset` and a retry instead of the kick |
 
-Рядом лежит **счётчик ожидающих кадров `[base+0xf68]`** (0x12a54):
-если он ноль — обработчик молча выходит; иначе уменьшает его на
-единицу, ищет обработчик типа 19 (`vpu_kickoff_by_isp`), ставит
-признак занятости и зовёт `vpu_reg_set_mode` (0x12a94), который и
-запускает железо.
+Next to it lies the **pending frame counter `[base+0xf68]`** (0x12a54):
+if it is zero the handler silently returns; otherwise it decrements it by
+one, looks up the handler of type 19 (`vpu_kickoff_by_isp`), sets the
+busy flag and calls `vpu_reg_set_mode` (0x12a94), which is what
+starts the hardware.
 
-### Адреса счётчиков найдены
+### Counter addresses found
 
-Сняты с печатающего кода `vpu_proc` (0x6d00..0x6d38), сопоставлением
-с метками строк:
+Taken from the printing code `vpu_proc` (0x6d00..0x6d38) by matching
+with the line labels:
 
-| поле | счётчик |
+| field | counter |
 |---|---|
 | `+0xf6c` | `PIC_END_IRQ_CNT` |
 | `+0xf70` | `PIC_START_IRQ_CNT` |
 | `+0xf74` | **`PIC_KICKOFF_CNT`** |
-| `+0xf64` | признак занятости |
-| `+0xf68` | счётчик ожидающих кадров |
+| `+0xf64` | busy flag |
+| `+0xf68` | pending frame counter |
 
-Адрес считается от `.bss` модуля isp (`/sys/module/isp/sections/.bss`,
-у нас `0xbf064e00`) плюс `0x3000`. Прочитать с камеры пока нечем:
-`/dev/kmem` и `/proc/kcore` отсутствуют, а `/dev/mem` до области
-модулей (vmalloc, `0xbf...`) не достаёт — она не линейна относительно
-ОЗУ, которое начинается с `0xa0000000`. Нужен модуль ядра, а дерева
-исходников 4.9.129 в проекте нет.
+The address is computed from `.bss` of the isp module (`/sys/module/isp/sections/.bss`,
+ours is `0xbf064e00`) plus `0x3000`. There is nothing to read it from the camera with yet:
+`/dev/kmem` and `/proc/kcore` are absent, and `/dev/mem` does not reach the
+module area (vmalloc, `0xbf...`) — it is not linear with respect to
+RAM, which starts at `0xa0000000`. A kernel module is needed, and the project has
+no 4.9.129 source tree.
 
-### Версия «признак взведён, всё уходит в сброс» — ОТБРОШЕНА
+### The theory "the flag is set, everything goes to reset" — DISCARDED
 
-Она объяснила бы картину целиком, но арифметика её опровергает:
+It would explain the whole picture, but the arithmetic refutes it:
 
 ```
 ISPP PIC_START Total: 6266
@@ -2800,82 +2804,82 @@ ISPP PIC_END   Total:   26
 ISP Soft Reset Total:   24
 ```
 
-Если бы каждый незавершённый кадр утыкался во взведённый признак и
-уходил в `vpu_hw_reset`, сбросов было бы около **6240**. А их **24** —
-то есть примерно столько же, сколько **завершённых** кадров (26).
+If every unfinished frame ran into a set flag and
+went into `vpu_hw_reset`, there would be about **6240** resets. There are **24** —
+that is, about as many as there are **completed** frames (26).
 
-Сброс происходит не на каждый незавершённый кадр. Значит кадры
-теряются **до** того, как доходят до пинка, а не на проверке занятости.
+A reset does not happen on every unfinished frame. So frames
+are lost **before** they reach the kick, not at the busy check.
 
-### Что это оставляет
+### What this leaves
 
-`Vi Overflow Count: 0` при `ISPP OVERFLOW Total` = 37 133 007. Эти два
-переполнения разного рода, и переполнения входа нет вовсе — при том
-что сенсор и MIPI, как установлено выше, работают исправно.
+`Vi Overflow Count: 0` with `ISPP OVERFLOW Total` = 37 133 007. These two
+overflows are of different kinds, and there is no input overflow at all — even though
+the sensor and MIPI, as established above, work properly.
 
-## ISPP OVERFLOW: что установлено замерами
+## ISPP OVERFLOW: what was established by measurement
 
-### Бит и обработка
+### The bit and its handling
 
-Переполнение приходит **битом 2** слова состояния `0x0004`
-(`tst r5, #4` в 0x2038 → ветка 0x2468). Ветка только считает
-(`+0x294` и `+0x348`) и при трёх условиях уходит в `vpu_hook_reset`:
-`[+0xb9c]` должно быть нулём, `[+0xba0]` равно 1, и бит 0 в `[+0xc48]`
-взведён. Флаг снимается записью слова обратно в регистр `+0x04`
-(0x1f68), либо через `isp_write.part.1` (0x2460), если база
-отображения не прошла проверку, — оба пути его снимают.
+The overflow arrives as **bit 2** of the status word `0x0004`
+(`tst r5, #4` at 0x2038 → branch 0x2468). The branch only counts
+(`+0x294` and `+0x348`) and under three conditions goes into `vpu_hook_reset`:
+`[+0xb9c]` must be zero, `[+0xba0]` equal to 1, and bit 0 in `[+0xc48]`
+set. The flag is cleared by writing the word back into register `+0x04`
+(0x1f68), or through `isp_write.part.1` (0x2460) if the mapping
+base failed the check — both paths clear it.
 
-Прочитать `0x0004` на живой камере нельзя: обработчик снимает флаг
-быстрее, чем успевает прочитать `ispdump` — все выборки дают нули.
+`0x0004` cannot be read on a live camera: the handler clears the flag
+faster than `ispdump` can read it — all samples give zeros.
 
-### Шторм длится ровно ~20 секунд и кончается сам
+### The storm lasts exactly ~20 seconds and ends by itself
 
-Замер прерывания 39 (это и есть переполнение) с шагом 2 с:
+Measurement of interrupt 39 (this is the overflow) at 2 s intervals:
 
 ```
- 1 данные=no  irq39=0
- 2 данные=no  irq39=138165
- 3 данные=yes irq39=323913
+ 1 data=no  irq39=0
+ 2 data=no  irq39=138165
+ 3 data=yes irq39=323913
  ...
-11 данные=yes irq39=71559
-12 данные=yes irq39=0        <- кончился
-13 данные=no  irq39=0
+11 data=yes irq39=71559
+12 data=yes irq39=0        <- ended
+13 data=no  irq39=0
 ```
 
-Итого **2 815 216 прерываний за ~20 с, это 140 760 в секунду**.
+In total **2 815 216 interrupts in ~20 s, that is 140 760 per second**.
 
-Три вывода из этой картины:
+Three conclusions from this picture:
 
-1. **Шторм начинается ДО того, как пошли кадры** (отсчёт 2:
-   `данные=no`, но уже 138 тыс. прерываний). Значит его порождает
-   не приход кадров, а сам пуск конвейера.
-2. **Кончается он сам, пока сенсор ещё стримит** (отсчёт 12:
-   `данные=yes`, прерываний ноль). То есть это не постоянное
-   состояние.
-3. **Длительность одинакова при `--hold 25` и `--hold 50`** — то
-   есть обрывает его не выход пробника.
+1. **The storm starts BEFORE frames begin to flow** (sample 2:
+   `data=no`, but already 138 thousand interrupts). So it is produced
+   not by the arrival of frames but by the pipeline start itself.
+2. **It ends by itself while the sensor is still streaming** (sample 12:
+   `data=yes`, zero interrupts). That is, it is not a permanent
+   state.
+3. **The duration is the same with `--hold 25` and `--hold 50`** — that
+   is, it is not the probe exiting that cuts it off.
 
-### Ключ `--no-kick` и неожиданное про сенсор
+### The `--no-kick` option and something unexpected about the sensor
 
-Добавлен ключ `--no-kick`: конвейер поднимается, а `isp_sensor_kick`
-не зовётся. Замер с ним дал **ту же самую картину** — и, что важнее,
-`sensor input data` всё равно перешёл в `yes`.
+The `--no-kick` option was added: the pipeline comes up, but `isp_sensor_kick`
+is not called. A measurement with it gave **the very same picture** — and, more importantly,
+`sensor input data` still went to `yes`.
 
-Значит **поток с сенсора начинается раньше**, где-то в настройке
-cv2003, а `isp_sensor_kick` его не запускает. Это стоит учесть: шаг,
-который я считал пуском потока, им не является.
+So **the stream from the sensor starts earlier**, somewhere in the cv2003
+setup, and `isp_sensor_kick` does not start it. This is worth keeping in mind: the step
+that I considered the stream start is not it.
 
-### Чего проверка не дала
+### What the check did not give
 
-Опыт «конвейер без сенсора» (`--no-sensor`) сперва провести не
-удалось: пробник падал. Прежний мой вывод «без сенсора переполнений
-нет» был основан на таком запуске — он **недействителен**. Падение
-разобрано и исправлено, см. ниже.
+The "pipeline without sensor" experiment (`--no-sensor`) could not be carried out at
+first: the probe crashed. My earlier conclusion "without the sensor there are no
+overflows" was based on such a run — it is **invalid**. The crash
+is analyzed and fixed, see below.
 
-## Падение с --no-sensor: это был oops ядра
+## The crash with --no-sensor: it was a kernel oops
 
-«Segmentation fault» вводил в заблуждение — падал не пробник, а
-**ядро**, и роняло его **закрытие `/dev/isp`**:
+"Segmentation fault" was misleading — it was not the probe that crashed but the
+**kernel**, and it was brought down by **closing `/dev/isp`**:
 
 ```
 Unable to handle kernel paging request at virtual address 00001b80
@@ -2885,65 +2889,65 @@ PC is at vpu_get_cur_frm_pts64+0x2c/0x34 [isp]
   <- fh81_isp_release <- __fput
 ```
 
-Причина в `vpu_get_cur_frm_pts64` (0xce24), команда 0xce50:
+The cause is in `vpu_get_cur_frm_pts64` (0xce24), instruction 0xce50:
 
 ```
-ce40: ldr  r3, [r3, #0xf8]    <- проверяется ЭТО поле
+ce40: ldr  r3, [r3, #0xf8]    <- THIS field is checked
 ce44: cmp  r3, #0
-ce48: popeq                    <- и только оно
+ce48: popeq                    <- and only it
 ce4c: add  r5, r5, #0x1b80     <- r5 = [vpu][0x104] + 0x1b80
-ce50: ldrd r0, [r5]            <- падение
+ce50: ldrd r0, [r5]            <- crash
 ```
 
-`r5` берётся из `[vpu][0x104]` — указателя группы, который ставит
-**только `vpu_create_grp`** (0xd470), то есть наш `sys_init_mem`. Без
-сенсора мы до него не доходили, указатель оставался нулевым, и чтение
-уходило по адресу `0x1b80`. Проверка в 0xce44 смотрит на другое поле
-(`[vpu][0xf8]`) и от нулевого указателя не защищает — **изъян
-драйвера**.
+`r5` is taken from `[vpu][0x104]` — the group pointer, which is set by
+**`vpu_create_grp` only** (0xd470), that is, our `sys_init_mem`. Without the
+sensor we never got to it, the pointer stayed zero, and the read
+went to address `0x1b80`. The check at 0xce44 looks at another field
+(`[vpu][0xf8]`) and does not protect against a null pointer — **a driver
+flaw**.
 
-Подтверждение из oops: `r4 = r6 = 0xbf064f14` — это ровно глобальная
-`vpu` (`.bss` модуля + 0x114), а `r5 = 0x1b80`.
+Confirmation from the oops: `r4 = r6 = 0xbf064f14` is exactly the global
+`vpu` (module `.bss` + 0x114), and `r5 = 0x1b80`.
 
-### Чем это плохо помимо падения
+### Why this is bad besides the crash
 
-Процесс остаётся **зомби** (`[libc.so]` в `ps`), неубиваемым, потому
-что обработчик release упал на полпути. Камере нужна перезагрузка.
+The process remains a **zombie** (`[libc.so]` in `ps`), unkillable, because
+the release handler crashed halfway. The camera needs a reboot.
 
-### Как исправлено
+### How it was fixed
 
-Не закрывать дескриптор — **не помогает**: `vpu_drv_release` (0xee9c)
-зовёт `vpu_hw_reset` безусловно, а ядро вызывает release и при
-завершении процесса. Проверено на камере: падение повторилось.
+Not closing the descriptor **does not help**: `vpu_drv_release` (0xee9c)
+calls `vpu_hw_reset` unconditionally, and the kernel calls release on
+process termination too. Verified on the camera: the crash repeated.
 
-Рабочее решение — **создать группу до выхода**. В ветке `--no-sensor`
-теперь поднимается системная память VPSS (`vpss_sys_init_mem`), она же
-создаёт группу. После этого `--no-sensor` отрабатывает полностью: все
-десять регистров печатаются, `oops: 0`, зомби нет.
+The working solution is to **create the group before exiting**. In the `--no-sensor` branch
+the VPSS system memory is now brought up (`vpss_sys_init_mem`), which also
+creates the group. After this `--no-sensor` runs completely: all
+ten registers are printed, `oops: 0`, no zombie.
 
-## Опыт «конвейер без сенсора»: переполнений нет вовсе
+## The "pipeline without sensor" experiment: no overflows at all
 
-Ради этого опыта и чинилось падение. Теперь `--no-sensor` проходит
-весь путь: буферы, вооружение VI, VPSS (3 канала), пуск конвейера.
-Сенсора при этом не касаемся совсем, геометрия берётся из `ISP_W/H`,
-поток не пускается.
+It was for this experiment that the crash was fixed. Now `--no-sensor` goes
+all the way: buffers, arming VI, VPSS (3 channels), pipeline start.
+The sensor is not touched at all, the geometry is taken from `ISP_W/H`,
+the stream is not started.
 
-Оказалось, что сенсора требуют ровно два шага — `isp_sensor_up` и
-`isp_sensor_kick`. `isp_sensor_arm` (вооружение VI) — просто ioctl
-`0x6919` к `/dev/isp`, сенсор ему не нужен, а `isp_sensor_down`
-защищён проверкой на NULL.
+It turned out that exactly two steps require the sensor — `isp_sensor_up` and
+`isp_sensor_kick`. `isp_sensor_arm` (arming VI) is just ioctl
+`0x6919` to `/dev/isp`, it needs no sensor, and `isp_sensor_down`
+is protected by a NULL check.
 
-### Результат
+### Result
 
-Конвейер запущен (`ctrl 0x00000005, mode 0x00000005`), 201 оборот
-рабочего цикла, удержание 25 с. Замер прерывания 39 с шагом 2 с,
-двадцать выборок подряд:
+The pipeline is started (`ctrl 0x00000005, mode 0x00000005`), 201 turns of the
+run loop, a 25 s hold. Measurement of interrupt 39 at 2 s intervals,
+twenty samples in a row:
 
 ```
 1 irq39=0  2 irq39=0  ...  20 irq39=0
 ```
 
-Счётчики драйвера после опыта:
+Driver counters after the experiment:
 
 ```
 ISPP PIC_START Total: 0     ISPP PIC_END Total: 0
@@ -2952,43 +2956,43 @@ ISPP OVERFLOW  Total: 0
 Detect frame size: 0x0      Detect input size: 0x0
 ```
 
-**Ноль во всём.** Камера цела: `oops: 0`, зомби нет.
+**Zero everywhere.** The camera is intact: `oops: 0`, no zombie.
 
-### Два вывода
+### Two conclusions
 
-1. **Переполнение порождают кадры, а не пуск конвейера.** Пустой
-   конвейер крутится сколько угодно и не даёт ни одного переполнения.
-   Прежнее наблюдение «шторм начинается, когда `sensor input data`
-   ещё `no`» объясняется грубостью выборки: шаг 2 с, а поток к
-   середине интервала уже шёл.
+1. **The overflow is produced by frames, not by the pipeline start.** An empty
+   pipeline runs as long as you like without a single overflow.
+   The earlier observation "the storm starts when `sensor input data`
+   is still `no`" is explained by coarse sampling: a 2 s step, while the stream was already
+   flowing by the middle of the interval.
 
-2. **`ISPP PIC_START` считает настоящие кадры, а не попытки.** Это
-   закрывает вопрос, оставленный при разборе признака занятости: там
-   я предполагал, что счётчик может расти от повторов после сброса.
-   Не растёт — без кадров он строго ноль.
+2. **`ISPP PIC_START` counts real frames, not attempts.** This
+   closes the question left from the analysis of the busy flag: there
+   I assumed that the counter might grow from retries after a reset.
+   It does not — without frames it is strictly zero.
 
-Вместе с прежними замерами это окончательно локализует разрыв: кадры
-приходят (MIPI исправен), ISPP их начинает (`PIC_START` растёт с
-частотой сенсора), но заканчивает единицы, и каждый незавершённый
-кадр порождает шторм переполнения на ~20 секунд.
+Together with the earlier measurements this finally localizes the break: frames
+arrive (MIPI is fine), ISPP begins them (`PIC_START` grows at the
+sensor rate) but finishes only a few, and each unfinished
+frame produces an overflow storm of ~20 seconds.
 
-## Ghidra: декомпиляция в Си и что она сразу показала
+## Ghidra: decompilation to C and what it showed at once
 
-В системе появилась Ghidra 11.3.1 (`/opt/ghidra_11.3.1_PUBLIC`), и
-headless-режим работает. Скрипт разбора лежит в
+Ghidra 11.3.1 (`/opt/ghidra_11.3.1_PUBLIC`) appeared on the system, and
+headless mode works. The analysis script is in
 `custom/tools/ghidra_decomp.sh` + `Decomp.java`.
 
-Первым же делом она закрыла вопрос, над которым я бился несколько
-заходов.
+The very first thing it did was close a question I had been struggling with for several
+sessions.
 
-### Шторм переполнения был следствием autoreset_off
+### The overflow storm was a consequence of autoreset_off
 
-Ветка бита 2 в `handle_isp_interrupt`, в Си:
+The bit 2 branch in `handle_isp_interrupt`, in C:
 
 ```c
 if ((param_1 & 4) != 0) {
     iVar3 = *(int *)(fh81_isp + 0xb9c);
-    *(int *)(fh81_isp + 0x294) = ... + 1;   /* текущий счётчик */
+    *(int *)(fh81_isp + 0x294) = ... + 1;   /* current counter */
     *(int *)(iVar4 + 0x348) = *piVar1 + 1;  /* ISPP OVERFLOW Total */
     if ((iVar3 == 0) && (*(int *)(iVar4 + 0xba0) == 1)) {
         ...
@@ -2999,24 +3003,24 @@ if ((param_1 & 4) != 0) {
 return;
 ```
 
-**Сброс происходит только при `[0xba0] == 1`.** А `[0xba0]` — это и
-есть флаг автосброса: `isp_parse_cmdline` ставит в него 1 по команде
-`autoreset_on` и 0 по `autoreset_off`.
+**A reset happens only when `[0xba0] == 1`.** And `[0xba0]` is
+exactly the auto-reset flag: `isp_parse_cmdline` sets it to 1 on the command
+`autoreset_on` and to 0 on `autoreset_off`.
 
-То есть с `autoreset_off` обработчик только считает и выходит, флаг
-переполнения в железе не снимается, прерывание входит заново — и даёт
-те самые 140 тысяч в секунду.
+That is, with `autoreset_off` the handler only counts and exits, the overflow
+flag in hardware is not cleared, the interrupt re-enters — and gives
+those very 140 thousand per second.
 
-### Замер подтвердил
+### A measurement confirmed it
 
-Те же условия, разница только в автосбросе:
+The same conditions, the only difference being the auto-reset:
 
-| | переполнений за 2 с |
+| | overflows in 2 s |
 |---|---|
 | `autoreset_off` | ~330 000 |
 | `autoreset_on` | **150** |
 
-Разница в **2200 раз**. С автосбросом счётчики становятся осмысленными:
+A difference of **2200 times**. With auto-reset the counters become meaningful:
 
 ```
 ISPP PIC_START Total:   401
@@ -3025,95 +3029,95 @@ ISP Soft Reset Total:   402
 ISPP PIC_END   Total:     2
 ```
 
-**Один сброс на кадр.** 75 переполнений в секунду — это ровно 3 на
-кадр при 25 к/с.
+**One reset per frame.** 75 overflows per second is exactly 3 per
+frame at 25 fps.
 
-### Что это меняет
+### What this changes
 
-Настоящая картина проще прежней: **каждый кадр переполняется и
-вызывает сброс ISP**. Шторма как отдельного явления нет, он был
-артефактом моей же отладочной настройки.
+The real picture is simpler than before: **every frame overflows and
+causes an ISP reset**. There is no storm as a separate phenomenon, it was
+an artifact of my own debug setting.
 
-Отсюда и прежняя загадка «шторм длится ~20 с и кончается сам»: это не
-шторм кончался, а поток обрывался — я ведь мерил после выхода
-пробника.
+Hence also the old riddle "the storm lasts ~20 s and ends by itself": it was not the
+storm ending but the stream breaking off — I was measuring after the
+probe had exited.
 
-**Вывод для метода: `autoreset_off` искажает картину и для замеров
-непригоден.** Он был нужен, чтобы `Detect frame size` показал
-`6348x1350`, но ценой того, что переполнение перестаёт обрабатываться.
+**Conclusion for the method: `autoreset_off` distorts the picture and is unfit
+for measurements.** It was needed to make `Detect frame size` show
+`6348x1350`, but at the price of the overflow no longer being handled.
 
-## Цикл обработки кадра в handle_isp_interrupt (разбор Ghidra)
+## The frame processing cycle in handle_isp_interrupt (Ghidra analysis)
 
-Декомпиляция обработчика показала весь цикл. Состояние хранится в
-глобальном флаге `isp_pipeline_ok_flag` (`.bss` модуля, смещение `0x8`).
+Decompiling the handler showed the whole cycle. The state is kept in the
+global flag `isp_pipeline_ok_flag` (module `.bss`, offset `0x8`).
 
-**Бит 1 — ISPP PIC_END** (кадр доведён до конца):
+**Bit 1 — ISPP PIC_END** (the frame is completed):
 ```c
 if ((param_1 & 2) != 0) {
-    isp_pipeline_ok_flag = 1;          /* конвейер готов принять следующий */
-    [0x28c]++; [0x340]++;              /* ISPP PIC_END, и Total */
-    triBuf_switch_in(fh81_isp + 0xe0); /* провернуть кольцо буферов */
+    isp_pipeline_ok_flag = 1;          /* pipeline ready for the next one */
+    [0x28c]++; [0x340]++;              /* ISPP PIC_END, and Total */
+    triBuf_switch_in(fh81_isp + 0xe0); /* turn the buffer ring */
     ispf_get_stat();
-    [0x14] = 1; __wake_up([0x40]);     /* разбудить ожидающего статистику */
-    vpu_hook_interrupt(2);             /* отдать кадр в VPU */
+    [0x14] = 1; __wake_up([0x40]);     /* wake the statistics waiter */
+    vpu_hook_interrupt(2);             /* hand the frame to VPU */
 }
 ```
 
-**Бит 17 (`0x20000`) — IPF PIC_START**, и вот ключевое:
+**Bit 17 (`0x20000`) — IPF PIC_START**, and here is the key:
 ```c
 if ((param_1 & 0x20000) != 0) {
     if ((isp_pipeline_ok_flag == 0) && ([0xb9c] == 0) && ([0xba0] == 1)) {
-        [0xc54]++;                     /* только считаем и уходим */
-        goto пропуск;                  /* vpu_hook_interrupt НЕ зовётся */
+        [0xc54]++;                     /* just count and leave */
+        goto skip;                     /* vpu_hook_interrupt is NOT called */
     }
-    isp_pipeline_ok_flag = 0;          /* занято до следующего PIC_END */
-    [0x290]++; [0x344]++;              /* IPF PIC_START, и Total */
+    isp_pipeline_ok_flag = 0;          /* busy until the next PIC_END */
+    [0x290]++; [0x344]++;              /* IPF PIC_START, and Total */
     vpu_hook_interrupt(0x20000);
 }
 ```
 
-То есть **IPF PIC_START блокируется, пока не пришёл ISPP PIC_END**. Это
-не сбой IPF: драйвер сам не пускает его, если предыдущий кадр не
-завершился. Измеренное `IPF PIC_START Total = 2` при `ISPP PIC_END
-Total = 2` — не совпадение, а прямое следствие этой проверки.
+That is, **IPF PIC_START is blocked until ISPP PIC_END has arrived**. This
+is not an IPF failure: the driver itself does not let it through if the previous frame did not
+complete. The measured `IPF PIC_START Total = 2` with `ISPP PIC_END
+Total = 2` is not a coincidence but a direct consequence of this check.
 
-**Бит 2 — OVERFLOW:**
+**Bit 2 — OVERFLOW:**
 ```c
 if ((param_1 & 4) != 0) {
-    [0x294]++; [0x348]++;              /* ISPP OVERFLOW, и Total */
-    if (([0xb9c] == 0) && ([0xba0] == 1)) {   /* 0xba0 — флаг автосброса */
-        [0xc4c]++;                     /* «Vi Overflow Count» — на деле
-                                          счётчик выполненных сбросов */
-        if ([0xc48] & 1) ...           /* 0xc48 — отладочный breakpoint */
+    [0x294]++; [0x348]++;              /* ISPP OVERFLOW, and Total */
+    if (([0xb9c] == 0) && ([0xba0] == 1)) {   /* 0xba0 — auto-reset flag */
+        [0xc4c]++;                     /* "Vi Overflow Count" — actually
+                                          the counter of performed resets */
+        if ([0xc48] & 1) ...           /* 0xc48 — debug breakpoint */
         else vpu_hook_reset();
     }
 }
 ```
 
-### Что `Vi Overflow Count` значит на самом деле
+### What `Vi Overflow Count` really means
 
-Не переполнение входа VI, как можно решить по названию: это поле
-`0xc4c`, которое увеличивается **только внутри ветки сброса**. Поэтому
-оно всегда равно числу переполнений, по которым сброс был сделан.
+Not a VI input overflow, as one might think from the name: it is field
+`0xc4c`, which is incremented **only inside the reset branch**. That is why
+it always equals the number of overflows for which a reset was done.
 
-### Сброс не трогает вход ISP
+### The reset does not touch the ISP input
 
 ```c
 undefined4 vpu_hook_reset(void) {
-    iVar1 = *(int *)(vpu + 0x104);     /* группа */
-    vpu_hw_reset();                    /* сбрасывается ВПУ, не вход ISP */
+    iVar1 = *(int *)(vpu + 0x104);     /* group */
+    vpu_hw_reset();                    /* resets the VPU, not the ISP input */
     if ((*(uint *)(vpu + 0x3f78) & 4) != 0) fhk_trace_zone_mask(0x7fffff);
     *(int *)(iVar1 + 0x210) += 1;
     return 0;
 }
 ```
 
-Сбрасывается VPU и кольца буферов — источник переполнения на входе ISP
-не трогается. Отсюда и повторение каждый кадр.
+The VPU and the buffer rings are reset — the source of the overflow at the ISP input
+is not touched. Hence the repetition on every frame.
 
-### Измеренная картина (чистая загрузка, `--hold 40`, autoreset_on)
+### The measured picture (clean boot, `--hold 40`, autoreset_on)
 
-| счётчик | значение |
+| counter | value |
 |---|---|
 | ISPP PIC_START Total | 401 |
 | ISPP OVERFLOW Total | 399 |
@@ -3123,296 +3127,296 @@ undefined4 vpu_hook_reset(void) {
 | ISP Soft Reset Total | 400 |
 | Vi Overflow Count | 399 |
 
-`401 = 399 + 2`: каждый начатый кадр **либо** переполняется, **либо**
-завершается, третьего нет. Разрыв ISPP PIC_START → PIC_END объяснён
-целиком: кадр обрывается переполнением.
+`401 = 399 + 2`: every started frame **either** overflows **or**
+completes, there is no third option. The ISPP PIC_START → PIC_END break is explained
+in full: the frame is cut off by the overflow.
 
 ### Detect frame size
 
-`6348x0` (поле `0x2bc`/`0x2be`), при `ISP Resolution 1920x1080` и
-`Detect input size 0x0`. Заметно, что `6348 = 3 × 2116`. Поля пишет
-железо: во всём модуле к `0x2bc`/`0x2c4` обращается только `v_seq_show`,
-и только на чтение.
+`6348x0` (field `0x2bc`/`0x2be`), with `ISP Resolution 1920x1080` and
+`Detect input size 0x0`. Note that `6348 = 3 × 2116`. The fields are written by
+the hardware: in the whole module only `v_seq_show` accesses `0x2bc`/`0x2c4`,
+and only for reading.
 
-### Инструмент: поиск ссылок на строки
+### Tool: searching for references to strings
 
-`custom/tools/Xrefs.java` + обёртка — печатает, какие функции ссылаются
-на строку по подстроке. Так найдено, что `Detect frame size` печатает
-`v_seq_show`, а `Vi Overflow` — вообще не то, чем кажется.
+`custom/tools/Xrefs.java` + a wrapper — prints which functions reference
+a string, by substring. This is how it was found that `Detect frame size` is printed by
+`v_seq_show`, and that `Vi Overflow` is not at all what it seems.
 
-## Настройка входа: MIPI и VI (разбор Ghidra)
+## Input configuration: MIPI and VI (Ghidra analysis)
 
-### Команды настройки MIPI
+### MIPI configuration commands
 
-`mipi_ioctl` знает ровно две команды, обе `_IOR('i', ...)`:
+`mipi_ioctl` knows exactly two commands, both `_IOR('i', ...)`:
 
-| команда | обработчик | размер структуры |
+| command | handler | structure size |
 |---|---|---|
-| `0x40036954` | `mipiCtrl_Init` | 3 байта |
-| `0x40066955` | `mipiWrap_Init` | 6 байт |
+| `0x40036954` | `mipiCtrl_Init` | 3 bytes |
+| `0x40066955` | `mipiWrap_Init` | 6 bytes |
 
-`mipiCtrl_Init` — число линий и код скорости:
+`mipiCtrl_Init` — number of lanes and rate code:
 ```c
-uVar3 = (uint)*(byte *)(param_1 + 2);   /* cfg[2] = число линий */
-...                                      /* допустимы только 1, 2, 4 */
-*(uint *)(iVar2 + 4) = uVar3 - 1;        /* хранится как lanes-1 */
+uVar3 = (uint)*(byte *)(param_1 + 2);   /* cfg[2] = number of lanes */
+...                                      /* only 1, 2, 4 are valid */
+*(uint *)(iVar2 + 4) = uVar3 - 1;        /* stored as lanes-1 */
 *(uint *)(iVar1 + 0x28) = uVar5 << 0x10 | uVar5 << 0x18 | uVar5 | uVar5 << 8;
 ```
-Проверка допустимости, проверено перебором по декомпилированному
-условию: **1, 2, 4 принимаются; 0, 3, 5 дают `0x80254003`**.
+Validity check, verified by exhausting values against the decompiled
+condition: **1, 2, 4 are accepted; 0, 3, 5 give `0x80254003`**.
 
-`mipiWrap_Init` — только режимы (wdr, vc id, биты wrap) и вшитое
-`0x6800000`. **Геометрии в ней нет вовсе.**
+`mipiWrap_Init` — only the modes (wdr, vc id, wrap bits) and a hardcoded
+`0x6800000`. **There is no geometry in it at all.**
 
-### `mipi lane` — наша настройка доходит
+### `mipi lane` — our setting gets through
 
-`mipi_proc_show` печатает `(uVar11 & 7) + 1`, читая то самое поле, куда
-`mipiCtrl_Init` положил `lanes - 1`. То есть отчёт обязан показать
-ровно то, что мы послали, и проверка арифметики это подтверждает:
+`mipi_proc_show` prints `(uVar11 & 7) + 1`, reading the very field where
+`mipiCtrl_Init` put `lanes - 1`. That is, the report is bound to show
+exactly what we sent, and checking the arithmetic confirms it:
 
-| шлём | хранится | отчёт |
+| we send | stored | report |
 |---|---|---|
 | 1 | 0 | 1 |
 | 2 | 1 | 2 |
 | 4 | 3 | 4 |
 
-**Измерено на камере: `mipi lane: 1`.** Прежняя запись про «lane 4
-против 1» описывала состояние до настройки, а не расхождение.
+**Measured on the camera: `mipi lane: 1`.** The earlier note about "lane 4
+versus 1" described the state before configuration, not a discrepancy.
 
-### Поля `sf width` / `sf heigh` живые
+### The `sf width` / `sf heigh` fields are live
 
-Измерено: во время приёма `sf width: 1920, sf heigh: 1080`, после
-остановки потока оба обнуляются. Их заполняет железо, драйвер только
-читает. Значения точные.
+Measured: during reception `sf width: 1920, sf heigh: 1080`, after
+the stream stops both drop to zero. The hardware fills them, the driver only
+reads. The values are exact.
 
-### Геометрия VI
+### VI geometry
 
-`vpu_set_vi_attr` (команда `SetViAttr`) проверяет и раскладывает:
+`vpu_set_vi_attr` (the `SetViAttr` command) checks and lays out:
 
 ```c
-if ((uVar5 < 0x10) || ([vpu+0xe4] < uVar5)) -> 0x80094003  /* ширина */
-if ((uVar7 < 0x10) || ([vpu+0xe8] < uVar7)) -> 0x80094003  /* высота */
-if (uVar5 & 1) -> отказ "not align-2"                       /* обе чётные */
-if (uVar7 & 1) -> отказ "not align-2"
+if ((uVar5 < 0x10) || ([vpu+0xe4] < uVar5)) -> 0x80094003  /* width */
+if ((uVar7 < 0x10) || ([vpu+0xe8] < uVar7)) -> 0x80094003  /* height */
+if (uVar5 & 1) -> refusal "not align-2"                    /* both even */
+if (uVar7 & 1) -> refusal "not align-2"
 vpu_split_vi(w, h, iVar9 + 0x13c);
 [iVar9+0x130] = w; [iVar9+0x134] = h; [iVar9+0x138] = param_2[2];
 vpu_refresh_vi(w, h);
 ```
 
-`vpu_split_vi` **ничего не режет**: кладёт `*param_3 = 1`, то есть одна
-полоса на всю ширину. `vpu_refresh_vi` подрезает маски каналов и GOSD
-под геометрию.
+`vpu_split_vi` **cuts nothing**: it puts `*param_3 = 1`, that is, one
+stripe over the whole width. `vpu_refresh_vi` trims the channel and GOSD masks
+to the geometry.
 
-`vpu_set_vi_size_cfg(w, h)` пишет в регистры VPU:
+`vpu_set_vi_size_cfg(w, h)` writes into the VPU registers:
 ```c
 uVar4 = (w-1 & 0x1fff) | ((w-1 & 0x1fff) << 16);
 uVar3 = (h-1 & 0x1fff) | (((h>>1)-1 & 0x1fff) << 16);
-[базa+0xf04] = [+0xf3c] = [+0xf74] = uVar4;   /* три копии */
-[базa+0xf0c] = [+0xf44] = [+0xf7c] = uVar3;
+[base+0xf04] = [+0xf3c] = [+0xf74] = uVar4;   /* three copies */
+[base+0xf0c] = [+0xf44] = [+0xf7c] = uVar3;
 ```
-Для 1920x1080: `0x077f077f` и `0x021b0437`. Старшее полуслово высоты —
-**половина** (`h/2-1`), раскладка по полям.
+For 1920x1080: `0x077f077f` and `0x021b0437`. The upper halfword of the height is
+**half** (`h/2-1`), a layout by fields.
 
-### Detect frame size: 6348x1350 — это НЕ ошибка
+### Detect frame size: 6348x1350 is NOT an error
 
-Измерено во время приёма, при `ISP Resolution 1920x1080` и `Detect
+Measured during reception, with `ISP Resolution 1920x1080` and `Detect
 input size 1920x1080`:
 
 ```
 Detect frame size: 6348x1350
 ```
 
-Числа раскладываются точно:
-* `1350 = 1080 x 5/4` — полная высота кадра **с вертикальным бланком**
-  (270 строк бланка);
-* `6348 = 3 x 2116`, где 2116 — ширина с горизонтальным бланком
-  (196 пикселей бланка);
-* регистр `[0x02e8] длина строки = 0x960 = 2400 = 1920 x 10/8` —
-  длина строки RAW10 в байтах, **верная**.
+The numbers decompose exactly:
+* `1350 = 1080 x 5/4` — the full frame height **with vertical blanking**
+  (270 lines of blanking);
+* `6348 = 3 x 2116`, where 2116 is the width with horizontal blanking
+  (196 pixels of blanking);
+* register `[0x02e8] line length = 0x960 = 2400 = 1920 x 10/8` —
+  the RAW10 line length in bytes, **correct**.
 
-То есть `Detect frame size` показывает полный кадр с бланками, а не
-искажённую геометрию. Прежняя догадка про расхождение размеров
-**отброшена**: вход настроен правильно на всех трёх ступенях.
+That is, `Detect frame size` shows the full frame with blanking, not
+a distorted geometry. The earlier guess about a size mismatch is
+**discarded**: the input is configured correctly at all three stages.
 
-### Что это оставляет
+### What this leaves
 
-MIPI принимает чисто (`overflow: 0`, 497 кадров), геометрия верна на
-MIPI, на VI и в ISP. Значит переполняется ступень **между** приёмником
-MIPI и ISPP, и причина не в размерах кадра.
+MIPI receives cleanly (`overflow: 0`, 497 frames), the geometry is correct at
+MIPI, at VI and in the ISP. So the stage that overflows is **between** the MIPI
+receiver and ISPP, and the cause is not the frame sizes.
 
-### Ещё один счётчик: pipe_conflict
+### One more counter: pipe_conflict
 
-При вычитке декомпилированного кода нашлось четвёртое событие —
-**бит 3 (`0x8`), «конфликт конвейера»**, со своими полями:
+While reading through the decompiled code a fourth event was found —
+**bit 3 (`0x8`), "pipeline conflict"**, with fields of its own:
 
-| поле | смысл |
+| field | meaning |
 |---|---|
-| `0x298` / `0x34c` | счётчик конфликтов, текущий и Total |
-| `0xc50` | сбросов, выполненных по конфликту |
+| `0x298` / `0x34c` | conflict counter, current and Total |
+| `0xc50` | resets performed because of a conflict |
 
-Обрабатывается ровно как переполнение: при взведённом автосборосе
-уходит на тот же `vpu_hook_reset`. В замерах на камере оставался
-нулевым, то есть конфликтов у нас нет.
+It is handled exactly like an overflow: with auto-reset enabled it
+goes to the same `vpu_hook_reset`. In the measurements on the camera it stayed
+zero, that is, we have no conflicts.
 
-Отладочное поле `0xc48` (команда `breakpoint N`) раздаёт по биту на
-каждое событие: бит 0 — переполнение, бит 1 — IPF PIC_START, бит 2 —
-pipe_conflict. Взведённый бит включает полный трейс (`fhk_trace_zone_mask`)
-**вместо** сброса.
+The debug field `0xc48` (command `breakpoint N`) assigns one bit to
+each event: bit 0 — overflow, bit 1 — IPF PIC_START, bit 2 —
+pipe_conflict. A set bit turns on full tracing (`fhk_trace_zone_mask`)
+**instead of** the reset.
 
-### Где лежит декомпилированный Си
+### Where the decompiled C is
 
-`custom/app/doc/disasm/c/` — 14 функций, снабжены подробными
-комментариями: назначение, карта полей и битов, адреса у Ghidra и у
-`objdump`, а также отброшенные версии и ловушки прямо у кода, который
-их опроверг. Папка под игнором (вендорский код), воспроизводится
-обёрткой `custom/tools/ghidra_decomp.sh`.
+`custom/app/doc/disasm/c/` — 14 functions, furnished with detailed
+comments: purpose, map of fields and bits, addresses in Ghidra and in
+`objdump`, as well as discarded theories and pitfalls right next to the code that
+refuted them. The folder is ignored by git (vendor code), it is reproduced
+with the wrapper `custom/tools/ghidra_decomp.sh`.
 
-## Расхождение запусков: это были две ошибки измерения
+## Runs disagreeing: it was two measurement errors
 
-Запуски давали то `ISPP 401/2`, то строгие нули при одних и тех же
-497 кадрах MIPI. Причин оказалось две, обе в пробнике.
+Runs gave now `ISPP 401/2`, now strict zeros with the same
+497 MIPI frames. There turned out to be two causes, both in the probe.
 
-### Ошибка 1: читались текущие счётчики вместо Total
+### Error 1: the current counters were read instead of Total
 
-`read_counters` отбрасывал весь блок `HISTORY TOTAL COUNT` и читал
-текущие. А текущие **обнуляются при каждом сбросе ISP**, сбросов же
-идёт по одному на кадр. Поэтому пробник почти всегда печатал нули,
-хотя кадры шли, — и запуски выглядели расходящимися на пустом месте.
+`read_counters` dropped the whole `HISTORY TOTAL COUNT` block and read the
+current ones. And the current ones **are zeroed on every ISP reset**, and there is
+one reset per frame. So the probe almost always printed zeros
+although frames were flowing — and runs looked divergent out of nowhere.
 
-Ловушка известная (записана в память как «смотреть TOTAL»), но в самом
-пробнике сидела с обратным знаком: комментарий в коде прямо утверждал,
-что нужен первый блок.
+The trap is a known one (recorded in memory as "look at TOTAL"), but in the probe
+itself it sat with the opposite sign: a comment in the code stated outright
+that the first block was needed.
 
-Исправлено: читаются оба блока, `Total` имеет приоритет; добавлены
-счётчик сбросов и пометка `(!) только текущие`, если блок Total не
-найден.
+Fixed: both blocks are read, `Total` takes priority; a reset counter
+was added, plus the mark `(!) current only` if the Total block is not
+found.
 
-### Ошибка 2: цикл выходил раньше удержания
+### Error 2: the loop exited before the hold was over
 
-В цикле выборки стояло `if (failed > 200) break`. При ожидании 60 мс
-это ~12 секунд, после чего пробник доходил до выхода и **останавливал
-сенсор**. Отсюда:
+The fetch loop had `if (failed > 200) break`. With a 60 ms wait
+that is ~12 seconds, after which the probe reached the exit and **stopped the
+sensor**. Hence:
 
-* итог был одинаков (`401/2`) при `--hold` 20, 30 и 50;
-* по `/proc` было видно, как ISPP замирает на 401, а следом MIPI на 497.
+* the result was the same (`401/2`) with `--hold` 20, 30 and 50;
+* `/proc` showed ISPP freezing at 401, followed by MIPI at 497.
 
-Я принял это за остановку самого тракта и уже начал искать, почему
-«встаёт весь конвейер сверху вниз». На деле его останавливал сам
-пробник. Предел снят, границу ставит только время удержания.
+I took this for a stop of the pipeline itself and had already begun looking for why
+"the whole pipeline stalls from top to bottom". In fact the probe itself
+was stopping it. The limit is removed, only the hold time sets the bound.
 
-### Что показал честный замер (`--hold 60`)
+### What an honest measurement showed (`--hold 60`)
 
-| t | ISPP PIC_START | MIPI sframe | прирост/5 с |
+| t | ISPP PIC_START | MIPI sframe | increase/5 s |
 |---|---|---|---|
-| +25 с | 419 | 419 | — |
-| +30 с | 554 | 554 | +135 |
-| +40 с | 822 | 823 | +134 |
-| +50 с | 1089 | 1090 | +134 |
-| +60 с | 1358 | 1358 | +134 |
+| +25 s | 419 | 419 | — |
+| +30 s | 554 | 554 | +135 |
+| +40 s | 822 | 823 | +134 |
+| +50 s | 1089 | 1090 | +134 |
+| +60 s | 1358 | 1358 | +134 |
 
-* **Ничто не встаёт.** ISPP и MIPI идут ноздря в ноздрю (1358 против
-  1358), `sensor input data: yes` всё время.
-* Частота ровно **26.8 к/с** — полная частота сенсора, без потерь.
-* ISPP **начинает каждый принятый кадр**: расхождение ISPP и MIPI в
-  пределах единицы, то есть ступени между ними никаких кадров не теряют.
+* **Nothing stalls.** ISPP and MIPI run neck and neck (1358 against
+  1358), `sensor input data: yes` all the time.
+* The rate is exactly **26.8 fps** — the full sensor rate, without losses.
+* ISPP **begins every received frame**: the difference between ISPP and MIPI is within
+  one, that is, the stages between them lose no frames at all.
 
-### Что из этого следует
+### What follows from this
 
-Отброшены три вывода разом:
+Three conclusions are discarded at once:
 
-1. «Запуски расходятся» — расходились не запуски, а способ их читать.
-2. «Тракт встаёт через ~16 с» — его останавливал пробник.
-3. «96 кадров MIPI принял, а ISPP не начал» — артефакт того же выхода.
+1. "The runs disagree" — it was not the runs that disagreed but the way of reading them.
+2. "The pipeline stalls after ~16 s" — the probe was stopping it.
+3. "MIPI received 96 frames and ISPP did not start them" — an artifact of the same exit.
 
-Остаётся **одна** настоящая беда, зато чёткая: `ISPP PIC_END Total = 2`
-при 1358 начатых кадрах. Конвейер работает на полной частоте, каждый
-кадр начинается — и ровно два за весь запуск доходят до конца. Причём
-оба в самом начале: к отметке +25 с их уже 2, и дальше число не растёт.
+**One** real problem remains, but a clear one: `ISPP PIC_END Total = 2`
+with 1358 started frames. The pipeline runs at full rate, every
+frame begins — and exactly two in the whole run reach the end. And
+both at the very start: by the +25 s mark there are already 2, and the number does not grow further.
 
-## Версия с буферами отброшена: triBuf — это статистика, не кадры
+## The buffer theory is discarded: triBuf is statistics, not frames
 
-Предположение было такое: в кольце буферов три слота, `triBuf_switch_in`
-зовётся только из ветки `PIC_END`, значит после двух кадров буферы
-кончились и проворачивать кольцо нечем.
+The assumption was this: the buffer ring has three slots, `triBuf_switch_in`
+is called only from the `PIC_END` branch, so after two frames the buffers
+have run out and there is nothing to turn the ring with.
 
-### Механика колец
+### Ring mechanics
 
-Кольцо — три слота по 8 байт (номер буфера и метка времени).
-`triBuf_init` раздаёт номера 0, 1, 2 и ставит все метки в `0xffffffff`.
+A ring is three slots of 8 bytes (buffer number and timestamp).
+`triBuf_init` hands out numbers 0, 1, 2 and sets all stamps to `0xffffffff`.
 
-| функция | кто зовёт | что делает |
+| function | who calls it | what it does |
 |---|---|---|
-| `triBuf_switch_in` | `handle_isp_interrupt` | меняет слоты [0] и [2], в [2] кладёт новую метку |
-| `triBuf_switch_out` | `isp_ioctl`, команда `0x80786905` | `if ([0x0c] < [0x14])` меняет слоты [1] и [2] |
-| `triBuf_swap` | **никто** | не используется |
-| `triBuf_init` | `init_isp` | парой: кольца `+0xb8` и `+0xe0` |
+| `triBuf_switch_in` | `handle_isp_interrupt` | swaps slots [0] and [2], puts a new stamp into [2] |
+| `triBuf_switch_out` | `isp_ioctl`, command `0x80786905` | `if ([0x0c] < [0x14])` swaps slots [1] and [2] |
+| `triBuf_swap` | **nobody** | unused |
+| `triBuf_init` | `init_isp` | as a pair: rings `+0xb8` and `+0xe0` |
 
-Проворот наружу идёт по сравнению **меток**, не по занятости. После
-`init` метки равны, условие ложно.
+The outward turn is driven by comparing **stamps**, not by occupancy. After
+`init` the stamps are equal, the condition is false.
 
-### Это кольца статистики
+### These are statistics rings
 
-Оба вызова `switch_in` сидят внутри обработчика бита 1, подряд, и
-каждый — рядом со своей статистикой:
-
-```
-0x209c: кольцо +0xb8, следом ispp_set_stat_addr, ispp_get_stat
-0x2150: кольцо +0xe0, следом ispf_get_stat  (ветка бита 17 внутри)
-```
-
-То есть `triBuf` обслуживает **буферы статистики** ISPP и IPF. Кадры
-изображения идут через VPSS/VPU и этих колец не касаются вовсе.
-
-### Решающий замер
-
-Запуск с `--no-run`, то есть `switch_out` не вызывается **ни разу**:
+Both `switch_in` calls sit inside the bit 1 handler, one after the other, and
+each next to its own statistics:
 
 ```
-забрано кадров: 0, не дождались: 351, оборотов рабочего цикла: 0
-счётчики: ISPP 664/2  IPF 2/2  overflow 662  сбросов 662
+0x209c: ring +0xb8, followed by ispp_set_stat_addr, ispp_get_stat
+0x2150: ring +0xe0, followed by ispf_get_stat  (the bit 17 branch inside)
 ```
 
-664 начатых кадра и **всё те же 2 завершения**. Проворот наружу на
-завершение кадров не влияет никак — версия закрыта.
+That is, `triBuf` serves the ISPP and IPF **statistics buffers**. Image
+frames go through VPSS/VPU and do not touch these rings at all.
 
-### Попутно: ошибка в моей карте битов, исправлена
+### The decisive measurement
 
-Разбирая кольца, я сперва решил, что бит 1 — это IPF PIC_END (по
-счётчикам `0x28c`/`0x340` рядом со вторым `switch_in`). Проверка по
-`tst r5, #2` показала, что бит 1 — **ISPP PIC_END** (`0x284`/`0x338`),
-как и было в карте, а второй `switch_in` лежит во вложенной ветке
-`tst r5, #0x20000` — IPF PIC_START. Карта битов верна, ошибочным было
-моё промежуточное «исправление».
+A run with `--no-run`, that is, `switch_out` is **never** called:
 
-## Сравнение регистров ISP: до пуска, в работе, в залипшем состоянии
+```
+frames fetched: 0, timed out: 351, run loop turns: 0
+counters: ISPP 664/2  IPF 2/2  overflow 662  resets 662
+```
 
-Снято четыре полных среза (`ispdump --all`, 3216 регистров):
+664 started frames and **still the same 2 completions**. The outward turn has
+no effect whatsoever on frame completion — the theory is closed.
 
-| срез | состояние | ISPP PIC_START/END |
+### Along the way: an error in my bit map, fixed
+
+While analyzing the rings I first decided that bit 1 was IPF PIC_END (by the
+counters `0x28c`/`0x340` next to the second `switch_in`). A check of
+`tst r5, #2` showed that bit 1 is **ISPP PIC_END** (`0x284`/`0x338`),
+as it was in the map, and the second `switch_in` lies in the nested branch
+`tst r5, #0x20000` — IPF PIC_START. The bit map is correct, what was wrong was
+my intermediate "correction".
+
+## ISP register comparison: before start, running, in the stuck state
+
+Four full snapshots were taken (`ispdump --all`, 3216 registers):
+
+| snapshot | state | ISPP PIC_START/END |
 |---|---|---|
-| t0 | чистая загрузка, конвейер не пускался | — |
-| t1 | через 14 с после пуска | 270 / 2 |
-| t2 | через 34 с | 952 / 2 |
-| t3 | через 54 с | 1462 / 2 |
+| t0 | clean boot, pipeline not started | — |
+| t1 | 14 s after start | 270 / 2 |
+| t2 | after 34 s | 952 / 2 |
+| t3 | after 54 s | 1462 / 2 |
 
-### Геометрия VI подтверждена наблюдением
+### VI geometry confirmed by observation
 
-Регистры, которые пишет `vpu_set_vi_size_cfg`, совпали с расчётом
-**точно** и держатся неизменными во всех трёх рабочих срезах:
+The registers written by `vpu_set_vi_size_cfg` matched the calculation
+**exactly** and stay unchanged in all three running snapshots:
 
-| адрес | t0 | t1 = t2 = t3 | расчёт |
+| address | t0 | t1 = t2 = t3 | calculation |
 |---|---|---|---|
 | `0x0f04`, `0x0f3c`, `0x0f74` | 0 | `0x077f077f` | `0x077f077f` |
 | `0x0f0c`, `0x0f44`, `0x0f7c` | 0 | `0x021b0437` | `0x021b0437` |
 
-Три копии, как и в коде. Геометрия не сползает.
+Three copies, as in the code. The geometry does not drift.
 
-### Что меняется между t1 и t3
+### What changes between t1 and t3
 
-Из 3216 регистров меняются **десять**, остальные застыли намертво.
-Шесть из них обнулились между t1 и t2 и больше не восстановились:
+Of the 3216 registers **ten** change, the rest are frozen solid.
+Six of them dropped to zero between t1 and t2 and never recovered:
 
-| адрес | t0 | t1 | t2 = t3 |
+| address | t0 | t1 | t2 = t3 |
 |---|---|---|---|
 | `0x1434` | 0 | `0x000a0000` | 0 |
 | `0x1438` | 0 | `0x0006000a` | 0 |
@@ -3421,335 +3425,335 @@ pipe_conflict. Взведённый бит включает полный тре�
 | `0x1464` | 0 | `0x007c53cd` | `0x00000005` |
 | `0x146c` | 0 | `0x0000107e` | 0 |
 
-### Обнуление — следствие, а не причина
+### The zeroing is an effect, not a cause
 
-Ключ дал срез t0: **на чистой загрузке эти регистры уже нулевые**.
-То есть железо заполняет их только пока кадры доходят до конца, а
-обнуление — возврат в исходное состояние, когда завершения прекратились.
-Завершений было два, оба в начале: они попали в t1, но не в t2.
+The t0 snapshot gave the key: **after a clean boot these registers are already zero**.
+That is, the hardware fills them only while frames reach the end, and the
+zeroing is a return to the initial state once completions stopped.
+There were two completions, both at the start: they made it into t1 but not into t2.
 
-Принять это за причину было бы ошибкой — я едва её не сделал.
+Taking this for the cause would have been a mistake — I almost made it.
 
-### Найден источник `Detect frame size`
+### The source of `Detect frame size` found
 
-Регистр `0x1460` в рабочем состоянии держал `0x078018cc`:
+Register `0x1460` in the running state held `0x078018cc`:
 
-* старшее полуслово `0x0780` = **1920** (ширина)
-* младшее `0x18cc` = **6348** — то самое число из отчёта
+* upper halfword `0x0780` = **1920** (width)
+* lower `0x18cc` = **6348** — that very number from the report
 
-В залипшем состоянии остаётся только `0x18cc`, а ширина пропадает —
-ровно как в отчёте, где `Detect frame size` падает в `6348x0`, а
-`Detect input size` в `0x0`. Драйвер к `0x14xx` по фиксированному
-смещению не обращается: доступ идёт через `isp_read` с вычисленным
-адресом, поэтому поиском по смещению эти регистры не находятся.
+In the stuck state only `0x18cc` remains and the width disappears —
+exactly as in the report, where `Detect frame size` drops to `6348x0` and
+`Detect input size` to `0x0`. The driver does not access `0x14xx` at a fixed
+offset: access goes through `isp_read` with a computed
+address, so these registers are not found by searching for the offset.
 
-### Счётчики такта
+### Clock counters
 
-`0x1420` и `0x1424` растут непрерывно и к кадрам не привязаны: замер
-трёх выборок с шагом 3 с дал устойчивые **1.16 МГц**. Это свободно
-идущие счётчики, для диагностики кадров бесполезны.
+`0x1420` and `0x1424` grow continuously and are not tied to frames: a measurement of
+three samples 3 s apart gave a steady **1.16 MHz**. These are free-running
+counters, useless for frame diagnostics.
 
-### Что осталось
+### What remains
 
-Срез не дал залипшего бита, который можно было бы сбросить: всё, что
-отличается в залипшем состоянии, — это **обнулённые** поля, то есть
-последствия. Настройка ISP и геометрия VI во всех срезах неизменны и
-верны.
+The snapshot gave no stuck bit that could be reset: everything that
+differs in the stuck state is **zeroed** fields, that is,
+consequences. The ISP configuration and VI geometry are unchanged and
+correct in all snapshots.
 
-Значит причина не в содержимом регистров ISP: конвейер настроен
-правильно и остаётся правильно настроенным всё время работы.
+So the cause is not in the contents of the ISP registers: the pipeline is configured
+correctly and stays correctly configured the whole time it runs.
 
-## Сверка команд isp_ioctl: шлём 7 из 45, но непослано ничего важного
+## Checking the isp_ioctl commands: we send 7 of 45, but nothing important is unsent
 
-Полный список снят из декомпиляции `isp_ioctl` (1123 строки Си).
+The full list was taken from the decompilation of `isp_ioctl` (1123 lines of C).
 
-### Команды с аргументом: 38
+### Commands with an argument: 38
 
-Шлём 5: `0x40016911` (готовность статистики), `0x40016920` (буфер
-статистики), `0x40046909` (счётчик), `0x40786904` (адреса),
-`0x80786905` (чтение статистики). Остальные 33 — настройки отдельных
-узлов ISP (гамма, DRC, шумоподавление и прочее), к прохождению кадра
-отношения не имеют.
+We send 5: `0x40016911` (statistics readiness), `0x40016920` (statistics
+buffer), `0x40046909` (counter), `0x40786904` (addresses),
+`0x80786905` (statistics read). The other 33 are settings of individual
+ISP units (gamma, DRC, noise reduction and so on), they have nothing to do with
+a frame getting through.
 
-Плюс две команды MIPI в отдельном обработчике `mipi_ioctl`:
-`0x40036954` и `0x40066955`, обе шлём.
+Plus two MIPI commands in the separate `mipi_ioctl` handler:
+`0x40036954` and `0x40066955`, we send both.
 
-### Команды-действия (_IO без аргумента): 9
+### Action commands (_IO without argument): 9
 
-Их стоило проверить особо — это не настройки, а приказы.
+These were worth checking specially — they are not settings but orders.
 
-| команда | что делает | шлём |
+| command | what it does | do we send it |
 |---|---|---|
-| `0x690a` | `isp_start()` | **да** |
-| `0x6919` | `memzero(0x284, 0xb4)`, `[0x364]=1`, `[0x368]=1` | **да** |
-| `0x6925` | `[0xc5c]++`, `vpu_hook_reset()` — «isp_rst» | нет |
-| `0x6934` | `media_free_isp_ram()` | нет |
-| `0x690b` | `return 0` — пустышка | нет |
-| `0x690d` | `return 0` — пустышка | нет |
-| `0x6910` | `return 0` — пустышка | нет |
-| `0x6922` | `return 0` — пустышка | нет |
-| `0x692e`, `0x692f` | `return 0` — пустышка | нет |
+| `0x690a` | `isp_start()` | **yes** |
+| `0x6919` | `memzero(0x284, 0xb4)`, `[0x364]=1`, `[0x368]=1` | **yes** |
+| `0x6925` | `[0xc5c]++`, `vpu_hook_reset()` — "isp_rst" | no |
+| `0x6934` | `media_free_isp_ram()` | no |
+| `0x690b` | `return 0` — dummy | no |
+| `0x690d` | `return 0` — dummy | no |
+| `0x6910` | `return 0` — dummy | no |
+| `0x6922` | `return 0` — dummy | no |
+| `0x692e`, `0x692f` | `return 0` — dummy | no |
 
-**Пять из семи непосланных — пустышки**, возвращают ноль и не делают
-ничего. `0x6934` освобождает память ISP (нам не нужно), `0x6925` —
-сброс, который и так идёт автоматически по переполнению.
+**Five of the seven unsent ones are dummies**, they return zero and do
+nothing. `0x6934` frees ISP memory (we do not need it), `0x6925` is a
+reset, which happens automatically on overflow anyway.
 
-### Разобран механизм ARM_VI
+### The ARM_VI mechanism analyzed
 
 ```c
 if (param_1 == 0x6919) {
-    __memzero(fh81_isp + 0x284, 0xb4);   /* текущие счётчики 0x284..0x337 */
+    __memzero(fh81_isp + 0x284, 0xb4);   /* current counters 0x284..0x337 */
     *(undefined4 *)(fh81_isp + 0x364) = 1;
     *(undefined4 *)(iVar2 + 0x368) = 1;
     return 0;
 }
 ```
 
-`[0x364]` читается в **самом начале** `handle_isp_interrupt` (0x1f40):
+`[0x364]` is read at the **very beginning** of `handle_isp_interrupt` (0x1f40):
 
 ```
 1f40: ldr r3, [r3, #868]   ; 0x364
 1f44: cmp r3, #1
-1f48: beq 2458             -> bl init_isp, затем возврат в обработку
+1f48: beq 2458             -> bl init_isp, then return to processing
 ```
 
-А `init_isp` (0x1eb4):
-* `[0x3b4] = 1`, `[0x364] = 0` (флаг снят, больше не сработает);
-* `triBuf_init` обоих колец;
-* **`isp_pipeline_ok_flag = 1`** — подтверждено по перемещению:
-  `str r3, [r4, #8]` при `r4 = .LANCHOR0`, а `nm` даёт
+And `init_isp` (0x1eb4):
+* `[0x3b4] = 1`, `[0x364] = 0` (the flag is cleared, it will not fire again);
+* `triBuf_init` of both rings;
+* **`isp_pipeline_ok_flag = 1`** — confirmed by the relocation:
+  `str r3, [r4, #8]` with `r4 = .LANCHOR0`, and `nm` gives
   `00000008 b isp_pipeline_ok_flag`.
 
-Отсюда версия: завершения прекращаются, потому что флаг некому поднять,
-а `ARM_VI` мы шлём один раз при настройке.
+Hence the theory: completions stop because there is nobody to raise the flag,
+and we send `ARM_VI` only once, at configuration.
 
-### Версия проверена на камере и отброшена
+### The theory was checked on the camera and discarded
 
-Добавлен ключ `--rearm N` — переотправка `ARM_VI` каждые N оборотов.
+The `--rearm N` option was added — resending `ARM_VI` every N turns.
 
 ```
---hold 30 --rearm 25: переотправок 18, ISPP 798/2, overflow 796
+--hold 30 --rearm 25: 18 resends, ISPP 798/2, overflow 796
 ```
 
-Всё те же **2 завершения**.
+Still the same **2 completions**.
 
-Чтобы убедиться, что переотправка вправду срабатывает, нужен был
-наблюдаемый признак. `[0x3b4]` в отчёт не попадает (только пишется), а
-обнуление текущих счётчиков в обычном режиме неотличимо от обнуления
-сбросом. Поэтому опыт повторён с `autoreset_off`, где сбросов нет:
+To make sure that the resend really works, an observable sign
+was needed. `[0x3b4]` does not get into the report (it is only written), and
+in normal mode the zeroing of the current counters is indistinguishable from zeroing
+by a reset. So the experiment was repeated with `autoreset_off`, where there are no resets:
 
-| t | текущий | Total |
+| t | current | Total |
 |---|---|---|
-| +12 с | 66 | 233 |
-| +18 с | 116 | 399 |
+| +12 s | 66 | 233 |
+| +18 s | 116 | 399 |
 
-Total вырос на 166, текущий — на 50. Отставание на 116 означает, что
-текущий **обнуляли между выборками**, а сбросов не было: обнулял
-`ARM_VI`. Значит `init_isp` действительно вызывается и
-`isp_pipeline_ok_flag` поднимается — а завершений по-прежнему два.
+Total grew by 166, current by 50. A lag of 116 means that
+the current one **was zeroed between samples**, and there were no resets: it was zeroed by
+`ARM_VI`. So `init_isp` really is called and
+`isp_pipeline_ok_flag` is raised — yet there are still two completions.
 
-**Дело не в том, что флаг некому поднять.**
+**The problem is not that there is nobody to raise the flag.**
 
-## Что читают ispp_get_stat и ispf_get_stat
+## What ispp_get_stat and ispf_get_stat read
 
-### Раскладка
+### Layout
 
-`ispf_get_stat` (ветка IPF PIC_START) читает **один** регистр `[0x0c94]`
-и кладёт в массив `[0xdc]` по индексу буфера `[0xe0]`.
+`ispf_get_stat` (IPF PIC_START branch) reads **one** register `[0x0c94]`
+and puts it into the array `[0xdc]` at buffer index `[0xe0]`.
 
-`ispp_get_stat` (ветка ISPP PIC_END) собирает блок статистики:
+`ispp_get_stat` (ISPP PIC_END branch) assembles a statistics block:
 
-| куда | что |
+| where | what |
 |---|---|
-| блок+0x2000 | регистры `0x0498..0x04c4` |
-| блок+0x6030 | 0x90 байт с `0x1500` |
-| блок+0x60c0 | `[0x0270]` |
-| блок+0x60c4 | `[0x0274] & 0xffffff` |
+| block+0x2000 | registers `0x0498..0x04c4` |
+| block+0x6030 | 0x90 bytes from `0x1500` |
+| block+0x60c0 | `[0x0270]` |
+| block+0x60c4 | `[0x0274] & 0xffffff` |
 
-Размер блока `0x60c8` = 24776 байт, адрес = `pbase + idx * 0x60c8`.
+The block size is `0x60c8` = 24776 bytes, address = `pbase + idx * 0x60c8`.
 
-`ispp_set_stat_addr` пишет физические адреса **в регистры железа**:
-`[0x524] = pbase + idx*0x60c8`, `[0x4ec]` = то же `+ 0x2030`.
+`ispp_set_stat_addr` writes physical addresses **into hardware registers**:
+`[0x524] = pbase + idx*0x60c8`, `[0x4ec]` = the same `+ 0x2030`.
 
-### Адреса статистики прописаны верно
+### The statistics addresses are set correctly
 
-Измерено: `[0x0524] = 0xa2580200`, `[0x04ec] = 0xa2582230`, разница
-ровно `0x2030`. Формула сходится точно, `idx = 0`, адрес лежит в нашем
-буфере VPSS (`vpu-sys paddr 0xa2580000`). Эта часть настройки исправна.
+Measured: `[0x0524] = 0xa2580200`, `[0x04ec] = 0xa2582230`, the difference is
+exactly `0x2030`. The formula matches exactly, `idx = 0`, the address lies in our
+VPSS buffer (`vpu-sys paddr 0xa2580000`). This part of the configuration is sound.
 
-### Итоговые поля кадра пусты
+### The resulting frame fields are empty
 
-`[0x0270]`, `[0x0274]`, `[0x0c94]` — **нулевые во всех замерах**: до
-пуска, при 73, 145..538, 270, 952 и 1462 кадрах. Записи в них в модуле
-нет нигде, только чтение: заполняет железо, когда кадр обработан.
+`[0x0270]`, `[0x0274]`, `[0x0c94]` are **zero in all measurements**: before
+start, at 73, 145..538, 270, 952 and 1462 frames. There are no writes to them anywhere
+in the module, only reads: the hardware fills them when a frame is processed.
 
-Нули согласуются с `PIC_END = 2`, но причины не дают — как и обнуление
-блока `0x14xx`, это следствие незавершения, а не его источник.
+The zeros agree with `PIC_END = 2` but give no cause — like the zeroing
+of the `0x14xx` block, this is a consequence of non-completion, not its source.
 
-### Два уточнения из замеров
+### Two refinements from the measurements
 
-**Завершения происходят в первые ~6 секунд.** Поймать их выборкой не
-удалось даже с самой камеры: к первой выборке уже 73 кадра, а
-завершений по-прежнему 2. Это само по себе факт — они идут в самом
-начале и больше не повторяются.
+**Completions happen in the first ~6 seconds.** They could not be caught by sampling
+even from the camera itself: by the first sample there are already 73 frames, and
+still 2 completions. This is a fact in itself — they happen at the very
+beginning and never repeat.
 
-**Блок `[0x1500]` — неинициализированная память, не статистика.** Во
-всех срезах там одни и те же ненулевые значения, включая срез **до
-пуска**. Принять их за данные было бы ошибкой.
+**The `[0x1500]` block is uninitialized memory, not statistics.** In
+all snapshots it holds the same non-zero values, including the snapshot **before
+start**. Taking them for data would be a mistake.
 
-### Исправлен неверный комментарий в нашем коде
+### A wrong comment in our code fixed
 
-В `isp_core.c` у `isp_core_run_once` стояло: «без этого тройные кольца
-буферов не проворачиваются, и конвейер встаёт, заполнив их». Это
-опровергнуто дважды: `triBuf` обслуживает буферы статистики, а не
-кадров, и запуск с `--no-run` дал те же 2 завершения при 664 кадрах.
-Комментарий исправлен.
+In `isp_core.c`, `isp_core_run_once` had: "without this the triple buffer
+rings do not turn, and the pipeline stalls after filling them". This has been
+refuted twice: `triBuf` serves the statistics buffers, not frame
+ones, and a run with `--no-run` gave the same 2 completions over 664 frames.
+The comment is fixed.
 
-## Зависимость числа завершений от числа буферов: не подтверждается
+## Dependence of the number of completions on the number of buffers: not confirmed
 
-Ключ `--frames N` задаёт буферы **статистики**, а не кадров изображения:
-размер блока `0x60c8` — это размер блока статистики, а `N` уходит в
-регистр `+0xf8` («число записей») и в `+0xd0` (граница индекса, с
-запасом на единицу).
+The `--frames N` option sets the **statistics** buffers, not image frame buffers:
+the block size `0x60c8` is the size of a statistics block, and `N` goes into
+register `+0xf8` ("number of records") and into `+0xd0` (index bound, with
+a margin of one).
 
-Поэтому совпадение «по умолчанию 2 буфера и ровно 2 завершения»
-оказалось случайным.
+So the coincidence "2 buffers by default and exactly 2 completions"
+turned out to be accidental.
 
 | `--frames` | ISPP PIC_START | PIC_END | overflow |
 |---|---|---|---|
-| 2 (по умолчанию) | 1358 | **2** | 1356 |
+| 2 (default) | 1358 | **2** | 1356 |
 | 4 | 545 | **2** | 543 |
 
-Число завершений не изменилось. Прогоны с `--frames 1` и `--frames 8`
-довести не удалось: камера перестала отвечать (SSH недоступен, UART
-молчит на ввод — мёртвое ядро), нужна перезагрузка по питанию.
+The number of completions did not change. The runs with `--frames 1` and `--frames 8`
+could not be carried through: the camera stopped responding (SSH unavailable, UART
+silent on input — dead kernel), a reboot by power cycle is needed.
 
-Вывод предварительный, но по имеющимся двум точкам зависимости нет —
-что согласуется с разбором: буферы кадров изображения выделяются через
-VPSS, а не этим ключом.
+The conclusion is preliminary, but from the two available points there is no dependence —
+which agrees with the analysis: image frame buffers are allocated through
+VPSS, not by this option.
 
-## Буферы кадров канала VPSS: завершений всё равно два
+## VPSS channel frame buffers: still two completions
 
-Настоящие буферы кадров изображения задаёт не `--frames`, а команда
+The real image frame buffers are set not by `--frames` but by the command
 `/proc/driver/vpu`:
 
 ```
-buf_[chan]_[number]      номер канала 0..2, число буферов 1..10
+buf_[chan]_[number]      channel number 0..2, number of buffers 1..10
 ```
 
-Обработчик `vpu_chn_set_buf_num`:
+The handler `vpu_chn_set_buf_num`:
 
 ```c
-uVar2 = *(int *)(vpu + 0x4c) - 1;           /* верхний номер канала */
+uVar2 = *(int *)(vpu + 0x4c) - 1;           /* highest channel number */
 if (uVar2 < param_1) -> 0x80094003 INVALID_PARAM
-else if (*(int *)(vpu + 0x10) == 0) {        /* ТОЛЬКО до запуска VPU */
+else if (*(int *)(vpu + 0x10) == 0) {        /* ONLY before VPU start */
     if (param_2 == 0) param_2 = 1;
-    else if (9 < param_2) param_2 = 10;      /* зажим в 1..10 */
+    else if (9 < param_2) param_2 = 10;      /* clamp to 1..10 */
     (&DAT_00030230)[param_1 * 0xd] = param_2;
 }
-else -> 0x80094001                            /* уже запущен — отказ */
+else -> 0x80094001                            /* already started — refusal */
 ```
 
-### Команда действует: проверено по памяти
+### The command works: verified by memory
 
-| буферов | память канала 0 | ISPP PIC_START | PIC_END |
+| buffers | channel 0 memory | ISPP PIC_START | PIC_END |
 |---|---|---|---|
-| 2 (по умолчанию) | 6.2 МиБ | 1358 | **2** |
-| 4 | **12.4 МиБ** (измерено) | 527 | **2** |
-| 6 | не замерял | 529 | **2** |
-| 8 | **24.6 МиБ** (измерено) | не влезло в пул | — |
+| 2 (default) | 6.2 MiB | 1358 | **2** |
+| 4 | **12.4 MiB** (measured) | 527 | **2** |
+| 6 | not measured | 529 | **2** |
+| 8 | **24.6 MiB** (measured) | did not fit into the pool | — |
 
-Арифметика сходится точно: кадр 1920x1088 NV12 = 3 133 440 Б, а
-`25 203 712 / 3 133 440 = 8.04`. То есть число буферов вправду
-управляет выделением под кадры.
+The arithmetic matches exactly: a 1920x1088 NV12 frame = 3 133 440 B, and
+`25 203 712 / 3 133 440 = 8.04`. That is, the number of buffers really does
+control the allocation for frames.
 
-При 8 буферах память не влезла в пул ISP (3 МиБ): «VPSS: не выделилась
-память канала 0». Это не сбой, а предел.
+With 8 buffers the memory did not fit into the ISP pool (3 MiB): "VPSS: channel 0
+memory was not allocated". This is not a failure but a limit.
 
-### Вывод
+### Conclusion
 
-Завершений **ровно 2 при любом числе буферов**. Версия «конвейеру некуда
-положить третий кадр» отброшена окончательно.
+**Exactly 2 completions with any number of buffers**. The theory "the pipeline has nowhere to
+put a third frame" is finally discarded.
 
-Заодно подтверждено, что `vpu_chn_set_buf_num` принимает значение
-только до запуска VPU: после пуска вернул бы `0x80094001`. Команда
-посылалась на чистой загрузке, до пробника, ошибок драйвер не выдал —
-а на заведомо неверный канал 9 ответил
-`[INVALID_PARAM]chan_idx:9,need:[0~2]`, что и доказывает, что команды
-доходят.
+This also confirmed that `vpu_chn_set_buf_num` accepts a value
+only before VPU start: after start it would return `0x80094001`. The command
+was sent after a clean boot, before the probe, the driver gave no errors —
+while to a deliberately wrong channel 9 it answered
+`[INVALID_PARAM]chan_idx:9,need:[0~2]`, which proves that the commands
+get through.
 
-## Эталон: срез регистров работающего стока
+## Reference: register snapshot of a working stock
 
-Стоковый `ipcam` запущен прямо из `/tmp` (распаковка
-`ipcam.lzma` через `lzma -d`, как делает `run.sh`), **без** `run.sh` и
-его служб. Снят срез `ispdump --all`, затем сток погашен и камера
-перезагружена — после стока это обязательно.
+The stock `ipcam` was started straight from `/tmp` (unpacking
+`ipcam.lzma` via `lzma -d`, as `run.sh` does), **without** `run.sh` and
+its services. An `ispdump --all` snapshot was taken, then stock was shut down and the camera
+rebooted — after stock this is mandatory.
 
-### Эталонные счётчики
+### Reference counters
 
 ```
 ISPP 474/473   IPF_START 474   ovf 0
 sframe start: 474   sensor input data: yes
 ```
 
-Через несколько секунд: `647/646`.
+After a few seconds: `647/646`.
 
-**473 завершения из 474 и НОЛЬ переполнений.** Для сравнения, у нас:
-1358 начатых, 2 завершения, 1356 переполнений. Это и есть эталон, к
-которому надо прийти.
+**473 completions out of 474 and ZERO overflows.** For comparison, ours:
+1358 started, 2 completions, 1356 overflows. This is the reference to
+be reached.
 
-### Главная находка: сток ставит пять адресов вывода, мы два
+### The main find: stock sets five output addresses, we set two
 
-| адрес | СТОК | наш | что это |
+| address | STOCK | ours | what it is |
 |---|---|---|---|
-| `0x1350` | `a0000000` | `a2888000` | адрес вывода 1 — **оба** |
-| `0x1354` | `a0384000` | `a2a86000` | адрес вывода 2 — **оба** |
-| `0x1358` | `0a000a00` | `07800780` | шаг строки (2560 / 1920) |
-| `0x135c` | `a2ab2c00` | **0** | адрес 3 — **только сток** |
-| `0x1360` | `a2b23400` | **0** | адрес 4 — **только сток** |
-| `0x1364` | `02c002c0` | `01b00360` | шаг (704 / 432,864) |
-| `0x1368` | `a2c05000` | **0** | адрес 5 — **только сток** |
+| `0x1350` | `a0000000` | `a2888000` | output address 1 — **both** |
+| `0x1354` | `a0384000` | `a2a86000` | output address 2 — **both** |
+| `0x1358` | `0a000a00` | `07800780` | line stride (2560 / 1920) |
+| `0x135c` | `a2ab2c00` | **0** | address 3 — **stock only** |
+| `0x1360` | `a2b23400` | **0** | address 4 — **stock only** |
+| `0x1364` | `02c002c0` | `01b00360` | stride (704 / 432,864) |
+| `0x1368` | `a2c05000` | **0** | address 5 — **stock only** |
 
-Шаги между адресами стока неодинаковы: `0x135c -> 0x1360` это 450 КиБ,
-`0x1360 -> 0x1368` это 903 КиБ. То есть это не кольцо одинаковых
-буферов, а области разного размера — похоже на пирамиду уменьшенных
-копий кадра.
+The steps between the stock addresses differ: `0x135c -> 0x1360` is 450 KiB,
+`0x1360 -> 0x1368` is 903 KiB. That is, this is not a ring of identical
+buffers but areas of different size — looks like a pyramid of downscaled
+copies of the frame.
 
-### Ещё два блока, пустые у нас
+### Two more blocks, empty in ours
 
-**`0x0c00..0x0c28`** — сток заполнил убывающей лесенкой:
+**`0x0c00..0x0c28`** — stock filled it with a descending staircase:
 `00030003, 00030003, 00020002, 00020002, 00020002, 00010001 ...`,
-последний `00000001`. У нас все нули.
+the last is `00000001`. In ours they are all zeros.
 
-**`0x02a0`, `0x02a4`, `0x02cc`, `0x02dc`, `0x02e0`** — ещё адреса и
-признаки, которые сток ставит, а мы нет (`a2f37500`, `0x0f`, `1`,
+**`0x02a0`, `0x02a4`, `0x02cc`, `0x02dc`, `0x02e0`** — more addresses and
+flags that stock sets and we do not (`a2f37500`, `0x0f`, `1`,
 `a2f3fe80`, `0x0f`).
 
-### Геометрия: сток работает на 2560x1440
+### Geometry: stock runs at 2560x1440
 
-| регистр | сток | наш |
+| register | stock | ours |
 |---|---|---|
 | `0x0f08` | 2559 | 1919 |
 | `0x0f10` | 1439 | 1087 |
 | `0x1204` | 2559/1439 | 1919/1087 |
 
-Это ожидаемо: сток делает апскейл до 1440p (сенсор cv2003 даёт только
-1080p). Само по себе расхождение не беда, но при сравнении регистров
-надо помнить, что числа у стока крупнее именно поэтому.
+This is expected: stock upscales to 1440p (the cv2003 sensor only gives
+1080p). By itself the difference is no problem, but when comparing registers
+keep in mind that this is exactly why the stock numbers are larger.
 
-### Что это даёт
+### What this gives us
 
-Впервые есть прямой ответ вместо перебора версий: **мы не заполняем три
-адреса вывода и два блока регистров**, которые у работающего стока
-заполнены. Следующий шаг — выяснить по декомпиляции, какая команда их
-ставит, и послать её.
+For the first time there is a direct answer instead of trying versions: **we do not fill in the three
+output addresses and two register blocks** that the working stock firmware
+does fill in. The next step is to find out from the decompilation which command
+sets them, and send it.
 
-## Проверка сенсора: камера не 8MP
+## Sensor check: the camera is not 8MP
 
-Заявленные производителем 8 Мпикс не подтверждаются — проверено
-несколькими независимыми способами.
+The 8 MP claimed by the manufacturer is not confirmed — checked
+in several independent ways.
 
-### ID прочитан с железа
+### ID read from the hardware
 
 ```
 i2ctransfer -y -f 0 w2@0x35 0x30 0x03 r1   ->  0x20
@@ -3758,28 +3762,28 @@ i2ctransfer -y -f 0 w2@0x35 0x30 0x7a r1   ->  0x02
 i2ctransfer -y -f 0 w2@0x35 0x31 0x38 r1   ->  0x03
 ```
 
-ID = **0x2004**, ровно как ожидает наш код. Сенсор cv2003 подтверждён.
+ID = **0x2004**, exactly as our code expects. The cv2003 sensor is confirmed.
 
-Обычный `i2cget` для этого не годится: он не принимает 16-битные адреса
-регистров («number 0x3002 is not in 0..255 range»), нужен
-`i2ctransfer` с `w2@`.
+The ordinary `i2cget` will not do for this: it does not accept 16-bit register
+addresses ("number 0x3002 is not in 0..255 range"), you need
+`i2ctransfer` with `w2@`.
 
-### Вход ISP у стока такой же, как у нас
+### The stock ISP input is the same as ours
 
-| регистр | сток | наш |
+| register | stock | ours |
 |---|---|---|
 | `0x0130` | `0437077f` | `0437077f` |
 | `0x0138` | `0437077f` | `0437077f` |
 | `0x02e8` | `00000960` | `00000960` |
 
-`0x0437077f` = 1920x1080, `0x960` = 2400 = 1920 x 10/8 (длина строки
-RAW10). **Сенсор физически отдаёт 1080p**, и сток получает ровно
-столько же.
+`0x0437077f` = 1920x1080, `0x960` = 2400 = 1920 x 10/8 (RAW10
+line length). **The sensor physically outputs 1080p**, and the stock firmware receives exactly
+the same amount.
 
-### 2560x1440 — это апскейл
+### 2560x1440 is upscaling
 
-У работающего стока `[0x1204] = 0x059f09ff` (2560x1440) при входе
-1080p. Конфигурация камеры подтверждает:
+On the working stock firmware `[0x1204] = 0x059f09ff` (2560x1440) with a
+1080p input. The camera configuration confirms it:
 
 ```
 venc_width0=2560
@@ -3788,228 +3792,228 @@ venc_width1=640
 venc_height1=480
 ```
 
-### 8MP невозможен физически
+### 8MP is physically impossible
 
-`/proc/driver/chip`: `ddr_size: 512Mbit` — **64 МиБ на всё**. Кадр
-3840x2160 NV12 занимает 11.9 МиБ, при двух буферах 24 МиБ. В прошивке
-13 сенсоров, все 2-мегапиксельные (cv2003, gc2053, gc2063, gc2083,
+`/proc/driver/chip`: `ddr_size: 512Mbit` — **64 MiB for everything**. A
+3840x2160 NV12 frame takes 11.9 MiB, 24 MiB with two buffers. The firmware has
+13 sensors, all 2-megapixel (cv2003, gc2053, gc2063, gc2083,
 gc2093, imx307).
 
-Строка версии драйвера в стоке: `cv2003 20231011 1lane` — отсюда же
-подтверждается одна линия MIPI, что сходится с нашим замером
+The driver version string in stock: `cv2003 20231011 1lane` — this also
+confirms a single MIPI lane, which agrees with our measurement
 `mipi lane: 1`.
 
-### Вывод для работы
+### Conclusion for the work
 
-Режимов крупнее 1080p на входе искать не нужно: их нет. 1440p получать
-апскейлом, как делает сток. Наша цель — 1080p на входе и 1440p на
-выходе, то есть ровно то, что мы и настраиваем.
+There is no need to look for input modes larger than 1080p: there are none. 1440p is to be obtained
+by upscaling, as the stock firmware does. Our goal is 1080p at the input and 1440p at
+the output, that is, exactly what we are configuring.
 
-### Блок регистров 0x1350..0x1368 — не «пять адресов», а три канала вывода
+### Register block 0x1350..0x1368 is not "five addresses" but three output channels
 
-Прежний вывод («сток заполняет пять адресов вывода, мы два») был
-поверхностным: я сравнил столбцы значений, не разобрав, что каждое
-значение означает. Разбор по срезам показал другую структуру.
+The earlier conclusion ("stock fills in five output addresses, we fill two") was
+superficial: I compared columns of values without working out what each
+value means. Going through the snapshots showed a different structure.
 
-Блок состоит из **троек** «адрес Y, адрес UV, шаг строки»:
+The block consists of **triples** "Y address, UV address, line stride":
 
-| канал | Y | UV | шаг строки |
+| channel | Y | UV | line stride |
 |---|---|---|---|
 | 1 | `0x1350` | `0x1354` | `0x1358` |
 | 2 | `0x135c` | `0x1360` | `0x1364` |
 | 3 | `0x1368` | — | — |
 
-Полуслова регистра шага — это **шаг строки в байтах**, а не ширина в
-пикселях. Подтверждено тремя независимыми расчётами:
+The half-words of the stride register are the **line stride in bytes**, not the width in
+pixels. Confirmed by three independent calculations:
 
-- сток, канал 1: шаг `0x0a00` = 2560 Б, `0xa0384000 - 0xa0000000` =
-  3600 КиБ, `3600*1024 / 2560` = **1440 строк** — это и есть 2560x1440
-  из `venc_width0`/`venc_height0` в `ipcam.conf`;
-- наш канал 1: шаг `0x0780` = 1920 Б, `0xa2a86000 - 0xa2888000` =
-  2040 КиБ, `/1920` = **1088 строк** = 1080, выровненные вверх до
-  кратности 16;
-- сток, канал 2: шаг `0x02c0` = 704 Б — субпоток D1.
+- stock, channel 1: stride `0x0a00` = 2560 B, `0xa0384000 - 0xa0000000` =
+  3600 KiB, `3600*1024 / 2560` = **1440 lines** — which is the 2560x1440
+  from `venc_width0`/`venc_height0` in `ipcam.conf`;
+- our channel 1: stride `0x0780` = 1920 B, `0xa2a86000 - 0xa2888000` =
+  2040 KiB, `/1920` = **1088 lines** = 1080 rounded up to
+  a multiple of 16;
+- stock, channel 2: stride `0x02c0` = 704 B — the D1 substream.
 
-Отсюда поправка к прежнему выводу: **мы заполняем свой канал 1
-полностью и правильно** (Y, UV и шаг согласованы между собой и дают
-верную геометрию 1920x1088). Нули в `0x135c`/`0x1360`/`0x1368` — это
-просто ненастроенные каналы 2 и 3, то есть отсутствие второго и
-третьего потоков, а не пропущенная настройка первого.
+Hence a correction to the earlier conclusion: **we fill in our channel 1
+completely and correctly** (Y, UV and stride are consistent with each other and give
+the correct 1920x1088 geometry). The zeros in `0x135c`/`0x1360`/`0x1368` are
+simply the unconfigured channels 2 and 3, that is, the absence of the second and
+third streams, not a missed setting of the first one.
 
-Косвенное подтверждение: в срезе стока ДО пуска потока (`stock_t0`)
-все три адреса нулевые, а регистры шага уже заполнены — причём теми же
-значениями, что у нас (`0x0780`, `0x01b0/0x0360`). Значит шаг ставит
-инициализация, адреса появляются при пуске, и отсутствие адресов у
-каналов 2-3 к остановке канала 1 отношения не имеет.
+Indirect confirmation: in the stock snapshot BEFORE the stream start (`stock_t0`)
+all three addresses are zero, while the stride registers are already filled — with the same
+values as ours (`0x0780`, `0x01b0/0x0360`). So the stride is set by
+initialisation, the addresses appear at start, and the missing addresses of
+channels 2-3 have nothing to do with channel 1 stopping.
 
-**Версия «не заполнены три адреса вывода» отброшена.** Причину
-остановки после двух завершений надо искать не здесь.
+**The "three output addresses are not filled in" theory is dropped.** The cause of
+the stop after two completions has to be looked for elsewhere.
 
-### Почему замер «--no-vpss» не ставится
+### Why the "--no-vpss" measurement cannot be done
 
-Попытка проверить, кто заполняет `0x1350`, сравнением срезов с VPSS и
-без него, провалилась: при `--no-vpss` камера умирает на первой же
-команде буферов, сразу после выделения пула
-(`пул isp paddr=0xa2580000 ... size=3088384` — и обрыв). Ядро мертво:
-UART молчит на ввод, на ping приходят только дубликаты с мусорными
-временами. Нужно снятие питания.
+An attempt to check who fills in `0x1350` by comparing snapshots with VPSS and
+without it failed: with `--no-vpss` the camera dies on the very first
+buffer command, right after the pool is allocated
+(`isp pool paddr=0xa2580000 ... size=3088384` — and it breaks off). The kernel is dead:
+the UART does not respond to input, ping gets only duplicates with garbage
+times. A power cycle is needed.
 
-Причина та же, что уже записана для закрытия `/dev/isp`: без группы
-(`sys_init_mem`, которую ставит путь VPSS) команды буферов ISP
-разыменовывают неинициализированные поля. `--no-vpss` исключает не
-только сам VPSS, но и общую инициализацию памяти, без которой ISP
-нерабочий.
+The cause is the same as already recorded for closing `/dev/isp`: without the group
+(`sys_init_mem`, which is set up by the VPSS path) the ISP buffer commands
+dereference uninitialised fields. `--no-vpss` excludes not
+only VPSS itself but also the common memory initialisation, without which the ISP
+does not work.
 
-**Вывод для методики:** разделить «что ставит VPSS» и «что ставит ISP»
-ключом `--no-vpss` нельзя — он убирает слишком много. Нужен или более
-узкий ключ (пропустить только настройку канала, оставив
-`sys_init_mem`), или другой способ.
+**Conclusion for the method:** separating "what VPSS sets" from "what ISP sets"
+with the `--no-vpss` option is impossible — it removes too much. Either a
+narrower option is needed (skip only the channel setup, keeping
+`sys_init_mem`), or a different approach.
 
-Побочная находка: `ispdump` на настроенных модулях, но без запущенного
-пробника, обрывается на `0x0eac` (940 слов из 3216). Дальняя часть
-окна регистров доступна для чтения только когда конвейер настроен.
+Side finding: `ispdump` on configured modules, but without a running
+probe, breaks off at `0x0eac` (940 words out of 3216). The far part of
+the register window is readable only when the pipeline is configured.
 
-### Кто пишет адреса вывода: цепочка vpu_set_chn_*
+### Who writes the output addresses: the vpu_set_chn_* chain
 
-Вопрос «кто ставит 0x1350» закрыт разбором. Пишут три функции `isp.ko`,
-которые поиск по `isp_write` не находил, потому что они пишут регистры
-**прямым разыменованием** `*(int *)(*(int *)(vpu + 0x1c) + 0x1350)`:
+The question "who sets 0x1350" is closed by reverse engineering. It is written by three `isp.ko`
+functions that a search for `isp_write` did not find, because they write the registers
+by **direct dereference** `*(int *)(*(int *)(vpu + 0x1c) + 0x1350)`:
 
-| функция | objdump | что делает |
+| function | objdump | what it does |
 |---|---|---|
-| `vpu_set_chn_addr` | `0x145e4` | адреса Y и UV канала |
-| `vpu_set_chn_stride` | `0x144d4` | шаг строки канала |
-| `vpu_reg_get_chn_stride` | `0x13b64` | чтение шага обратно |
+| `vpu_set_chn_addr` | `0x145e4` | channel Y and UV addresses |
+| `vpu_set_chn_stride` | `0x144d4` | channel line stride |
+| `vpu_reg_get_chn_stride` | `0x13b64` | reading the stride back |
 
-Раскладка подтверждена ассемблером по смещениям от базы `0x1340`:
-`+16`=`0x1350` (Y кан.0), `+20`=`0x1354` (UV кан.0), `+28`=`0x135c`,
-`+32`=`0x1360` (кан.1), `+40`=`0x1368` (кан.2, **один адрес**, UV нет).
+The layout is confirmed by the assembly via offsets from base `0x1340`:
+`+16`=`0x1350` (Y ch.0), `+20`=`0x1354` (UV ch.0), `+28`=`0x135c`,
+`+32`=`0x1360` (ch.1), `+40`=`0x1368` (ch.2, **one address**, no UV).
 
-Вызывающая цепочка:
+The calling chain:
 
 ```
 SET_CHN_ATTR (nr=108) -> vpu_set_chn_attr      0x11f6c
                       -> vpu_set_chn_size_and_vomode
                       -> vpu_set_chn_size      0x13178
-                           __memzero(+0x1f8, 52 Б)
-                           [+0x1f8] = 1          <-- отпирает запись
+                           __memzero(+0x1f8, 52 B)
+                           [+0x1f8] = 1          <-- unlocks writing
                       -> vpu_set_chn_vomode   -> vpu_set_chn_stride
                       -> vpu_set_chn_output   -> vpu_set_chn_addr
 ```
 
-**Ключевое поле — `+0x1f8`** (число настроенных буферов канала).
-И `vpu_set_chn_vomode`, и `vpu_set_chn_output` начинаются с проверки
-`if (*(int *)(param_2 + 0x1f8) != 0)`; при нуле не вызывается ни
-`set_chn_stride`, ни `set_chn_addr`. Ставит его `vpu_set_chn_size`,
-предварительно обнуляя 52 байта с этого смещения.
+**The key field is `+0x1f8`** (number of configured channel buffers).
+Both `vpu_set_chn_vomode` and `vpu_set_chn_output` begin with the check
+`if (*(int *)(param_2 + 0x1f8) != 0)`; when it is zero, neither
+`set_chn_stride` nor `set_chn_addr` is called. It is set by `vpu_set_chn_size`,
+after first zeroing 52 bytes from this offset.
 
-Это объясняет и срез `stock_t0`: адреса нулевые, а шаг уже выставлен —
-`SetChnAttr` прошёл (шаг записан), но адреса ставит
-`vpu_set_chn_output` позже, при пуске.
+This also explains the `stock_t0` snapshot: the addresses are zero while the stride is already set —
+`SetChnAttr` has passed (stride written), but the addresses are set by
+`vpu_set_chn_output` later, at start.
 
-Мы `SET_CHN_ATTR` шлём, и наш `0x1350`/`0x1354`/`0x1358` заполнены
-верно — цепочка у нас отрабатывает целиком.
+We do send `SET_CHN_ATTR`, and our `0x1350`/`0x1354`/`0x1358` are filled in
+correctly — the chain runs completely in our case.
 
-Попутное уточнение: `vpu_set_chn_output` зовёт `vpu_set_chn_addr` с
-**четырьмя** аргументами (`r0..r3`), но сама функция сохраняет только
-`r0`,`r1`,`r2` и `r3` не читает — четвёртый аргумент мёртвый.
+An incidental clarification: `vpu_set_chn_output` calls `vpu_set_chn_addr` with
+**four** arguments (`r0..r3`), but the function itself saves only
+`r0`,`r1`,`r2` and does not read `r3` — the fourth argument is dead.
 
-**Методическая поправка:** искать пишущих в регистр по шаблону
-`add r1, r1, #N` + `bl isp_write` недостаточно. Так находятся ровно 14
-регистров (`0xf8, 0x124, 0x2e4, 0x2ec, 0x2f4, 0x2fc, 0x304, 0x30c,
-0x314, 0x31c, 0x418, 0x644, 0x654, 0xaa4`), а остальные пишутся прямым
-разыменованием базы `vpu+0x1c`.
+**Methodology correction:** searching for register writers by the pattern
+`add r1, r1, #N` + `bl isp_write` is not enough. That finds exactly 14
+registers (`0xf8, 0x124, 0x2e4, 0x2ec, 0x2f4, 0x2fc, 0x304, 0x30c,
+0x314, 0x31c, 0x418, 0x644, 0x654, 0xaa4`), and the rest are written by direct
+dereference of base `vpu+0x1c`.
 
-### vpu_kickoff_by_isp: два замка на перестановке адресов кадра
+### vpu_kickoff_by_isp: two locks on swapping the frame addresses
 
-`vpu_set_chn_output` (которая и пишет регистры `0x1350`) зовётся из
-шести мест, и для работающего потока важны два: `vpu_kickoff_by_isp`
-(0xc944) — запуск кадра по сигналу ISP — и `vpu_hook_interrupt`, где
-вызовов целых три.
+`vpu_set_chn_output` (which is what writes the `0x1350` registers) is called from
+six places, and two matter for a running stream: `vpu_kickoff_by_isp`
+(0xc944) — starting a frame on the ISP signal — and `vpu_hook_interrupt`, where
+there are as many as three calls.
 
-В `vpu_kickoff_by_isp` перестановка адресов заперта ДВУМЯ условиями
-сразу (ассемблер 0xca30..0xca3c):
+In `vpu_kickoff_by_isp` the address swap is locked by TWO conditions
+at once (assembly 0xca30..0xca3c):
 
 ```
     ca2c:  bl   vpu_check_idle
-    ca30:  ldr  r2, [sl, #1252]   @ 0x4e4   <- признак готовности канала
+    ca30:  ldr  r2, [sl, #1252]   @ 0x4e4   <- channel ready flag
     ca34:  cmp  r2, #0
-    ca38:  cmpne r0, #0                      <- результат check_idle
-    ca3c:  bne  cb10                         <- только тогда set_chn_output
+    ca38:  cmpne r0, #0                      <- check_idle result
+    ca3c:  bne  cb10                         <- only then set_chn_output
 ```
 
-То есть адреса переставляются, только если **одновременно**:
+That is, the addresses are swapped only if **simultaneously**:
 
-1. `[канал + 0x4e4]` ≠ 0 — признак готовности канала;
-2. `vpu_check_idle(...)` ≠ 0 — буфер свободен.
+1. `[channel + 0x4e4]` ≠ 0 — the channel ready flag;
+2. `vpu_check_idle(...)` ≠ 0 — the buffer is free.
 
-Иначе управление уходит на 0xca40, где в `[канал + 0x288]`
-записывается ноль, и кадр пропускается.
+Otherwise control goes to 0xca40, where zero is written to
+`[channel + 0x288]` and the frame is skipped.
 
-`vpu_check_idle` получает ТРИ аргумента (`r0` — объект из `[sl]`,
-`r1` = `[r7+0x50]`, `r2` = `[r7+0x58] - 1`), хотя Ghidra показала её
-как `bool vpu_check_idle(void)` — сигнатуру она потеряла. Тело
-сводится к одному вызову:
+`vpu_check_idle` takes THREE arguments (`r0` is the object from `[sl]`,
+`r1` = `[r7+0x50]`, `r2` = `[r7+0x58] - 1`), although Ghidra showed it
+as `bool vpu_check_idle(void)` — it lost the signature. The body
+boils down to a single call:
 
 ```c
 return media_object_is_buf_used(...) == 0;
 ```
 
-`media_object_is_buf_used` (media_process.ko 0x76fc) обходит связный
-список потребителей буфера (`[r4+0x0c]` — следующий) и у каждого
-вызывает метод по указателю `[r4+0x34]`. Если хоть один вернёт 1,
-буфер считается занятым и кадр не запускается.
+`media_object_is_buf_used` (media_process.ko 0x76fc) walks the linked
+list of buffer consumers (`[r4+0x0c]` is the next one) and for each one
+calls the method at pointer `[r4+0x34]`. If even one returns 1,
+the buffer is considered busy and the frame is not started.
 
-**Почему это важно для нашего затыка.** Симптом — два завершения и
-остановка при идущих кадрах на входе — ложится на «буфер не
-освобождается»: потребителя кадра (кодер) у нас нет, и если в списке
-висит объект, чей метод всегда отвечает «занят», `check_idle` будет
-вечно возвращать ложь, а адреса перестанут переставляться.
+**Why this matters for our stall.** The symptom — two completions and
+a stop while frames keep arriving at the input — fits "the buffer is not
+released": we have no frame consumer (encoder), and if the list
+holds an object whose method always answers "busy", `check_idle` will
+return false forever, and the addresses will stop being swapped.
 
-Структура канала в kickoff адресуется от `iVar5 + 800`, шаг между
-каналами `0x760` (1888 Б), каналов три. Встреченные поля (смещения от
-начала структуры канала):
+The channel structure in kickoff is addressed from `iVar5 + 800`, the step between
+channels is `0x760` (1888 B), there are three channels. Fields encountered (offsets from
+the start of the channel structure):
 
-| поле | смещение | смысл |
+| field | offset | meaning |
 |---|---|---|
-| `[0x180]` | | текущий индекс буфера |
-| `[0x188]` | | число буферов (делитель в uidivmod) |
-| `[0x1f8]` | | число буферов канала = «канал настроен» |
-| `[0x274]` | | режим вывода (vomode) |
-| `[0x284]` | | канал включён |
-| `[0x288]` | | «нужна перестановка», сбрасывается при пропуске |
-| `[0x28c]` | | режим кольцевого буфера (идёт другой веткой) |
-| `[0x4e4]` | | признак готовности канала (замок №1) |
-| `[0x50c]` | | счётчик REOPEN |
+| `[0x180]` | | current buffer index |
+| `[0x188]` | | number of buffers (divisor in uidivmod) |
+| `[0x1f8]` | | number of channel buffers = "channel configured" |
+| `[0x274]` | | output mode (vomode) |
+| `[0x284]` | | channel enabled |
+| `[0x288]` | | "swap needed", cleared on a skip |
+| `[0x28c]` | | ring buffer mode (takes a different branch) |
+| `[0x4e4]` | | channel ready flag (lock No. 1) |
+| `[0x50c]` | | REOPEN counter |
 
-Смещения `0x1f8` и `0x274` совпали с разобранными в цепочке
-`vpu_set_chn_*` — структура канала та же.
+Offsets `0x1f8` and `0x274` match those worked out in the
+`vpu_set_chn_*` chain — it is the same channel structure.
 
-### Трассировка драйвера: /proc/driver/trace
+### Driver tracing: /proc/driver/trace
 
-Найден рабочий инструмент наблюдения изнутри драйвера — узел
-`/proc/driver/trace` (из `media_process.ko`). Это НЕ то же, что
-`trace_on` у `/proc/driver/isp`: та команда включает «isp function
-trace», а `[vcd]`-записи и журнал событий идут через `fhk_mtrace`,
-который пишет в СВОЙ буфер в памяти, а не в dmesg.
+A working tool for observing from inside the driver was found — the
+`/proc/driver/trace` node (from `media_process.ko`). This is NOT the same as
+`trace_on` of `/proc/driver/isp`: that command enables "isp function
+trace", whereas the `[vcd]` records and the event log go through `fhk_mtrace`,
+which writes into ITS OWN memory buffer, not into dmesg.
 
-Порядок включения:
+How to enable it:
 
 ```sh
-echo create_0_65536  > /proc/driver/trace   # буфер 64 КиБ (base=0 -> os-mem)
-echo zonelog_0x7fffff > /proc/driver/trace  # все зоны
-cat /proc/driver/trace                      # прочитать накопленное
+echo create_0_65536  > /proc/driver/trace   # 64 KiB buffer (base=0 -> os-mem)
+echo zonelog_0x7fffff > /proc/driver/trace  # all zones
+cat /proc/driver/trace                      # read what has accumulated
 ```
 
-Другие команды узла: `destroy`, `color_[0/1]`, `autoclear_[0/1]`,
+Other commands of the node: `destroy`, `color_[0/1]`, `autoclear_[0/1]`,
 `limitdisp_[size]`, `timing_[name]_[tag]`, `errno_[errno_base16]`
-(расшифровка кодов MPP — пригодится вместо strerror),
+(decoding of MPP codes — useful instead of strerror),
 `modall_[lev]_[mlev]`, `zonelev_[lev]_[mlev]`.
 
-### Что показала трасса: kickoff не вызывается вообще
+### What the trace showed: kickoff is not called at all
 
-Прогон `--hold 25` (итог: ISPP 1463/4, overflow 1459, сбросов 1460)
-дал в трассе 1020 строк, и в них ТОЛЬКО сбросы:
+A `--hold 25` run (result: ISPP 1463/4, overflow 1459, resets 1460)
+produced 1020 lines in the trace, and they contain ONLY resets:
 
 ```
     339  [IPF]isp_driver_reset_post
@@ -4020,315 +4024,315 @@ cat /proc/driver/trace                      # прочитать накопле�
       1  [IPF]fh81_isp_release
 ```
 
-Ни одной записи о работе VPU: нет ни `kickoff`, ни `REOPEN`
-(`[vcd]...VPU_CHN...`), ни событий завершения кадра. То есть
-`vpu_kickoff_by_isp` **не вызывается**, и разбирать его замки
-(`[0x4e4]`, `check_idle`) бессмысленно — до них дело не доходит.
+Not a single record of VPU activity: no `kickoff`, no `REOPEN`
+(`[vcd]...VPU_CHN...`), no frame completion events. That is,
+`vpu_kickoff_by_isp` **is not called**, and analysing its locks
+(`[0x4e4]`, `check_idle`) is pointless — it never gets to them.
 
-Ритм сбросов — ровно 40 мс между соседними, то есть 25 в секунду, что
-совпадает с частотой кадров сенсора. Конвейер крутится в цикле
-«кадр -> переполнение -> сброс», не доходя до выдачи.
+The reset rhythm is exactly 40 ms between neighbours, that is 25 per second, which
+matches the sensor frame rate. The pipeline spins in a
+"frame -> overflow -> reset" loop without ever reaching output.
 
-Уточнение по числам: сбросов в трассе 339, а счётчик показал 1460 —
-значит в трассе видна лишь часть (кольцо на 64 КиБ переполнилось и
-затёрло начало: первая строка файла обрезана посередине). Для полной
-картины нужен буфер побольше.
+A note on the numbers: there are 339 resets in the trace, while the counter showed 1460 —
+so only part is visible in the trace (the 64 KiB ring overflowed and
+overwrote the beginning: the first line of the file is cut in the middle). The full
+picture needs a larger buffer.
 
-**Поправка к прежнему выводу.** Я считал, что число завершений
-фиксировано и равно 2. В этом прогоне их 4 — значит оно не
-фиксировано, а зависит от того, сколько кадров успевает пройти до
-срыва в цикл сбросов.
+**Correction to the earlier conclusion.** I believed that the number of completions
+was fixed at 2. In this run there are 4 — so it is not
+fixed but depends on how many frames manage to get through before
+it breaks into the reset loop.
 
-### Полная трасса с момента открытия: VPU не получает ничего
+### Full trace from the moment of opening: the VPU receives nothing
 
-С буфером 1 МиБ начало трассы уместилось целиком. Прогон `--hold 8`
-(ISPP 1696/6, overflow 1690, сбросов 1692) дал 702 строки, и за ВСЁ
-время работы VPU отметился ровно дважды:
+With a 1 MiB buffer the start of the trace fit completely. A `--hold 8` run
+(ISPP 1696/6, overflow 1690, resets 1692) gave 702 lines, and over the WHOLE
+run time the VPU showed up exactly twice:
 
 ```
 [...754.648245][VPU]vpu_hook_drv_open(43):    vpu open success.
-[...754.803363][IPF]isp_driver_reset_pre:     [isp] reset start   <- +155 мс
-       ... дальше только сбросы, каждые 40 мс ...
+[...754.803363][IPF]isp_driver_reset_pre:     [isp] reset start   <- +155 ms
+       ... then only resets, every 40 ms ...
 [...767.238929][VPU]vpu_hook_drv_release(59): vpu release success
 [...767.238965][IPF]fh81_isp_release(78):     fh81_isp_release finish
 ```
 
-Между `open` и `release` от VPU нет НИ ОДНОЙ записи. Сбросы начинаются
-через 155 мс после открытия, то есть с первых же кадров, и дальше идут
-непрерывно.
+Between `open` and `release` there is NOT A SINGLE record from the VPU. The resets start
+155 ms after opening, that is, from the very first frames, and then go on
+continuously.
 
-**Главный вывод: VPU не получает ни одного кадра.** Шесть завершений,
-которые показывает счётчик `ISPP PIC_END`, до VPU не доходят. Значит
-искать надо не в VPU (ни замки `vpu_kickoff_by_isp`, ни `check_idle`,
-ни адреса каналов тут ни при чём — до них дело не доходит), а на
-участке между завершением кадра в ISPP и передачей его в VPU.
+**Main conclusion: the VPU does not receive a single frame.** The six completions
+shown by the `ISPP PIC_END` counter never reach the VPU. So
+we should look not in the VPU (neither the `vpu_kickoff_by_isp` locks, nor `check_idle`,
+nor the channel addresses have anything to do with it — it never gets to them), but in
+the section between frame completion in ISPP and handing it to the VPU.
 
-Это также объясняет, почему все прежние версии про буферы, адреса
-вывода и каналы VPSS не подтверждались: они все о том, что происходит
-ПОСЛЕ передачи кадра в VPU, а передачи нет вовсе.
+This also explains why all the earlier theories about buffers, output
+addresses and VPSS channels were not confirmed: they are all about what happens
+AFTER the frame is handed to the VPU, and no handover happens at all.
 
-### Эталонная трасса стока: кто открывается перед пуском
+### Reference stock trace: what gets opened before start
 
-Снята трасса работающего стока (822 кадра, ISPP PIC_END Total = 822,
-OVERFLOW Total = **0**). Вся трасса — 23 строки; для сравнения, у нас
-при 6 кадрах их сотни, и почти все — сбросы.
+A trace of the working stock firmware was taken (822 frames, ISPP PIC_END Total = 822,
+OVERFLOW Total = **0**). The whole trace is 23 lines; for comparison, ours
+has hundreds of them for 6 frames, and almost all are resets.
 
-Полная последовательность стока при пуске видеотракта:
+The full stock sequence when starting the video pipeline:
 
 ```
-[VPU]   vpu_hook_drv_open     vpu open success        <- первый пуск
+[VPU]   vpu_hook_drv_open     vpu open success        <- first start
 [IPF]   isp_driver_reset_pre / isp_core_reset
-[VPU]   vpu_hook_drv_release  vpu release success     <- закрывается
-[IPF]   isp_reset / fh81_isp_release                  <- и ISP тоже
-[JPEG]  jpeg_parse_cmdline    mem_1_131072            <- настройка JPEG
+[VPU]   vpu_hook_drv_release  vpu release success     <- closes
+[IPF]   isp_reset / fh81_isp_release                  <- and the ISP too
+[JPEG]  jpeg_parse_cmdline    mem_1_131072            <- JPEG setup
 [JPEG]  jpeg_parse_cmdline    mjpg_0_0
 [MEDIA] fh_media_open         media_process open success
-[VPU]   vpu_hook_drv_open     vpu open success        <- ВТОРОЙ пуск
-[VENC]  hhe_open              hhe open success!       <- КОДЕР
+[VPU]   vpu_hook_drv_open     vpu open success        <- SECOND start
+[VENC]  hhe_open              hhe open success!       <- ENCODER
 [JPEG]  jpeg_open             jpeg open success
 [BGM]   bgm_open              bgm open success
 [IPF]   isp_driver_reset_pre / isp_core_reset / reset_post   x2
-        ... и ВСЁ: дальше 822 кадра без единой записи ...
+        ... and THAT IS ALL: after that 822 frames without a single record ...
 ```
 
-**Что из этого следует.**
+**What follows from this.**
 
-1. Сток открывает **четыре** устройства, которых мы не открываем
-   вовсе: `media_process` (`fh_media_open`), кодер
-   (`hhe_open` — VENC), JPEG (`jpeg_open`) и BGM (`bgm_open`).
-   У нас в трассе из них нет ни одного.
+1. Stock opens **four** devices that we do not open
+   at all: `media_process` (`fh_media_open`), the encoder
+   (`hhe_open` — VENC), JPEG (`jpeg_open`) and BGM (`bgm_open`).
+   None of them appears in our trace.
 
-2. Сток делает пуск **дважды**: открывает VPU, сбрасывает ISP,
-   закрывает VPU и ISP — и только потом открывает всё заново, уже с
-   кодером и остальными. Мы открываем один раз.
+2. Stock performs the start **twice**: it opens the VPU, resets the ISP,
+   closes the VPU and ISP — and only then opens everything again, this time with
+   the encoder and the rest. We open once.
 
-3. Перед вторым пуском JPEG получает команды через cmdline
-   (`mem_1_131072` — выделение 128 КиБ, `mjpg_0_0`).
+3. Before the second start JPEG receives commands via cmdline
+   (`mem_1_131072` — allocation of 128 KiB, `mjpg_0_0`).
 
-4. Исправная работа даёт РОВНО 3 сброса за всё время, причём все три —
-   до начала потока. После них 822 кадра не дают ни одной записи. У
-   нас сбросы идут непрерывно каждые 40 мс.
+4. Correct operation gives EXACTLY 3 resets over the whole time, and all three are
+   before the stream starts. After them 822 frames produce not a single record. In
+   our case resets go on continuously every 40 ms.
 
-**Главный вывод.** Разница не в настройке ISP, а в том, что у стока к
-моменту пуска открыт ПОТРЕБИТЕЛЬ кадра — кодер (`hhe_open`) и
-`media_process`. Это прямо смыкается с разбором `vpu_check_idle`:
-она спрашивает `media_object_is_buf_used`, которая обходит список
-потребителей буфера. Если потребителя нет, некому и забрать кадр.
+**Main conclusion.** The difference is not in the ISP setup but in the fact that by
+the time of start stock has a frame CONSUMER open — the encoder (`hhe_open`) and
+`media_process`. This links up directly with the analysis of `vpu_check_idle`:
+it asks `media_object_is_buf_used`, which walks the list of
+buffer consumers. If there is no consumer, there is nobody to take the frame.
 
-Следующий шаг: открыть `media_process` и кодер перед пуском, повторив
-порядок стока.
+Next step: open `media_process` and the encoder before start, repeating
+the stock order.
 
-### Открытие потребителей: сделано, но недостаточно
+### Opening the consumers: done, but not enough
 
-Добавлен модуль `media_consumers.c`: открывает `/dev/media_process`,
-`/dev/enc`, `/dev/jpeg`, `/dev/bgm` перед пуском конвейера, в порядке
-трассы стока. Ключ `--no-consumers` отключает.
+Added the `media_consumers.c` module: it opens `/dev/media_process`,
+`/dev/enc`, `/dev/jpeg`, `/dev/bgm` before the pipeline start, in the order of
+the stock trace. The `--no-consumers` option disables it.
 
-Все четыре открылись (fd 8, 10, 11, 12), и — что важнее — это видно в
-трассе драйвера: появились `fh_media_open`, `hhe_open`, `jpeg_open`,
-`bgm_open`, которых раньше не было ни одной. То есть на уровне ядра
-сделано именно то, что делает сток.
+All four opened (fd 8, 10, 11, 12), and — more importantly — this is visible in
+the driver trace: `fh_media_open`, `hhe_open`, `jpeg_open`,
+`bgm_open` appeared, none of which had been there before. That is, at the kernel level
+exactly what stock does has been done.
 
-**Но кадры не пошли:** ISPP 541/2, overflow 539. Результат тот же, что
-и без потребителей. Версия «достаточно открыть потребителей» НЕ
-подтвердилась.
+**But the frames did not start flowing:** ISPP 541/2, overflow 539. The result is the same as
+without consumers. The "opening the consumers is enough" theory was NOT
+confirmed.
 
-Трасса показала, где искать дальше: в ней появились четыре записи
-`media_object_unregister` (при закрытии), а в `media_process.ko` есть
-парные к ним:
+The trace showed where to look next: four
+`media_object_unregister` records appeared in it (at close), and `media_process.ko` has
+their counterparts:
 
 ```
 media_object_create     0x7a50
-media_object_register   0x8738     <- регистрация в списке
-media_object_bind       0x7c1c     <- привязка источник->приёмник
+media_object_register   0x8738     <- registration in the list
+media_object_bind       0x7c1c     <- source->sink binding
 media_bind              0x7b3c
 media_object_get_bind   0x7760
 ```
 
-Значит `open()` создаёт объект, но в список потребителей буфера его
-вносит отдельный вызов `media_object_register`, а связь «ISP -> кодер»
-задаёт `media_bind`. Именно их и спрашивает `media_object_is_buf_used`
-при обходе списка.
+So `open()` creates the object, but it is entered into the list of buffer consumers
+by a separate `media_object_register` call, and the "ISP -> encoder" link
+is set by `media_bind`. These are what `media_object_is_buf_used` asks
+while walking the list.
 
-У стока в трассе `media_object_unregister` НЕ встречается вовсе — он
-регистрирует и не снимает до конца работы.
+In the stock trace `media_object_unregister` does NOT occur at all — it
+registers and does not unregister until it finishes.
 
-Следующий шаг: найти, какой командой userspace вызывает
-`media_object_register`/`media_bind`, и повторить.
+Next step: find which command userspace uses to invoke
+`media_object_register`/`media_bind`, and repeat it.
 
-### Поправка: пустой список потребителей НЕ блокирует конвейер
+### Correction: an empty consumer list does NOT block the pipeline
 
-Разбор `media_object_is_buf_used` (media_process.ko 0x17720)
-опровергает мою вчерашнюю гипотезу в самой её основе:
+Analysis of `media_object_is_buf_used` (media_process.ko 0x17720)
+refutes my hypothesis from yesterday at its very foundation:
 
 ```c
 undefined4 media_object_is_buf_used(int param_1, p2, p3)
 {
-  if (param_1 == 0) return 0;              /* нет объекта -> СВОБОДЕН */
-  iVar2 = *(int *)(param_1 + 8);           /* голова списка */
+  if (param_1 == 0) return 0;              /* no object -> FREE */
+  iVar2 = *(int *)(param_1 + 8);           /* list head */
   while (true) {
-    if (iVar2 == 0) return 0;              /* список ПУСТ -> СВОБОДЕН */
-    if (метод[+0x34] && метод(...) == 1) break;   /* кто-то держит */
-    iVar2 = *(int *)(iVar2 + 0xc);         /* следующий */
+    if (iVar2 == 0) return 0;              /* list EMPTY -> FREE */
+    if (method[+0x34] && method(...) == 1) break;   /* someone holds it */
+    iVar2 = *(int *)(iVar2 + 0xc);         /* next */
   }
-  return 1;                                 /* занят */
+  return 1;                                 /* busy */
 }
 ```
 
-Пустой список даёт **0**, то есть «буфер свободен», и `vpu_check_idle`
-(которая возвращает `is_buf_used() == 0`) при этом даёт ИСТИНУ. Значит
-отсутствие потребителей не могло останавливать конвейер этим путём —
-наоборот, оно делает проверку всегда успешной.
+An empty list gives **0**, that is, "buffer is free", and `vpu_check_idle`
+(which returns `is_buf_used() == 0`) then gives TRUE. So
+the absence of consumers could not have been stopping the pipeline this way —
+on the contrary, it makes the check always succeed.
 
-Это объясняет, почему открытие четырёх устройств ничего не изменило:
-проверка занятости и до того проходила.
+This explains why opening four devices changed nothing:
+the busy check was already passing before that.
 
-### Поправка: отсутствие записи в трассе означает УСПЕХ
+### Correction: no record in the trace means SUCCESS
 
-`media_object_register` (0x1875c) пишет в трассу **только при
-ошибке** — `[unlegal obj_id]` (0x81014101) или `[unlegal chn]`
-(0x81014102). При успехе она молча заполняет структуру и возвращает 0.
+`media_object_register` (0x1875c) writes to the trace **only on
+error** — `[unlegal obj_id]` (0x81014101) or `[unlegal chn]`
+(0x81014102). On success it silently fills in the structure and returns 0.
 
-Поэтому вывод «регистрации не было, раз её нет в трассе» НЕВЕРЕН. Судя
-по тому, что `vpu_recycle_chn` при закрытии нашёл что снимать
-(четыре записи `media_object_unregister`), регистрация как раз
-ПРОШЛА — её выполняет `vpu_set_chn_attr` (isp.ko 0x11fcc и 0x1208c)
-сразу после `vpu_set_chn_size_and_vomode`, и только при её успехе:
+So the conclusion "there was no registration since it is not in the trace" is WRONG. Judging
+by the fact that `vpu_recycle_chn` found something to remove at close
+(four `media_object_unregister` records), registration did in fact
+PASS — it is performed by `vpu_set_chn_attr` (isp.ko 0x11fcc and 0x1208c)
+right after `vpu_set_chn_size_and_vomode`, and only if that succeeds:
 
 ```
 11f6c:  bl    vpu_set_chn_size_and_vomode
 11f70:  subs  r9, r0, #0
-11f80:  blt   120a4                 <- при ошибке мимо регистрации
+11f80:  blt   120a4                 <- on error, skip registration
 11fcc:  bl    media_object_register
 ```
 
-`SET_CHN_ATTR` мы шлём, ошибок он не вернул — значит объекты канала
-зарегистрированы.
+We do send `SET_CHN_ATTR`, it returned no errors — so the channel objects
+are registered.
 
-### Структура объекта media (0x48 байт)
+### Structure of the media object (0x48 bytes)
 
-| смещение | смысл |
+| offset | meaning |
 |---|---|
-| `+0x00` | магия `0x23ae498f` («зарегистрирован») |
-| `+0x08` | голова списка потребителей — её читает `is_buf_used` |
-| `+0x0c` | следующий в списке |
-| `+0x10` | `obj_id` (меньше 8) |
-| `+0x14` | номер канала (меньше `media_obj[obj_id]`) |
-| `+0x18..+0x34` | копия `param_4[0..7]` от вызывающего |
-| `+0x34` | метод опроса занятости (у элементов СПИСКА) |
+| `+0x00` | magic `0x23ae498f` ("registered") |
+| `+0x08` | head of the consumer list — read by `is_buf_used` |
+| `+0x0c` | next in the list |
+| `+0x10` | `obj_id` (less than 8) |
+| `+0x14` | channel number (less than `media_obj[obj_id]`) |
+| `+0x18..+0x34` | copy of `param_4[0..7]` from the caller |
+| `+0x34` | busy polling method (on LIST elements) |
 
-Список наполняет не `register`, а `media_object_bind` (0x7c1c) —
-привязка «источник -> приёмник». Её-то мы и не делаем, но, как
-показано выше, её отсутствие конвейер не останавливает.
+The list is filled not by `register` but by `media_object_bind` (0x7c1c) —
+the "source -> sink" binding. That is the one we do not do, but, as
+shown above, its absence does not stop the pipeline.
 
-**Вывод: этот путь закрыт.** Ни открытие устройств, ни регистрация, ни
-привязка не объясняют остановку. Искать надо в другом месте.
+**Conclusion: this path is closed.** Neither opening the devices, nor registration, nor
+binding explains the stop. We must look elsewhere.
 
-### Механизм запуска кадра: кто и когда ставит признак занятости
+### Frame start mechanism: who sets the busy flag and when
 
-Прослежена вся цепочка от прерывания до запуска железа
-(`vpu_hook_interrupt`, ассемблер 0x12a28..0x12a98):
+The whole chain from the interrupt to starting the hardware has been traced
+(`vpu_hook_interrupt`, assembly 0x12a28..0x12a98):
 
 ```
-12a34:  bl   vpu_is_frm_end           кадр закончился?
-12a3c:  bne  12d10                     да -> другая ветка
-12a48:  bl   media_info_find(18, ...)  найти объект типа 18
-12a54:  ldr  r2, [r3, #0xf68]          счётчик ОЖИДАЮЩИХ кадров
+12a34:  bl   vpu_is_frm_end           has the frame ended?
+12a3c:  bne  12d10                     yes -> a different branch
+12a48:  bl   media_info_find(18, ...)  find an object of type 18
+12a54:  ldr  r2, [r3, #0xf68]          count of PENDING frames
 12a58:  cmp  r2, #0
-12a5c:  beq  126bc                     НОЛЬ -> молча выходим
-12a68:  str  r2, [r3, #0xf68]          уменьшить на единицу
-12a70:  bl   media_info_find(19, ...)  найти обработчик типа 19
-12a90:  str  lr, [ip, #0xf64]          ПОСТАВИТЬ признак занятости
-12a94:  bl   vpu_reg_set_mode          ЗАПУСТИТЬ железо
+12a5c:  beq  126bc                     ZERO -> exit silently
+12a68:  str  r2, [r3, #0xf68]          decrement by one
+12a70:  bl   media_info_find(19, ...)  find the handler of type 19
+12a90:  str  lr, [ip, #0xf64]          SET the busy flag
+12a94:  bl   vpu_reg_set_mode          START the hardware
 ```
 
-Существенное: **результат `media_info_find(19)` не проверяется** —
-признак занятости ставится и железо запускается в любом случае.
+The essential point: **the result of `media_info_find(19)` is not checked** —
+the busy flag is set and the hardware is started in any case.
 
-`media_info_find(тип, арг)` (media_process.ko 0x11d98) идёт по списку
-`media_handle`, находит запись нужного типа и вызывает её обработчик;
-при пустом списке или отсутствии типа возвращает код ошибки
-(0x81014006 / 0x81014087), ничего не вызвав.
+`media_info_find(type, arg)` (media_process.ko 0x11d98) walks the
+`media_handle` list, finds the record of the requested type and calls its handler;
+if the list is empty or the type is missing, it returns an error code
+(0x81014006 / 0x81014087) without calling anything.
 
-Почему это важно: `vpu_kickoff_by_isp` при входе читает
-`[vpu + 0x3f64]` (тот самый признак занятости, он же `.bss+0x3000+0xf64`)
-и, если он НЕ ноль, вместо запуска кадра делает `vpu_hw_reset`. Это и
-есть источник наших 539 сбросов: признак ставится при запуске кадра и
-снимается только веткой PIC_END (0x1287c), а PIC_END не приходит.
+Why this matters: on entry `vpu_kickoff_by_isp` reads
+`[vpu + 0x3f64]` (that same busy flag, also known as `.bss+0x3000+0xf64`)
+and, if it is NOT zero, does `vpu_hw_reset` instead of starting a frame. That is
+the source of our 539 resets: the flag is set when a frame is started and
+is cleared only by the PIC_END branch (0x1287c), and PIC_END never arrives.
 
-### Кто регистрирует обработчик типа 19
+### Who registers the type 19 handler
 
-`vpu_create_grp` (0x1d1c0) регистрирует ПЯТЬ обработчиков подряд —
-типы 5, 7, 17, 19 и ещё один (ассемблер 0xd37c..0xd404):
+`vpu_create_grp` (0x1d1c0) registers FIVE handlers in a row —
+types 5, 7, 17, 19 and one more (assembly 0xd37c..0xd404):
 
 ```
 d37c:  mov r2, #5    -> media_info_register
 d398:  mov r2, #7    -> media_info_register
 d3b4:  mov r2, #17   -> media_info_register
-d3d0:  mov r2, #19   -> media_info_register   <- тот, что ищет kickoff
+d3d0:  mov r2, #19   -> media_info_register   <- the one kickoff looks for
 ```
 
-Команда, ведущая в `vpu_create_grp`, найдена двоичным поиском по
-дереву сравнений в `vpu_hook_drv_ioctl` (ветка 0x93e8..0x9460):
-**`0xc00c6964`** — это наш `VPSS_SYS_INIT_MEM` (тип 'i', nr=100,
-12 байт).
+The command leading into `vpu_create_grp` was found by binary search over
+the comparison tree in `vpu_hook_drv_ioctl` (branch 0x93e8..0x9460):
+**`0xc00c6964`** — this is our `VPSS_SYS_INIT_MEM` (type 'i', nr=100,
+12 bytes).
 
-Мы его шлём, и он возвращает успех (в журнале нет сообщения об
-ошибке, после него идёт настройка каналов). Значит группа создана и
-обработчик типа 19 ЗАРЕГИСТРИРОВАН.
+We send it, and it returns success (there is no error message in the
+log, and channel setup follows it). So the group is created and the
+type 19 handler is REGISTERED.
 
-Важная ловушка в начале `vpu_create_grp`:
+An important trap at the beginning of `vpu_create_grp`:
 
 ```c
 if (param_1 == 0) {
     if (param_1 * 0x1b90 + *(int *)(vpu + 0x104) != 0)
-        return 0x80094080;      /* группа уже есть -> НИЧЕГО не делаем */
+        return 0x80094080;      /* group already exists -> do NOTHING */
 ```
 
-То есть повторный `SYS_INIT_MEM` при уже созданной группе тихо
-отказывает, не регистрируя обработчики заново. `[vpu+0x104]` — это
-указатель на группу, который `vpu_kickoff_by_isp` читает первым.
+That is, a repeated `SYS_INIT_MEM` with the group already created quietly
+fails without registering the handlers again. `[vpu+0x104]` is the
+pointer to the group, which `vpu_kickoff_by_isp` reads first.
 
-**Итог разбора:** регистрация обработчиков происходит, признак
-занятости ставится штатно, а не снимается он потому, что не приходит
-PIC_END. Вопрос сводится к прежнему: почему железо не выдаёт
-завершение кадра. Но теперь известен весь путь и все участники.
+**Result of the analysis:** the handlers do get registered, the busy
+flag is set as normal, and it is not cleared because PIC_END does not
+arrive. The question comes down to the earlier one: why the hardware does not report
+frame completion. But now the whole path and all the participants are known.
 
-### Поправка: маска zonelog — ПОДАВЛЯЮЩАЯ, и драйвер ставит её сам
+### Correction: the zonelog mask is a SUPPRESSING one, and the driver sets it itself
 
-Разбор `fhk_mtrace` (media_process.ko 0x1c65c) показал, что условие
-печати обратное тому, что я предполагал:
+Analysis of `fhk_mtrace` (media_process.ko 0x1c65c) showed that the print
+condition is the opposite of what I had assumed:
 
 ```c
 if ((~ZONE_MASK & 0x7fffff & param_2) == 0)
-        return 0;               /* НЕ печатать */
+        return 0;               /* do NOT print */
 ```
 
-То есть `zonelog_[mask]` задаёт маску **подавления**: установленный бит
-ГЛУШИТ зону. Поставив `zonelog_0x7fffff`, я заглушил все 23 зоны,
-включая `0x20`, в которой пишет ветка PIC_END. Правильное значение —
-`zonelog_0` (ничего не подавлять).
+That is, `zonelog_[mask]` sets a **suppression** mask: a set bit
+MUTES the zone. By setting `zonelog_0x7fffff` I muted all 23 zones,
+including `0x20`, in which the PIC_END branch writes. The correct value is
+`zonelog_0` (suppress nothing).
 
-Хуже того: драйвер ставит эту маску сам. В `vpu_kickoff_by_isp`:
+Worse still: the driver sets this mask itself. In `vpu_kickoff_by_isp`:
 
 ```c
-if (*(int *)(vpu + 0x3f64) != 0) {      /* VPU занят */
+if (*(int *)(vpu + 0x3f64) != 0) {      /* VPU is busy */
     vpu_hw_reset();
     if ((*(uint *)(vpu + 0x3f78) & 8) != 0)
-        fhk_trace_zone_mask(0x7fffff);  /* ЗАГЛУШИТЬ всё */
+        fhk_trace_zone_mask(0x7fffff);  /* MUTE everything */
     ...
 }
 ```
 
-Первый же сброс глушит трассировку — поэтому в ней и оставались одни
-сбросы. Вывод «VPU не получает ни одного кадра», сделанный по такой
-трассе, был НЕВЕРЕН.
+The very first reset mutes tracing — that is why only resets remained in
+it. The conclusion "the VPU does not receive a single frame", drawn from such a
+trace, was WRONG.
 
-### Что показала трасса с правильной маской
+### What the trace with the correct mask showed
 
-Прогон `--hold 10` (ISPP 825/4, overflow 821), `zonelog_0`:
+A `--hold 10` run (ISPP 825/4, overflow 821), `zonelog_0`:
 
-| событие | раз |
+| event | times |
 |---|---|
 | `ISPP,START` | 286 |
 | `vd_hook,START/END` | 286 |
@@ -4338,191 +4342,191 @@ if (*(int *)(vpu + 0x3f64) != 0) {      /* VPU занят */
 | `VPU_BLK0,START/END` | 2 |
 | `isp_rst`, `VPU_RST,RESET` | 285 |
 
-Первые два кадра проходят ПОЛНОСТЬЮ, включая VPU:
+The first two frames go through COMPLETELY, including the VPU:
 
 ```
 ISPP,START -> vd_hook -> ISPF,START -> VPU_BLK0,START
-   ... 31.6 мс ...
+   ... 31.6 ms ...
 SLOT_LINE_ENDP -> ISPP,END -> ISPF,END -> VPU_BLK0,END
 ```
 
-Третий кадр срывается:
+The third frame breaks:
 
 ```
 ISPP,START -> vd_hook,START -> vd_hook,END
-   ... 562 мкс ...
-VPU_RST,RESET     <- вместо ISPF,START
+   ... 562 us ...
+VPU_RST,RESET     <- instead of ISPF,START
 isp_rst,START/END
 ```
 
-**Ключевое наблюдение:** промежуток от `vd_hook,END` до развилки почти
-одинаков у успешного и сорванного кадра — 532 против 562 мкс. Значит
-решение «запустить ISPF или сбросить» принимается в ОДНОЙ И ТОЙ ЖЕ
-точке кода, по одному и тому же прерыванию, а не из-за того, что
-какое-то событие не пришло.
+**Key observation:** the interval from `vd_hook,END` to the fork is almost
+the same for a successful and a broken frame — 532 vs 562 us. So
+the decision "start ISPF or reset" is made at ONE AND THE SAME
+point of the code, on one and the same interrupt, and not because
+some event failed to arrive.
 
-Поправка к прежнему выводу: VPU кадры ПОЛУЧАЕТ (`VPU_BLK0,START/END` у
-первых двух), и тракт отрабатывает целиком — но только дважды.
+Correction to the earlier conclusion: the VPU DOES receive frames (`VPU_BLK0,START/END` for
+the first two), and the pipeline runs in full — but only twice.
 
-### vpu_is_frm_end возвращает истину ВСЕГДА
+### vpu_is_frm_end ALWAYS returns true
 
-Разобрана проверка, стоящая на развилке «запустить следующую ступень
-или сбросить». Она короткая, и обе её части — вырожденные.
+The check standing at the fork "start the next stage
+or reset" has been analysed. It is short, and both its parts are degenerate.
 
-`vpu_is_frm_end` (objdump 0x12ef0), по ассемблеру:
+`vpu_is_frm_end` (objdump 0x12ef0), from the assembly:
 
 ```
 12ef0:  ldr r0, [r0, #316]   @ 0x13c
 12ef4:  sub r0, r0, #1
 12ef8:  sub r0, r0, r1
 12efc:  clz r0, r0
-12f00:  lsr r0, r0, #5       -> (([группа+0x13c] - 1 - r1) == 0)
+12f00:  lsr r0, r0, #5       -> (([group+0x13c] - 1 - r1) == 0)
 ```
 
-Второй аргумент (`r1`) при обоих вызовах — `[группа+0x204]`, а его
-заполняет `vpu_get_cur_idx` (0x12ee8), и это **заглушка**:
+The second argument (`r1`) in both calls is `[group+0x204]`, and it is
+filled in by `vpu_get_cur_idx` (0x12ee8), which is a **stub**:
 
 ```
 12ee8:  mov r0, #0
 12eec:  bx  lr
 ```
 
-Первое поле заполняет `vpu_split_vi` (0x12e84), которому адрес
-`группа+0x13c` передаётся третьим аргументом из `vpu_set_vi_attr`
-(0x11980). По ассемблеру `vpu_split_vi` кладёт туда **единицу**:
+The first field is filled in by `vpu_split_vi` (0x12e84), to which the address
+`group+0x13c` is passed as the third argument from `vpu_set_vi_attr`
+(0x11980). According to the assembly, `vpu_split_vi` puts **one** there:
 
 ```
 12ea8:  mov r1, #1
-12ed4:  str r1, [r4]          @ r4 = группа+0x13c
+12ed4:  str r1, [r4]          @ r4 = group+0x13c
 ```
 
-(Это согласуется с прежним разбором: функция «ничего не режет», кладёт
-одну полосу на всю ширину.)
+(This agrees with the earlier analysis: the function "cuts nothing", it puts
+a single stripe across the whole width.)
 
-Итого проверка сводится к `(1 - 1 - 0) == 0`, то есть
-**`vpu_is_frm_end` возвращает истину всегда**.
+So the check boils down to `(1 - 1 - 0) == 0`, that is,
+**`vpu_is_frm_end` always returns true**.
 
-### Куда это ведёт
+### Where this leads
 
-В `vpu_hook_interrupt` проверка стоит на двух развилках, и обе при
-истине уходят в сторону:
+In `vpu_hook_interrupt` the check stands at two forks, and in both, when
+true, execution goes off to the side:
 
 ```
-PIC_START (0x20000), ветка 0x126c8:
+PIC_START (0x20000), branch 0x126c8:
   1273c:  bl   vpu_is_frm_end
-  12744:  bne  12b10            <- истина -> УХОДИМ, минуя 0x1276c
-                                   (установку признака и PIC_START_IRQ_CNT)
+  12744:  bne  12b10            <- true -> WE LEAVE, bypassing 0x1276c
+                                   (setting the flag and PIC_START_IRQ_CNT)
 
-запуск кадра, ветка 0x12a28:
+frame start, branch 0x12a28:
   12a34:  bl   vpu_is_frm_end
-  12a3c:  bne  12d10            <- истина -> УХОДИМ, минуя 0x12a90
-                                   (установку признака и vpu_reg_set_mode)
+  12a3c:  bne  12d10            <- true -> WE LEAVE, bypassing 0x12a90
+                                   (setting the flag and vpu_reg_set_mode)
 ```
 
-Структура обработчика (начало, 0x1268c..0x126b8):
+Structure of the handler (beginning, 0x1268c..0x126b8):
 
-| проверка | ветка |
+| check | branch |
 |---|---|
-| `[vpu+0x104] == 0` | выход (группы нет) |
+| `[vpu+0x104] == 0` | exit (no group) |
 | `r0 == 2` | 0x127f4 — PIC_END |
 | `r0 == 0x20000` | 0x126c8 — PIC_START |
 
-В ветке PIC_START первым делом читается признак занятости:
+In the PIC_START branch the busy flag is read first:
 
 ```
 126cc:  ldr r3, [r3, #0xf64]
-126d4:  beq 126e4             <- свободен: обычный путь
-126d8:  ldr r3, [r4, #0x5a4]  <- занят: ещё одна проверка
-126e0:  bne 127b4             <- и уход в другую ветку
+126d4:  beq 126e4             <- free: the usual path
+126d8:  ldr r3, [r4, #0x5a4]  <- busy: one more check
+126e0:  bne 127b4             <- and off into another branch
 ```
 
-**Что это значит.** Поскольку `vpu_is_frm_end` всегда истина, обе
-ветки всегда сворачивают в 0x12b10 / 0x12d10. Надо разобрать, что там,
-и почему у стока при той же вырожденной проверке кадры идут: либо там
-тоже штатный путь, либо у стока отличается `[группа+0x13c]`, либо
-прерывания приходят с другими кодами.
+**What this means.** Since `vpu_is_frm_end` is always true, both
+branches always turn off into 0x12b10 / 0x12d10. We need to work out what is there
+and why stock gets frames with the same degenerate check: either that is
+also a normal path, or stock has a different `[group+0x13c]`, or
+interrupts arrive with different codes.
 
-### Ветка 0x12d10 — не тупик, а штатное завершение кадра
+### Branch 0x12d10 is not a dead end but normal frame completion
 
-Разбор показал, что сворачивание в 0x12d10 (куда всегда уходит
-истинная `vpu_is_frm_end`) — это нормальный путь, а не ошибка:
+Analysis showed that turning off into 0x12d10 (where a true
+`vpu_is_frm_end` always goes) is the normal path, not an error:
 
 ```
-12d20:  bl   media_disable_clk_flag_safe    выключить такт
-12d34:  str  r5, [r3, #0xf64]               СНЯТЬ признак (r5 = 0)
-12d38:  bl   media_info_find(9)             уведомить потребителя
+12d20:  bl   media_disable_clk_flag_safe    switch off the clock
+12d34:  str  r5, [r3, #0xf64]               CLEAR the flag (r5 = 0)
+12d38:  bl   media_info_find(9)             notify the consumer
 12d4c:  bl   media_info_find(16)
-12d5c:  bl   vpu_run_frame_ctrl             управление кадром
-12d60:  b    12a40                          -> к запуску СЛЕДУЮЩЕГО кадра
+12d5c:  bl   vpu_run_frame_ctrl             frame control
+12d60:  b    12a40                          -> to starting the NEXT frame
 ```
 
-То есть цикл такой: кадр завершён -> признак снят -> переход на
-0x12a40, где стоит запуск следующего:
+So the cycle is: frame finished -> flag cleared -> jump to
+0x12a40, where the start of the next one is:
 
 ```
 12a40:  bl   media_info_find(18)
-12a54:  ldr  r2, [r3, #0xf68]      счётчик ОЖИДАЮЩИХ кадров
-12a5c:  beq  126bc                 НОЛЬ -> молча выходим
-12a68:  str  r2, [r3, #0xf68]      уменьшить
-12a90:  str  lr, [ip, #0xf64]      поставить признак
-12a94:  bl   vpu_reg_set_mode      запустить железо
+12a54:  ldr  r2, [r3, #0xf68]      count of PENDING frames
+12a5c:  beq  126bc                 ZERO -> exit silently
+12a68:  str  r2, [r3, #0xf68]      decrement
+12a90:  str  lr, [ip, #0xf64]      set the flag
+12a94:  bl   vpu_reg_set_mode      start the hardware
 ```
 
-**Настоящая развилка — счётчик `[+0xf68]`.** При нуле обработчик
-выходит, ничего не запустив.
+**The real fork is the counter `[+0xf68]`.** When it is zero, the handler
+exits without starting anything.
 
-### Внимание: 0xf64/0xf68 существуют в ДВУХ местах
+### Attention: 0xf64/0xf68 exist in TWO places
 
-Проверены базы всех обращений. Семь идут от `.bss + 0x3000` (поля
-состояния драйвера), и только одно — от `vpu + 0x1c` (база регистров
-железа):
+The bases of all accesses have been checked. Seven go from `.bss + 0x3000` (driver
+state fields), and only one from `vpu + 0x1c` (hardware register
+base):
 
-| адрес | база | что это |
+| address | base | what it is |
 |---|---|---|
-| `0xc76c`, `0xc88c`, `0xc988` | `.bss+0x3000` | поле состояния |
-| `0x1276c`, `0x1287c`, `0x12a90`, `0x12d34` | `.bss+0x3000` | поле состояния |
-| `0x142f8`, `0x142fc` (`vpu_set_scale_step`) | **`vpu+0x1c`** | **регистр** |
+| `0xc76c`, `0xc88c`, `0xc988` | `.bss+0x3000` | state field |
+| `0x1276c`, `0x1287c`, `0x12a90`, `0x12d34` | `.bss+0x3000` | state field |
+| `0x142f8`, `0x142fc` (`vpu_set_scale_step`) | **`vpu+0x1c`** | **register** |
 
-Это разные вещи с одинаковыми смещениями — ловушка, на которой легко
-сделать ложный вывод. `vpu_set_scale_step` пишет РЕГИСТРЫ 0xf64..0xf70,
-а не счётчики состояния.
+These are different things with identical offsets — a trap in which it is easy to
+draw a false conclusion. `vpu_set_scale_step` writes REGISTERS 0xf64..0xf70,
+not the state counters.
 
-**Следствие:** поле `[+0xf68]` (счётчик ожидающих кадров в структуре)
-НИКТО не пополняет — во всём модуле есть только чтение (0x12a54) и
-уменьшение (0x12a68). Значит после первого же прохода он уходит в ноль
-и больше не восполняется, а обработчик начинает молча выходить на
-0x12a5c, не запуская кадры.
+**Consequence:** the field `[+0xf68]` (count of pending frames in the structure)
+is replenished by NOBODY — in the whole module there is only a read (0x12a54) and
+a decrement (0x12a68). So after the very first pass it goes to zero
+and is never refilled, and the handler starts exiting silently at
+0x12a5c without starting frames.
 
-Это согласуется с наблюдаемым: ровно два кадра проходят полностью, а
-дальше запуск прекращается.
+This agrees with what is observed: exactly two frames go through completely, and
+after that starting ceases.
 
-### Полная цепочка: кто кого зовёт при кадре
+### The full chain: who calls whom on a frame
 
-Собрано воедино. `vpu_hook_interrupt` зовётся из
-`handle_isp_interrupt` ровно дважды, с двумя кодами:
+Put together. `vpu_hook_interrupt` is called from
+`handle_isp_interrupt` exactly twice, with two codes:
 
 ```
-isp.ko 0x1fec..0x2008  (ветка ISPP PIC_START, бит 0x20000 исходного IRQ):
-   1fe8:  str r2, [r4, #8]       isp_pipeline_ok_flag = 0  (занято)
+isp.ko 0x1fec..0x2008  (ISPP PIC_START branch, bit 0x20000 of the source IRQ):
+   1fe8:  str r2, [r4, #8]       isp_pipeline_ok_flag = 0  (busy)
    1fec:  mov r0, #0x20000
    1ff8:  [+0x290] += 1          ISPP PIC_START Count
    2004:  [+0x344] += 1          ISPP PIC_START Total
    2008:  bl  vpu_hook_interrupt(0x20000)
 
-isp.ko 0x2194  (ветка ISPP PIC_END, бит 2):
-   ...    isp_pipeline_ok_flag = 1  (готов)
+isp.ko 0x2194  (ISPP PIC_END branch, bit 2):
+   ...    isp_pipeline_ok_flag = 1  (ready)
    2194:  mov r0, #2
           bl  vpu_hook_interrupt(2)
 ```
 
-Обработчик типа 19 (`vpu_kickoff_by_isp`) прямых вызовов НЕ имеет —
-он регистрируется в `vpu_create_grp` как `puVar2[0xc] = 0x13;
-puVar2[0xd] = vpu_kickoff_by_isp` и вызывается только через
-`media_info_find(19)` из `vpu_hook_interrupt` (0x12a70).
+The type 19 handler (`vpu_kickoff_by_isp`) has NO direct calls —
+it is registered in `vpu_create_grp` as `puVar2[0xc] = 0x13;
+puVar2[0xd] = vpu_kickoff_by_isp` and is invoked only through
+`media_info_find(19)` from `vpu_hook_interrupt` (0x12a70).
 
-Полный список обработчиков, которые регистрирует `vpu_create_grp`:
+Full list of handlers that `vpu_create_grp` registers:
 
-| тип | функция |
+| type | function |
 |---|---|
 | 5 | `vpu_get_cur_blk_info` |
 | 7 | `vpu_fix_blk_idx` |
@@ -4530,31 +4534,31 @@ puVar2[0xd] = vpu_kickoff_by_isp` и вызывается только чере�
 | **19 (0x13)** | **`vpu_kickoff_by_isp`** |
 | 4 | `vpu_choose_cpy_info` |
 
-`isp_start` регистрирует дополнительно тип 9.
+`isp_start` additionally registers type 9.
 
-### Открытый вопрос: счётчик [+0xf68]
+### Open question: the counter [+0xf68]
 
-Во всём `isp.ko` есть только ДВА обращения к полю `[.bss+0x3000+0xf68]`
-(счётчик ожидающих кадров): чтение 0x12a54 и уменьшение 0x12a68.
-Пополнения нет нигде — ни в `isp.ko`, ни в `media_process.ko`, ни в
-`enc.ko` (единственное совпадение в `enc.ko` — `ldrb` из другой
-структуры, смещение совпало случайно).
+In the whole `isp.ko` there are only TWO accesses to the field `[.bss+0x3000+0xf68]`
+(count of pending frames): a read at 0x12a54 and a decrement at 0x12a68.
+There is no replenishment anywhere — neither in `isp.ko`, nor in `media_process.ko`, nor in
+`enc.ko` (the only match in `enc.ko` is an `ldrb` from a different
+structure, the offset coincided by chance).
 
-Это объясняло бы наш симптом (два кадра и остановка), НО противоречит
-работе стока: у него 822 кадра подряд при том же коде драйвера.
-Значит либо счётчик пополняется способом, который я ещё не нашёл
-(например, записью по вычисленному адресу или из другого модуля), либо
-у стока путь кадра идёт другой веткой и этой проверки не касается.
+This would explain our symptom (two frames and a stop), BUT it contradicts
+how stock works: it gets 822 frames in a row with the same driver code.
+So either the counter is replenished in a way I have not found yet
+(for example, by a write to a computed address or from another module), or
+in stock the frame path takes another branch and does not touch this check.
 
-**Гипотезу не объявляю подтверждённой.** Нужен замер, который покажет
-значение счётчика, либо разбор того, какой веткой идёт сток.
+**I am not declaring the hypothesis confirmed.** A measurement showing
+the counter value is needed, or an analysis of which branch stock takes.
 
-### Эталон с правильной маской: у стока работает кольцевой буфер
+### Reference with the correct mask: stock has a ring buffer running
 
-Снята трасса стока с `zonelog_0` (542 кадра, PIC_END Total = 542,
-OVERFLOW = 0, 13023 строки). Сравнение последовательностей:
+A stock trace with `zonelog_0` was taken (542 frames, PIC_END Total = 542,
+OVERFLOW = 0, 13023 lines). Comparison of the sequences:
 
-| событие | сток | мы |
+| event | stock | us |
 |---|---|---|
 | `ISPP,START` | 711 | 286 |
 | `ISPP,END` | **710** | **2** |
@@ -4567,41 +4571,41 @@ OVERFLOW = 0, 13023 строки). Сравнение последователь
 | **`LP_DROP_BLK54`** | **711** | **0** |
 | `isp_rst` | 3 | 285 |
 
-Полный цикл кадра у стока (40 мс):
+The full frame cycle in stock (40 ms):
 
 ```
 ISPP,START -> vd_hook,START/END -> ISPF,START -> VPU_BLK0,START
-   -> LP_WRSET_BLK47,IRQ          <- У НАС НЕТ
-   -> LP_DROP_BLK54,START         <- У НАС НЕТ
-   -> LP_DROP_BLK47,START         <- У НАС НЕТ
+   -> LP_WRSET_BLK47,IRQ          <- WE DO NOT HAVE IT
+   -> LP_DROP_BLK54,START         <- WE DO NOT HAVE IT
+   -> LP_DROP_BLK47,START         <- WE DO NOT HAVE IT
    -> SLOT_LINE_ENDP,START/END
    -> ISPP,END -> ISPF,END -> VPU_BLK0,END
    -> LP_DROP_BLK47,END -> LP_DROP_BLK54,END
 ```
 
-У нас первые два кадра идут той же дорогой, но БЕЗ событий `LP_*`, а с
-третьего вместо `ISPF,START` приходит `VPU_RST,RESET`.
+Our first two frames go the same way, but WITHOUT the `LP_*` events, and from
+the third one `VPU_RST,RESET` arrives instead of `ISPF,START`.
 
-### Что такое LP: кольцевой буфер и прерывание от кодера
+### What LP is: a ring buffer and an interrupt from the encoder
 
-События печатают (найдено через `ghidra_xrefs.sh`):
+The events are printed by (found via `ghidra_xrefs.sh`):
 
-| событие | функция |
+| event | function |
 |---|---|
 | `LP_WRSET` | `vpu_handle_loopbuf_irq` (0x291d0) |
 | `LP_DROP` | `vpu_handle_loopbuf_irq`, `vpu_loopbuf_drop_frm` (0x28ee4) |
 | `LP_RST` | `vpu_loopbuf_reset` |
 
-Суть обработчика:
+The essence of the handler:
 
 ```c
 undefined4 vpu_handle_loopbuf_irq(param_1, param_2)
 {
   iVar1 = param_2[2];
-  uVar3 = (uint)(*(int *)(iVar1 + 0x14) << 0x10) >> 0x18;   /* байт статуса */
+  uVar3 = (uint)(*(int *)(iVar1 + 0x14) << 0x10) >> 0x18;   /* status byte */
   if (((uVar3 & 1) != 0) && ((*(uint *)(iVar1 + 0x18) & 0x400) != 0)) {
       fhk_mtrace(... "LP_WRSET" ...);
-      vpu_send_loopbuf2veu(param_1);      /* ОТДАТЬ КАДР В КОДЕР */
+      vpu_send_loopbuf2veu(param_1);      /* HAND THE FRAME TO THE ENCODER */
   }
   if (((uVar3 & 4) != 0) && (param_2[3] == 0) && (param_2[4] == 0)) {
       fhk_mtrace(... "LP_DROP" ...);
@@ -4611,119 +4615,119 @@ undefined4 vpu_handle_loopbuf_irq(param_1, param_2)
 }
 ```
 
-**Ключевое: кто его зовёт.** Не ISP, а ПРЕРЫВАНИЯ ОТ КОДЕРА:
+**The key point: who calls it.** Not the ISP but INTERRUPTS FROM THE ENCODER:
 
 ```
 vpu_loopbuf_veu_irq (0x192c8) -> vpu_handle_loopbuf_irq
 vpu_loopbuf_jpg_irq (0x192f0) -> vpu_handle_loopbuf_irq
 ```
 
-Обе — экспортируемые, прямых вызовов внутри `isp.ko` нет. Зовёт их
-`enc.ko`, где есть парные функции: `hhe_loopbuf_start` (0x8bc),
+Both are exported, there are no direct calls inside `isp.ko`. They are called by
+`enc.ko`, which has the paired functions: `hhe_loopbuf_start` (0x8bc),
 `hhe_loopbuf_end` (0x91c), `hhe_loopbuf_reset` (0x994),
 `hhe_loopbuf_drop` (0x95c), `hhe_reset_for_loopbuf` (0xb18).
 
-**Вывод.** Поток кадров держится не на одном ISP, а на ЗАМКНУТОЙ петле
-«ISP -> кольцевой буфер -> кодер -> прерывание обратно в VPU». Кодер,
-обработав кадр, прерыванием сообщает, что готов принять следующий, и
-по этому прерыванию `vpu_send_loopbuf2veu` отдаёт очередной кадр.
+**Conclusion.** The frame flow rests not on the ISP alone but on a CLOSED loop
+"ISP -> ring buffer -> encoder -> interrupt back to the VPU". The encoder,
+having processed a frame, signals by an interrupt that it is ready to accept the next one, and
+on this interrupt `vpu_send_loopbuf2veu` hands over the next frame.
 
-Мы кодер ОТКРЫЛИ, но не НАСТРОИЛИ и не запустили, поэтому прерываний
-от него нет, петля разомкнута — и после первых кадров, прошедших на
-начальном запасе, конвейер встаёт.
+We OPENED the encoder but did not CONFIGURE or start it, so there are no interrupts
+from it, the loop is open — and after the first frames, which got through on the
+initial reserve, the pipeline stalls.
 
-Это объясняет и загадку счётчика `[+0xf68]`: пополнять его, по всей
-видимости, должна как раз эта петля.
+This also explains the riddle of the `[+0xf68]` counter: by all appearances it is this very
+loop that should replenish it.
 
-### Команды, которые сток шлёт, а мы нет — разобраны
+### Commands that stock sends and we do not — analysed
 
-В трассе стока нашлись 2312 записей `[CODE-TRACE]vpu_hook_drv_ioctl` —
-полный протокол команд драйверу, с входом (`++cmd`) и возвратом
-(`--cmd ... ret`). Сопоставление с нашим списком дало пять команд,
-которых мы не шлём:
+In the stock trace there are 2312 `[CODE-TRACE]vpu_hook_drv_ioctl` records —
+the complete protocol of commands to the driver, with entry (`++cmd`) and return
+(`--cmd ... ret`). Matching them against our list gave five commands
+that we do not send:
 
-| команда | nr | раз | обработчик | что делает |
+| command | nr | times | handler | what it does |
 |---|---|---|---|---|
-| `0xc01c6980` | 128 | 394 | `vpu_get_ycmean_frame` (0x1fd68) | забрать статистику яркости, 28 Б |
-| `0xc00c696b` | 107 | 368 | `vpu_get_vi_attr` (0xe518) | прочитать атрибуты входа, 12 Б |
-| `0xc00469a5` | 165 | 367 | `vpu_open_ycmean` (0x1f44c) | включить сбор средней яркости |
-| `0xc01069b9` | 185 | 2 | `vpu_set_ldc_cfg` (0x108d4) | коррекция дисторсии |
-| `0xc0086978` | 120 | 1 | `vpu_set_frm_ctrl_cfg` (0x25a98) | частота кадров канала |
+| `0xc01c6980` | 128 | 394 | `vpu_get_ycmean_frame` (0x1fd68) | fetch brightness statistics, 28 B |
+| `0xc00c696b` | 107 | 368 | `vpu_get_vi_attr` (0xe518) | read input attributes, 12 B |
+| `0xc00469a5` | 165 | 367 | `vpu_open_ycmean` (0x1f44c) | enable mean brightness collection |
+| `0xc01069b9` | 185 | 2 | `vpu_set_ldc_cfg` (0x108d4) | distortion correction |
+| `0xc0086978` | 120 | 1 | `vpu_set_frm_ctrl_cfg` (0x25a98) | channel frame rate |
 
-Ветки найдены разбором дерева сравнений в `vpu_hook_drv_ioctl`:
-nr=128 -> 0x9da4, nr=107 -> 0xa9a0, nr=165 -> 0x90d0 (через `bne`),
+The branches were found by analysing the comparison tree in `vpu_hook_drv_ioctl`:
+nr=128 -> 0x9da4, nr=107 -> 0xa9a0, nr=165 -> 0x90d0 (via `bne`),
 nr=185 -> 0xa768, nr=120 -> 0x9d08.
 
-**Поправка к гипотезе.** Я предположил, что эти три частые команды —
-вторая половина петли передачи кадра, со стороны userspace. Разбор это
-НЕ подтверждает: все три относятся к сбору статистики яркости для
-автоэкспозиции, а не к движению кадров.
+**Correction to the hypothesis.** I had assumed that these three frequent commands were
+the second half of the frame handover loop, on the userspace side. The analysis
+does NOT confirm this: all three belong to collecting brightness statistics for
+auto exposure, not to moving frames.
 
 ```c
-vpu_open_ycmean():            /* включить */
+vpu_open_ycmean():            /* enable */
     vpu_set_mean_en(grp, 1);
     vpu_set_mean_output(grp, [grp+0x250], [grp+0x260]);
     [grp+0x248] = 1;
 
-vpu_get_ycmean_frame(out):    /* забрать */
+vpu_get_ycmean_frame(out):    /* fetch */
     if ([grp+0x248] != 1) return 0x80094003;   /* "vpu enable" */
     out[0..6] = [grp+0x274..0x294];
-    out[2] = выровненный размер Y;
-    out[5] = он же * 2;
+    out[2] = aligned Y size;
+    out[5] = the same * 2;
     [grp+0x244] = 1;
 ```
 
-Совпадение частоты (367-394 против 711 кадров) объясняется проще:
-автоэкспозиция опрашивает яркость примерно раз в два кадра.
+The matching frequency (367-394 against 711 frames) has a simpler explanation:
+auto exposure polls the brightness roughly once every two frames.
 
-**Что это значит для поиска.** Эти команды надо будет послать для
-работающей автоэкспозиции, но причина остановки конвейера не в них.
-Версия про петлю остаётся в силе только в своей первой половине —
-событиях `LP_*`, то есть прерываниях от кодера; подтверждения со
-стороны команд userspace она не получила.
+**What this means for the search.** These commands will have to be sent for
+auto exposure to work, but the cause of the pipeline stop is not in them.
+The loop theory remains in force only in its first half —
+the `LP_*` events, that is, interrupts from the encoder; it received no confirmation
+on the side of userspace commands.
 
-## Открытие /dev/enc: media_process обязан быть первым
+## Opening /dev/enc: media_process must be first
 
-Замерено на чистой системе, одним запуском, двумя порядками:
+Measured on a clean system, in one run, in two orders:
 
-| порядок | результат |
+| order | result |
 |---|---|
-| `/dev/enc` первым | `open` даёт `EPERM`, в dmesg **нет** строки `ENC HW IRQ` |
-| `/dev/media_process`, затем `/dev/enc` | открываются оба |
+| `/dev/enc` first | `open` gives `EPERM`, dmesg has **no** `ENC HW IRQ` line |
+| `/dev/media_process`, then `/dev/enc` | both open |
 
-Цепочка отказа: `hhe_open` (enc.ko 0x156c4) зовёт
-`fh_veu_register_interrupt` (media_process.ko 0x8c5c), та шлёт сопроцессору
-команду `0x00144307` через `sc_send_cmd` -> `vbus_mesg_write` (xbus_rpc.ko).
-Без открытого `/dev/media_process` возвращается `0x8042FFD4`, а `hhe_open`
-печатает `ERROR: allocating ENC HW IRQ` и отдаёт `-1`, что ядро превращает
-в `EPERM`. Счётчик ссылок `[obj+24]` при ошибке откатывается (0x15858), так
-что повторные попытки дают то же самое.
+The failure chain: `hhe_open` (enc.ko 0x156c4) calls
+`fh_veu_register_interrupt` (media_process.ko 0x8c5c), which sends the coprocessor
+command `0x00144307` through `sc_send_cmd` -> `vbus_mesg_write` (xbus_rpc.ko).
+Without `/dev/media_process` open, `0x8042FFD4` is returned, and `hhe_open`
+prints `ERROR: allocating ENC HW IRQ` and returns `-1`, which the kernel turns
+into `EPERM`. The reference count `[obj+24]` is rolled back on error (0x15858), so
+repeated attempts give the same result.
 
-Стоковое приложение держит `/dev/media_process` открытым всё время, поэтому
-у него кодер открывается всегда; ошибка видна только на голой системе.
+The stock application keeps `/dev/media_process` open all the time, so
+its encoder always opens; the error is visible only on a bare system.
 
-Это НЕ противоречит правилу «media_process только после настройки кодера»:
-то правило про порядок **ioctl** (media_process, открытый между
-`SET_SYS_ADDR` и настройкой канала, ломает `SET_CHN_CONFIG` кодом
-`0x81014102`), а здесь речь про `open`. Мирится просто: открыть
-media_process один раз до настройки кодера и держать до конца.
+This does NOT contradict the rule "media_process only after the encoder is configured":
+that rule is about the order of **ioctl** (media_process opened between
+`SET_SYS_ADDR` and channel configuration breaks `SET_CHN_CONFIG` with code
+`0x81014102`), whereas here it is about `open`. They are easy to reconcile: open
+media_process once before configuring the encoder and hold it to the end.
 
-Поправка к прежнему наблюдению: `SOFTCORE VERSION : 0` в
-`/proc/driver/media_process` НЕ значит, что сопроцессор мёртв. Поле
-заполняется только после команды версии (`0x0004430a` -> `softcore_version`),
-которую шлёт приложение. Сопроцессор поднимается при `insmod xbus_rpc.ko`
-(`policy=2` -> `arc_run` -> `fh_pmu_arxc_kickoff`), и это видно по строке
-загрузки `Xbus: fwver=...,phyaddr=bfffe000,len=8192`.
+Correction to an earlier observation: `SOFTCORE VERSION : 0` in
+`/proc/driver/media_process` does NOT mean that the coprocessor is dead. The field
+is filled only after the version command (`0x0004430a` -> `softcore_version`),
+which the application sends. The coprocessor comes up on `insmod xbus_rpc.ko`
+(`policy=2` -> `arc_run` -> `fh_pmu_arxc_kickoff`), and this is visible from the
+boot line `Xbus: fwver=...,phyaddr=bfffe000,len=8192`.
 
-## Версия о петле через кодер: ОПРОВЕРГНУТА
+## The theory of a loop through the encoder: REFUTED
 
-Кодер H.264 настроен и запущен своими силами, без вендорской библиотеки:
-все семь шагов прошли, драйвер разложил память (`veu-tc`, `veu-luma-0`,
-`veu-chroma-0`, `veu-smtctu`), в трассе `hhe_open success`.
+The H.264 encoder was configured and started by our own means, without the vendor library:
+all seven steps passed, the driver laid out the memory (`veu-tc`, `veu-luma-0`,
+`veu-chroma-0`, `veu-smtctu`), `hhe_open success` is in the trace.
 
-Картина кадров при этом НЕ изменилась:
+The frame picture did NOT change, however:
 
-| событие | сток | мы без кодера | мы с кодером |
+| event | stock | us without encoder | us with encoder |
 |---|---|---|---|
 | `ISPP,START` | 711 | 286 | 285 |
 | `ISPP,END` | 710 | 2 | **2** |
@@ -4731,188 +4735,188 @@ media_process один раз до настройки кодера и держа
 | `LP_DROP_BLK47` | 711 | 0 | **0** |
 | `VPU_RST,RESET` | 3 | 285 | 284 |
 
-Между `hhe_open` и `hhe_release` в трассе нет ни одного сообщения о приёме
-кадра. Значит запущенный кодер сам по себе петлю не замыкает: ISP ему
-ничего не отдаёт, и события кольцевого буфера не появляются. Причину
-остановки кадров надо искать не в потребителе.
+Between `hhe_open` and `hhe_release` there is not a single message in the trace about a frame
+being received. So a running encoder by itself does not close the loop: the ISP
+hands it nothing, and the ring buffer events do not appear. The cause of
+the frame stop must not be sought in the consumer.
 
-## Счётчик 0xf68: пополнения в драйвере НЕТ (поиск исчерпывающий)
+## Counter 0xf68: there is NO replenishment in the driver (exhaustive search)
 
-Сведены ВСЕ обращения к области `объект_VPU + 0x3000` (32 места с такой базой),
-не по узкому шаблону, а разбором: для каждого `add rX, rY, #12288` просмотрены
-следующие инструкции на любой `ldr`/`str` по этому регистру.
+ALL accesses to the area `VPU_object + 0x3000` were collected (32 places with that base),
+not by a narrow pattern but by analysis: for every `add rX, rY, #12288` the
+following instructions were examined for any `ldr`/`str` through that register.
 
-| поле | записей | чтений | кто пишет |
+| field | writes | reads | who writes |
 |---|---|---|---|
-| `+0xf64` признак занятости | 6 | 3 | `c76c`, `c88c`, `1276c`, `1287c`, `12a90`, `12d34` |
-| **`+0xf68` очередь** | **1** | 1 | **только `12a68` — уменьшение на 1** |
-| `+0xf6c` PIC_END_IRQ | 1 | 5 | `12884` (инкремент) |
-| `+0xf70` PIC_START_IRQ | 1 | 3 | `12778` (инкремент) |
-| `+0xf74` PIC_KICKOFF_CNT | **0** | 2 | никто |
+| `+0xf64` busy flag | 6 | 3 | `c76c`, `c88c`, `1276c`, `1287c`, `12a90`, `12d34` |
+| **`+0xf68` queue** | **1** | 1 | **only `12a68` — decrement by 1** |
+| `+0xf6c` PIC_END_IRQ | 1 | 5 | `12884` (increment) |
+| `+0xf70` PIC_START_IRQ | 1 | 3 | `12778` (increment) |
+| `+0xf74` PIC_KICKOFF_CNT | **0** | 2 | nobody |
 | `+0xf78` | 1 | 6 | `8ed8` = `vpu_parse_cmdline` |
 
-В `media_process.ko` обращений к `#3944` нет вовсе; единственное попадание в
-`enc.ko` (0x149c) — это `ldrb` из другой структуры, не наше поле.
+In `media_process.ko` there are no accesses to `#3944` at all; the only hit in
+`enc.ko` (0x149c) is an `ldrb` from a different structure, not our field.
 
-Поправка к прежней записи: выход при нулевом счётчике (`12a5c` -> `126bc`) —
-это НЕ «молчаливый выход», а `return 1`, то есть рапорт об успехе. Обработчик
-PIC_END просто ничего не делает, и следующий кадр не ставится.
+Correction to an earlier entry: the exit on a zero counter (`12a5c` -> `126bc`) is
+NOT a "silent exit" but `return 1`, that is, a success report. The PIC_END
+handler simply does nothing, and the next frame is not queued.
 
-`+0xf74` с нулём записей показателен: раз счётчик, который драйвер печатает,
-никто в драйвере не пополняет, эти поля заполняются извне.
+`+0xf74` with zero writes is telling: since a counter that the driver prints
+is replenished by nobody in the driver, these fields are filled from outside.
 
-## Кольцевой буфер — ОТДЕЛЬНО ВКЛЮЧАЕМЫЙ РЕЖИМ
+## The ring buffer is a SEPARATELY ENABLED MODE
 
-Главная находка. `/proc/driver/vpu` принимает команду `cirbuf_[on/off]` —
-«enable/disable circle buf», и `cbufsize_[size]` (120-200 %). По умолчанию
-режим ВЫКЛЮЧЕН, и поэтому событий `LP_*` не бывает в принципе — сколько бы
-потребителей ни было открыто и настроено.
+The main finding. `/proc/driver/vpu` accepts the command `cirbuf_[on/off]` —
+"enable/disable circle buf", and `cbufsize_[size]` (120-200 %). By default the
+mode is OFF, and therefore there are no `LP_*` events at all — no matter how many
+consumers are opened and configured.
 
-После `echo cirbuf_on > /proc/driver/vpu` на чистой системе появились ровно
-те события, которых не хватало:
+After `echo cirbuf_on > /proc/driver/vpu` on a clean system exactly
+the events that had been missing appeared:
 
-| событие | сток | мы без cirbuf | мы с cirbuf_on |
+| event | stock | us without cirbuf | us with cirbuf_on |
 |---|---|---|---|
 | `LP_WRSET_BLK47,IRQ` | 711 | 0 | **2** |
 | `LP_DROP_BLK47,START` | 711 | 0 | **2** |
 | `LP_DROP_BLK54,START` | 711 | 0 | **2** |
 | `ISPP,END` | 710 | 2 | 2 |
 
-По 2 — ровно столько, сколько у нас проходит полных кадров. Состав событий
-теперь совпадает со стоком один в один.
+2 of each — exactly as many as the full frames we get through. The set of events
+now matches stock one to one.
 
-Осторожно с чтением имени: `LP_DROP` — НЕ «кадр отброшен». У стока те же
-`LP_DROP_BLK47/54` идут на каждом из 711 кадров, и поток при этом работает.
-Это штатное имя события, а не признак ошибки.
+Be careful reading the name: `LP_DROP` is NOT "frame dropped". In stock the same
+`LP_DROP_BLK47/54` occur on every one of 711 frames, and the stream works.
+It is a normal event name, not a sign of an error.
 
-`VPU_RST` в этом режиме заменяется на `LP_RST`: зовёт его
-`vpu_loopbuf_reset` (0x29040) из тех же двух мест `isp_core_reset`
-(`c69c`, `c824`), что раньше звали `vpu_hw_reset`. Сброс тот же самый, так
-что причина срыва кадров лежит РАНЬШЕ и остаётся прежней.
+`VPU_RST` is replaced by `LP_RST` in this mode: it is called by
+`vpu_loopbuf_reset` (0x29040) from the same two places of `isp_core_reset`
+(`c69c`, `c824`) that used to call `vpu_hw_reset`. The reset is the same, so
+the cause of the frame breakage lies EARLIER and remains as before.
 
-`vpu_loopbuf_reset` работает сразу с двумя кольцами — `vpu+0x148` и
-`vpu+0x110` (VEU и JPEG): ставит `[+0x58]=1`, ждёт 10 мкс, правит бит 5 в
-`[+0x18]`, выставляет готовность `+0x14c`/`+0x114`, `+0x158`/`+0x120` и
-будит две очереди ожидания (`+0x168`, `+0x130`).
+`vpu_loopbuf_reset` works with two rings at once — `vpu+0x148` and
+`vpu+0x110` (VEU and JPEG): sets `[+0x58]=1`, waits 10 us, adjusts bit 5 in
+`[+0x18]`, raises the ready flags `+0x14c`/`+0x114`, `+0x158`/`+0x120` and
+wakes two wait queues (`+0x168`, `+0x130`).
 
-## 0xf74 (PIC_KICKOFF_CNT): поле не используется никем, включая сток
+## 0xf74 (PIC_KICKOFF_CNT): the field is used by nobody, stock included
 
-Прямой замер на живом стоке, 701 кадр пройден:
+A direct measurement on a live stock firmware, 701 frames passed:
 
 ```
       PIC_END_IRQ_CNT:     701
       PIC_START_IRQ_CNT:   701
-      PIC_KICKOFF_CNT:     0      <- ноль при 701 кадре
+      PIC_KICKOFF_CNT:     0      <- zero at 701 frames
       PIC_BLK_SYNC_CNT:    0
       RESET_BY_ISP_DRV:    0
 ```
 
-Искать «наполнителя» этого счётчика незачем: он не пополняется и у стока.
-`PIC_BLK_SYNC_CNT` и оба `RESET_BY_*` там же — тоже нули. Это задел в
-отчёте, а не рабочая телеметрия. Рабочие счётчики — `PIC_END_IRQ_CNT` и
-`PIC_START_IRQ_CNT` (у нас они тоже растут).
+There is no point looking for whoever "fills" this counter: it is not replenished in stock either.
+`PIC_BLK_SYNC_CNT` and both `RESET_BY_*` there are zeros too. It is a placeholder in
+the report, not working telemetry. The working counters are `PIC_END_IRQ_CNT` and
+`PIC_START_IRQ_CNT` (ours grow too).
 
-Поправка к моей прежней записи «+0xf74: ноль записей». Записи в `0xf74`
-ЕСТЬ, но по ДРУГОЙ базе: `vpu_set_crop_wh` (0x141ac) и
-`vpu_set_vi_size_cfg` (0x14228) пишут туда через `ldr r3, [r0, #28]`,
-то есть `vpu+0x1c` — РЕГИСТРЫ ЖЕЛЕЗА. Там `0xf74` это регистр геометрии,
-рядом пишутся `0xf04`, `0xf0c`, `0xf3c`, `0xf44`, `0xf7c` парами
-«ширина, высота». Снова та же ловушка двух баз: счётчик живёт по
-`объект+0x3000+0xf74`, регистр — по `vpu+0x1c+0xf74`. Базу у каждого
-`str` проверять обязательно.
+Correction to my earlier entry "+0xf74: zero writes". Writes to `0xf74`
+DO exist, but against ANOTHER base: `vpu_set_crop_wh` (0x141ac) and
+`vpu_set_vi_size_cfg` (0x14228) write there via `ldr r3, [r0, #28]`,
+that is `vpu+0x1c` — the HARDWARE REGISTERS. There `0xf74` is a geometry register,
+alongside it `0xf04`, `0xf0c`, `0xf3c`, `0xf44`, `0xf7c` are written in
+"width, height" pairs. Again the same two-base trap: the counter lives at
+`object+0x3000+0xf74`, the register at `vpu+0x1c+0xf74`. The base of every
+`str` must be checked.
 
-## [Low Power Mode] не обрывает отчёт; обрывает нулевой объект группы
+## [Low Power Mode] does not cut off the report; a null group object does
 
-Ещё одна поправка. Условие в `vpu_proc`:
+One more correction. The condition in `vpu_proc`:
 
 ```
 6c3c:  bl media_is_low_power_mode(vpu + 0x3f84)
 6c40:  cmp r0, #0
-6c44:  bne 72b8        -> печать "[Low Power Mode]" и ВЫХОД
-6c48:  cmp r4, #0      <- объект группы
-6c4c:  beq 6e98        -> выход БЕЗ единой строки
+6c44:  bne 72b8        -> print "[Low Power Mode]" and EXIT
+6c48:  cmp r4, #0      <- group object
+6c4c:  beq 6e98        -> exit WITHOUT a single line
 ```
 
-`media_is_low_power_mode` (media_process.ko 0x6d00) проверяет магию
-`[obj] == 0x2019a354 || 0x2019b859` и при несовпадении возвращает **-1**,
-что для `bne` тоже «истина». Магию ставит `media_init_low_power`
-(0x7308, объект 44 байта), а зовёт её только `enc.ko` из
-`hhe_init_low_power` (0x15c2c) при загрузке модуля.
+`media_is_low_power_mode` (media_process.ko 0x6d00) checks the magic
+`[obj] == 0x2019a354 || 0x2019b859` and on mismatch returns **-1**,
+which for `bne` is also "true". The magic is set by `media_init_low_power`
+(0x7308, a 44-byte object), and that is called only by `enc.ko` from
+`hhe_init_low_power` (0x15c2c) when the module is loaded.
 
-НО замер показал, что это штатное состояние: у СТОКА строка
-`[Low Power Mode]` печатается точно так же, и отчёт после неё
-ПРОДОЛЖАЕТСЯ — есть и геометрия, и `[SYSTEM STATUS]`. Значит у нас отчёт
-обрывался на следующей проверке, `cmp r4, #0`: объект группы нулевой.
-Вывод «по /proc/driver/vpu команды не проверить» снимается — проверить
-можно, нужна живая группа.
+BUT a measurement showed that this is the normal state: in STOCK the line
+`[Low Power Mode]` is printed just the same, and the report after it
+CONTINUES — both the geometry and `[SYSTEM STATUS]` are there. So our report
+was breaking off at the next check, `cmp r4, #0`: the group object is null.
+The conclusion "commands cannot be checked via /proc/driver/vpu" is withdrawn — they can
+be checked, a live group is needed.
 
-## Такты veu_clk выключены и у стока — это норма
+## The veu_clk clocks are off in stock too — this is normal
 
-Замер `clk_summary`: у работающего стока `veu_clk`, `jpeg_clk`, `bgm_clk`
-все `вкл=0`, включён только `isp_aclk` — ровно та же картина, что у
-нашего пробника. Так что выключенный `veu_clk` признаком неисправности
-НЕ является, и версия «media_enable_clk_safe отбивается на магии и не
-включает такт» опровергнута замером.
+A `clk_summary` measurement: on the working stock firmware `veu_clk`, `jpeg_clk`, `bgm_clk`
+all have `on=0`, only `isp_aclk` is enabled — exactly the same picture as with
+our probe. So a disabled `veu_clk` is NOT a sign of a fault,
+and the theory "media_enable_clk_safe is rejected on the magic and does not
+enable the clock" is refuted by measurement.
 
-Поправка к моему более раннему наблюдению «такты и так включены»: в покое
-они выключены (`вкл=0`), я мерил их при работающем пробнике и потому
-ошибся в обе стороны.
+Correction to my earlier observation "the clocks are on anyway": at rest
+they are off (`on=0`), I measured them while the probe was running and therefore
+was wrong both ways.
 
-## Сверка /proc/driver/vpu со стоком: что дала и что нет
+## Comparing /proc/driver/vpu with stock: what it gave and what it did not
 
-Отчёт читается только при живой группе (см. выше про `cmp r4, #0`), поэтому
-свой снимался при работающем пробнике с `--hold`, стоковый — при работающем
+The report can be read only with a live group (see above about `cmp r4, #0`), so
+ours was taken with the probe running with `--hold`, the stock one with the working
 `ipcam`.
 
-**Найдено структурное расхождение.** У стока инициализированы все три канала,
-у нас каналы 1 и 2 были помечены `PARAM INFO: NOT INIT`. Память под них
-выделялась (адреса в отчёте есть, их отводит `vpss_init_mem_all` по ёмкости
-от драйвера), а геометрия не задавалась: `VPSS_SET_CHN_ATTR` слался только
-нулевому каналу. Признак настроенности — поле `[канал+0x284]`, его ставит
+**A structural difference was found.** Stock has all three channels initialised,
+while our channels 1 and 2 were marked `PARAM INFO: NOT INIT`. Memory for them
+was being allocated (the addresses are in the report, `vpss_init_mem_all` sets them aside by the capacity
+from the driver), but the geometry was not set: `VPSS_SET_CHN_ATTR` was sent only
+to channel zero. The sign of being configured is the field `[channel+0x284]`, it is set by
 `vpu_set_chn_attr` (isp.ko 0x11e5c).
 
-Геометрия стока, взятая за образец:
+The stock geometry taken as the model:
 
-| канал | размер | режим | частота |
+| channel | size | mode | rate |
 |---|---|---|---|
-| 0 | 2560x1440 | SCAN | 25 к/с |
-| 1 | 704x576 | SCAN | 25 к/с |
-| 2 | 512x288 | RGB888 | 5 к/с |
+| 0 | 2560x1440 | SCAN | 25 fps |
+| 1 | 704x576 | SCAN | 25 fps |
+| 2 | 512x288 | RGB888 | 5 fps |
 
-Добавлен ключ `--all-chn`. После него отчёт стал 82 строки, как у стока, все
-три канала с нужной геометрией.
+Added the `--all-chn` option. With it the report became 82 lines, as in stock, all
+three channels with the required geometry.
 
-**ОШИБКА В vpss_enable, найденная по дороге.** Единственное слово аргумента
-команды `VPSS_ENABLE` (0xc0046971) — это НЕ номер канала. Разбор `vpu_enable`
-(0xec38) и его вызова из обработчика (0xa20c): номер канала приходит в `r0`
-из самого обработчика, а `r1 = [sp+16]` — скопированное из пользователя
-слово, то есть второй аргумент. При `r1 != 0` возвращается `0x80094007`
-(ветка 0xecbc), при ненулевом канале — `0x80094003` (ветка 0xecc8, с
-диагностикой в трассу). Мы передавали туда номер канала, и для канала 1 это
-давало отказ. Слово обязано быть нулевым.
+**A BUG IN vpss_enable, found along the way.** The only argument word of the
+`VPSS_ENABLE` command (0xc0046971) is NOT the channel number. Analysis of `vpu_enable`
+(0xec38) and of its call from the handler (0xa20c): the channel number arrives in `r0`
+from the handler itself, while `r1 = [sp+16]` is the word copied from
+user space, that is, the second argument. With `r1 != 0`, `0x80094007` is returned
+(branch 0xecbc), with a non-zero channel, `0x80094003` (branch 0xecc8, with
+diagnostics into the trace). We were passing the channel number there, and for channel 1 this
+caused a failure. The word must be zero.
 
-**Версия опровергнута.** С тремя настроенными каналами кадры по-прежнему
-встают: `PIC_FINISH_CNT` равен 2 на всех трёх каналах, ISPP 1031/2, overflow
-1029. Инициализация каналов на остановку не влияет.
+**The theory is refuted.** With three configured channels the frames still
+stall: `PIC_FINISH_CNT` is 2 on all three channels, ISPP 1031/2, overflow
+1029. Channel initialisation does not affect the stop.
 
-Оставшиеся расхождения отчётов объяснимы и несущественны: размер канала 0
-(у стока апскейл 1080p -> 1440p), `Max Process Size` канала 1 (720 против
-800 — ёмкость задаёт драйвер), частота канала 2 (5 к/с у стока; мы не
-задавали ни `vo_mode` RGB888, ни частоту). Структурных различий в отчёте
-больше нет.
+The remaining differences between the reports are explainable and insignificant: channel 0 size
+(stock upscales 1080p -> 1440p), channel 1 `Max Process Size` (720 vs
+800 — the capacity is set by the driver), channel 2 rate (5 fps in stock; we
+set neither `vo_mode` RGB888 nor the rate). There are no structural differences left in the
+report.
 
-Побочное наблюдение: у стока на канале 0 ОДИН буфер DATA, у нас два, и при
-этом сток гонит 626 кадров, а мы встаём на двух. Число буферов кадра к
-остановке отношения не имеет.
+Side observation: stock has ONE DATA buffer on channel 0, we have two, and yet
+stock pushes 626 frames while we stall at two. The number of frame buffers has
+nothing to do with the stop.
 
-## Сравнение трасс в одной геометрии: найдено ТОЧНОЕ место обрыва
+## Comparing traces at the same geometry: the EXACT point of breakage found
 
-Обе трассы сняты в 1440p (`create_0_4194304` + `zonelog_0`), сток гнал
-630/630 кадров без единого переполнения.
+Both traces were taken at 1440p (`create_0_4194304` + `zonelog_0`), stock pushed
+630/630 frames without a single overflow.
 
-### Состав событий
+### Set of events
 
-| событие | сток | мы |
+| event | stock | us |
 |---|---|---|
 | vd_hook START/END | 741 | 547 |
 | ISPP,START | 741 | 547 |
@@ -4922,25 +4926,25 @@ PIC_END просто ничего не делает, и следующий ка�
 | ISPP,END | 740 | 2 |
 | VPU_RST,RESET | **1** | **546** |
 
-Обрыв строго между `ISPP,START` и `ISPF,START`.
+The break is strictly between `ISPP,START` and `ISPF,START`.
 
-### Первые два кадра у нас ИДЕНТИЧНЫ стоку
+### Our first two frames are IDENTICAL to stock
 
 ```
-сток:  ISPP,START -> vd_hook -> +550 мкс -> ISPF,START -> VPU_BLK0 -> ... -> END
-мы(1): ISPP,START -> vd_hook -> +549 мкс -> ISPF,START -> VPU_BLK0 -> ... -> END
-мы(2): то же самое, тайминги совпадают до микросекунд
-мы(3): ISPP,START -> vd_hook -> +561 мкс -> VPU_RST,RESET   <- вместо ISPF
+stock: ISPP,START -> vd_hook -> +550 us -> ISPF,START -> VPU_BLK0 -> ... -> END
+us(1): ISPP,START -> vd_hook -> +549 us -> ISPF,START -> VPU_BLK0 -> ... -> END
+us(2): the same, timings match to the microsecond
+us(3): ISPP,START -> vd_hook -> +561 us -> VPU_RST,RESET   <- instead of ISPF
 ```
 
-В тот самый момент, когда у стока приходит `ISPF,START`, у нас сброс.
+At the very moment when stock gets `ISPF,START`, we get a reset.
 
-### Шесть команд, которых мы не слали
+### Six commands that we were not sending
 
-Трасса пишет каждый ioctl, так что последовательности сравнимы напрямую.
-Первые 14 команд совпадают точно, дальше расходятся:
+The trace records every ioctl, so the sequences can be compared directly.
+The first 14 commands match exactly, after that they diverge:
 
-| команда | nr | размер | обработчик | сколько раз у стока |
+| command | nr | size | handler | how many times in stock |
 |---|---|---|---|---|
 | 0xc01c6980 | 128 | 28 | `vpu_get_ycmean_frame` | 65 |
 | 0xc00c696b | 107 | 12 | `vpu_get_vi_attr` + **`vpu_unfreeze_video`** | 784 |
@@ -4949,123 +4953,123 @@ PIC_END просто ничего не делает, и следующий ка�
 | 0xc01069b9 | 185 | 16 | `vpu_set_ldc_cfg` | 2 |
 | 0xc0086978 | 120 | 8 | `vpu_set_frm_ctrl_cfg` | 1 |
 
-Это ровно те команды 128/107/165, которые я раньше разбирал и ошибочно
-счёл неиспользуемыми: статически они выглядели необязательными, а трасса
-показала, что сток шлёт их постоянно.
+These are exactly the 128/107/165 commands that I had analysed before and wrongly
+considered unused: statically they looked optional, but the trace
+showed that stock sends them constantly.
 
-### Самое интересное: заморозка видео
+### The most interesting part: video freeze
 
-`nr=107` читает атрибуты входа, но обработчик (0xa9a0) **безусловно**
-зовёт `vpu_unfreeze_video` (0x10870) следом. Та:
+`nr=107` reads the input attributes, but the handler (0xa9a0) **unconditionally**
+calls `vpu_unfreeze_video` (0x10870) afterwards. That one does:
 
 ```
-10890:  [группа+0x318] = 0          <- снять признак заморозки
+10890:  [group+0x318] = 0          <- clear the freeze flag
 ...
-108cc:  bl vpu_set_chn_enable(1)    <- включить открытые каналы
+108cc:  bl vpu_set_chn_enable(1)    <- enable the opened channels
 ```
 
-Парная `vpu_freeze_video` (0x10818) ставит `[+0x318] = 1`.
+The paired `vpu_freeze_video` (0x10818) sets `[+0x318] = 1`.
 
-Признак читается в ветке PIC_START обработчика прерывания:
+The flag is read in the PIC_START branch of the interrupt handler:
 
 ```
-129e4:  r3 = [группа+0x318]
+129e4:  r3 = [group+0x318]
 129e8:  cmp r3, #0
-129ec:  bne 129fc           <- заморожено: ПРОПУСТИТЬ обновление
-129f8:  [группа+0x180] = r8 <- текущий индекс буфера (только если не заморожено)
+129ec:  bne 129fc           <- frozen: SKIP the update
+129f8:  [group+0x180] = r8 <- current buffer index (only if not frozen)
 ```
 
-То есть пока `[+0x318]` взведён, текущий индекс буфера не обновляется.
+That is, while `[+0x318]` is set, the current buffer index is not updated.
 
-### Проверено на камере: это НЕ причина
+### Checked on the camera: this is NOT the cause
 
-Порядок стока воспроизведён полностью: `nr=164` после каждого канала,
-затем `nr=107` -> `nr=165` -> `nr=107` перед пуском. Команды проходят без
-ошибок, вход читается верно (1920x1080), печатается «видео разморожено».
+The stock order was reproduced in full: `nr=164` after each channel,
+then `nr=107` -> `nr=165` -> `nr=107` before start. The commands go through without
+errors, the input is read correctly (1920x1080), "video unfrozen" is printed.
 
-**Результат не изменился: PIC_END = 2.**
+**The result did not change: PIC_END = 2.**
 
-Значит заморозка либо снимается и без этих команд, либо не она держит
-кадры. Версия отработана и закрыта, но сами команды оставлены в коде:
-они повторяют порядок стока и ничего не ломают.
+So either the freeze is lifted without these commands too, or it is not what holds
+the frames. The theory has been worked through and closed, but the commands themselves are left in the code:
+they repeat the stock order and break nothing.
 
-Нереализованными из списка остаются `nr=128` (ycmean, 65 раз),
-`nr=185` (ldc_cfg) и `nr=120` (set_frm_ctrl_cfg).
+Unimplemented from the list are still `nr=128` (ycmean, 65 times),
+`nr=185` (ldc_cfg) and `nr=120` (set_frm_ctrl_cfg).
 
-## Запуск в стоковой геометрии 1440p: картина НЕ изменилась
+## Running at the stock 1440p geometry: the picture did NOT change
 
-Проверка версии "мы идём на 1080p, сток на 2560x1440, сравнение нестрогое".
+A test of the theory "we run at 1080p, stock at 2560x1440, the comparison is not strict".
 
-### Как задать геометрию 1440p
+### How to set 1440p geometry
 
-Канал VPSS может быть БОЛЬШЕ входа: VPSS умеет апскейл, и именно так
-работает сток. Вход ISP у него тоже 1920x1080 (сенсор cv2003 больше не
-умеет), а 2560x1440 появляется только на выходе канала 0.
+A VPSS channel can be LARGER than the input: VPSS can upscale, and this is exactly how
+stock works. Its ISP input is also 1920x1080 (the cv2003 sensor cannot do
+more), and 2560x1440 appears only at the output of channel 0.
 
-Но сначала драйвер отвергает `set_chn_attr` с 0x80094003: ёмкость канала
-задана отдельно и по умолчанию 1920x1088. Её выдаёт `vpu_chn_get_capacity`
-(isp.ko 0x7c24) из таблицы в .data, шаг 52 байта на канал.
+But at first the driver rejects `set_chn_attr` with 0x80094003: the channel capacity
+is set separately and is 1920x1088 by default. It is returned by `vpu_chn_get_capacity`
+(isp.ko 0x7c24) from a table in .data, with a step of 52 bytes per channel.
 
-Меняется командой драйвера: **`cap_<канал>_<ширина>_<высота>`**, например
-`echo cap_0_2560_1440 > /proc/driver/vpu`. Соседняя команда для входа —
-`vi_<ширина>_<высота>`. После неё канал поднимается:
+It is changed by a driver command: **`cap_<channel>_<width>_<height>`**, for example
+`echo cap_0_2560_1440 > /proc/driver/vpu`. The neighbouring command for the input is
+`vi_<width>_<height>`. After it the channel comes up:
 
 ```
-VPSS: канал 0 ёмкость 2560x1440
-VPSS: каналу 0 нужно 11302912 Б (11038 КиБ)
--- VPSS: канал 0, 2560x1440 (апскейл) --
+VPSS: channel 0 capacity 2560x1440
+VPSS: channel 0 needs 11302912 B (11038 KiB)
+-- VPSS: channel 0, 2560x1440 (upscale) --
 ```
 
-В пробник добавлен ключ `--chn0 ШxВ` (размер канала 0 независимо от
-входа); кодер при апскейле берёт размер канала, а не входа.
+The `--chn0 WxH` option was added to the probe (channel 0 size independent of the
+input); when upscaling the encoder takes the channel size, not the input size.
 
-### Результат: ничего не изменилось
+### Result: nothing changed
 
-`счётчики в конце удержания: ISPP 538/2 IPF 2/2 overflow 536`
+`counters at end of hold: ISPP 538/2 IPF 2/2 overflow 536`
 
-Те же два завершённых кадра. **Версия о влиянии геометрии опровергнута.**
+The same two completed frames. **The theory that geometry matters is refuted.**
 
-### Польза всё же есть: список расхождений очистился
+### It was still useful: the list of differences got cleaner
 
-Сверка срезов в ОДИНАКОВОЙ геометрии (оба во время потока):
+Comparison of snapshots at the SAME geometry (both during the stream):
 
 | | 1080p | 1440p |
 |---|---|---|
-| всего расхождений | 306 | 293 |
-| после отсева | 92 | 79 |
+| differences in total | 306 | 293 |
+| after filtering | 92 | 79 |
 
-Ушли и совпали: 0x0f08, 0x0f10, 0x1204, 0x1228, 0x127c, 0x12e0, 0x12e8,
-0x1358. Геометрия как класс расхождений закрыта — то, что осталось, уже
-не объясняется разрешением.
+Gone and now matching: 0x0f08, 0x0f10, 0x1204, 0x1228, 0x127c, 0x12e0, 0x12e8,
+0x1358. Geometry as a class of differences is closed — what remains can no longer
+be explained by resolution.
 
-### ГЛАВНОЕ: счётчики входа ОЖИЛИ
+### THE MAIN THING: the input counters CAME ALIVE
 
-В 1080p блок 0x1440..0x1474 был у нас полностью мёртв. В 1440p в первом
-же срезе:
+At 1080p the block 0x1440..0x1474 was completely dead for us. At 1440p, in the very first
+snapshot:
 
-| регистр | сток | мы (1080p) | мы (1440p) |
+| register | stock | us (1080p) | us (1440p) |
 |---|---|---|---|
-| 0x1440 | 0x32 | 0 | **0x3b** тикает |
+| 0x1440 | 0x32 | 0 | **0x3b** ticking |
 | 0x1448 | 0x470 | 0 | **0x38** |
-| 0x1464 | 0x0082ca24 | 5 | **0x0082ca24** совпал |
-| **0x1468** | **0x001fa400** | 0 | **0x001fa400** СОВПАЛ |
+| 0x1464 | 0x0082ca24 | 5 | **0x0082ca24** matches |
+| **0x1468** | **0x001fa400** | 0 | **0x001fa400** MATCHES |
 
-`0x1fa400 = 2073600 = 1920 x 1080` — ровно кадр, в точности как у стока.
+`0x1fa400 = 2073600 = 1920 x 1080` — exactly a frame, just as in stock.
 
-**ISP измеряет кадр ПРАВИЛЬНО.** Через секунду всё обнуляется (сброс), и
-ровно поэтому прежние замеры показывали нули: я ловил регистры уже после
-сброса, а не до.
+**The ISP measures the frame CORRECTLY.** After a second everything is zeroed (reset), and
+that is exactly why earlier measurements showed zeros: I was catching the registers after
+the reset, not before it.
 
-Это окончательно снимает версию "вход не замыкается в кадр": вход
-замыкается, размер измеряется верно. Обнуление — следствие сброса, а
-сброс — следствие незавершённого кадра.
+This finally dismisses the theory "the input does not close into a frame": the input
+does close, the size is measured correctly. The zeroing is a consequence of the reset, and the
+reset is a consequence of an unfinished frame.
 
-## 0x0570 и 0x0574: это БАЛАНС БЕЛОГО, к застреванию кадров отношения нет
+## 0x0570 and 0x0574: this is WHITE BALANCE, unrelated to the frames getting stuck
 
-Разобрано до конца, вопрос закрыт.
+Fully worked out, the question is closed.
 
-Второе место записи этих регистров в стоке — `isp_core_set_awb_gain`
-(0x35474c), хвост по 0x35482c:
+The second place in stock that writes these registers is `isp_core_set_awb_gain`
+(0x35474c), the tail at 0x35482c:
 
 ```
 354824:  orr r1, r1, lr, lsl #16
@@ -5074,339 +5078,339 @@ VPSS: каналу 0 нужно 11302912 Б (11038 КиБ)
 354830:  str r3, [r2, #1396]    @ 0x574
 ```
 
-Функция пакует ЧЕТЫРЕ коэффициента усиления по каналам, по два в слово:
+The function packs FOUR per-channel gain coefficients, two per word:
 `0x570 = g0 | (g1 << 16)`, `0x574 = g2 | (g3 << 16)`.
 
-Формат — 1/512, то есть 512 = усиление 1.000:
+The format is 1/512, that is, 512 = gain 1.000:
 
 | | g0 | g1 | g2 | g3 |
 |---|---|---|---|---|
-| сток | 860 (1.680) | 512 (1.000) | 512 (1.000) | 740 (1.445) |
-| мы | 740 (1.445) | 512 (1.000) | 512 (1.000) | 860 (1.680) |
+| stock | 860 (1.680) | 512 (1.000) | 512 (1.000) | 740 (1.445) |
+| us | 740 (1.445) | 512 (1.000) | 512 (1.000) | 860 (1.680) |
 
-Набор чисел ОДИН И ТОТ ЖЕ, различается только, какой канал получил 1.680,
-а какой 1.445. У стока баланс подстроен под сцену, у нас стоят значения
-по умолчанию из таблицы инициализации.
+The set of numbers is THE SAME, the only difference is which channel got 1.680
+and which 1.445. Stock has the balance tuned to the scene, we have the
+default values from the initialisation table.
 
-**Влияет на ЦВЕТ, на приход кадров — НЕТ.** Как кандидат на причину
-застревания отброшено.
+**Affects COLOUR, the arrival of frames — NO.** Dropped as a candidate for the cause
+of the stall.
 
-### Почему таблица расходилась с живым стоком
+### Why the table differed from the live stock
 
-Наш генератор эмулирует `isp_startup_Ispf_Init`, и там эти регистры
-действительно пишутся (0x356cb8, 0x356cc0). Проверил эмуляцией
-movw/movt: на момент записи r9 = 0x020002e4, lr = 0x035c0200 — **ровно
-то, что в нашей таблице**. Генератор отработал ВЕРНО.
+Our generator emulates `isp_startup_Ispf_Init`, and there these registers
+really are written (0x356cb8, 0x356cc0). I checked by emulating
+movw/movt: at the moment of the write r9 = 0x020002e4, lr = 0x035c0200 — **exactly
+what is in our table**. The generator worked CORRECTLY.
 
-Сток просто перезаписывает их позже, уже из `isp_core_set_awb_gain`.
-Значения при этом устойчивы (пять замеров по 2 с — не меняются) и
-сохраняются после остановки стока: это разовая настройка, а не живое
-состояние автоподстройки.
+Stock simply overwrites them later, from `isp_core_set_awb_gain`.
+The values are stable (five measurements 2 s apart — no change) and
+persist after stock is stopped: it is a one-off setting, not the live
+state of an auto adjustment.
 
-### Гипотеза, которая оказалась неверной
+### A hypothesis that turned out wrong
 
-По виду чисел (512, 740, 860; переставлены местами) я предположил пару
-границ диапазона, «вывернутую наизнанку». Эмуляция стока это опровергла:
-никакого диапазона нет, это независимые коэффициенты каналов.
+From the look of the numbers (512, 740, 860; swapped) I assumed a pair of
+range limits turned "inside out". Emulation of stock refuted this:
+there is no range, these are independent channel coefficients.
 
-### 0x0590 — рядом, но отдельно
+### 0x0590 — nearby, but separate
 
-| | значение |
+| | value |
 |---|---|
-| наша таблица | 0x0000000d |
-| живой сток | 0x0a |
-| мы | 0x06 |
+| our table | 0x0000000d |
+| live stock | 0x0a |
+| us | 0x06 |
 
-Этот регистр драйвер правит САМ в обработчике прерывания (0x26c4:
-`bic #6` затем `orr #2`, то есть ставит биты 1..2 в значение 2).
-Разница между 0x0a и 0x06 — бит 3. Не разобран, но к геометрии кадра
-отношения не имеет.
+The driver modifies this register ITSELF in the interrupt handler (0x26c4:
+`bic #6` then `orr #2`, that is, it sets bits 1..2 to the value 2).
+The difference between 0x0a and 0x06 is bit 3. Not analysed, but it has nothing to do
+with the frame geometry.
 
-## Сверка регистров ISP по Detect input size
+## Comparing ISP registers for Detect input size
 
-### Откуда драйвер берёт это поле (v_seq_show, 0x2b7c..0x2c80)
+### Where the driver takes this field from (v_seq_show, 0x2b7c..0x2c80)
 
-Все четыре числа обоих отчётов вычисляются ПРЯМО В МОМЕНТ ЧТЕНИЯ /proc:
+All four numbers of both reports are computed RIGHT AT THE MOMENT /proc IS READ:
 
-| поле структуры | источник |
+| structure field | source |
 |---|---|
-| +0x2bc | `isp_read(база + 0x1460)` низ слова |
-| +0x2be | `isp_read(база + 0x1464)` / [+0x2bc] |
-| +0x2c4 | `isp_read(база + 0x1460) >> 16` |
-| +0x2c6 | `isp_read(база + 0x1468)` / [+0x2c4] |
-| **+0x2c8** | **`isp_read(база + 0x138)` биты 0..11, +1** |
-| **+0x2ca** | **`isp_read(база + 0x138) >> 16`, +1** |
+| +0x2bc | `isp_read(base + 0x1460)` low half-word |
+| +0x2be | `isp_read(base + 0x1464)` / [+0x2bc] |
+| +0x2c4 | `isp_read(base + 0x1460) >> 16` |
+| +0x2c6 | `isp_read(base + 0x1468)` / [+0x2c4] |
+| **+0x2c8** | **`isp_read(base + 0x138)` bits 0..11, +1** |
+| **+0x2ca** | **`isp_read(base + 0x138) >> 16`, +1** |
 
-Печать: `Detect frame size: [+0x2be] x [+0x2bc]` (оба из блока 0x1460),
-`Detect input size: [+0x2ca] x [+0x2c8]` (**оба из одного регистра 0x138**).
+Printing: `Detect frame size: [+0x2be] x [+0x2bc]` (both from block 0x1460),
+`Detect input size: [+0x2ca] x [+0x2c8]` (**both from one register, 0x138**).
 
-Это исправляет мой прежний разбор: `Detect input size` берётся НЕ из
-блока 0x1440..0x1474, а из регистра геометрии 0x138.
+This corrects my earlier analysis: `Detect input size` is NOT taken from
+the block 0x1440..0x1474 but from the geometry register 0x138.
 
-### ПРОТИВОРЕЧИЕ, которое я не смог объяснить
+### A CONTRADICTION that I could not explain
 
-Регистр 0x138 у нас и у стока ОДИНАКОВ:
+Register 0x138 is THE SAME for us and for stock:
 
-| регистр | сток | мы |
+| register | stock | us |
 |---|---|---|
 | 0x0128 | 00000500 | 00000500 |
 | 0x0130 | 0437077f | 0437077f |
 | **0x0138** | **0437077f** | **0437077f** |
 
-`0x0437077f` даёт ровно (0x77f+1) x (0x437+1) = **1920 x 1080**.
+`0x0437077f` gives exactly (0x77f+1) x (0x437+1) = **1920 x 1080**.
 
-При этом `/proc/driver/isp` печатает у стока `1920x1080`, а у нас `0x0` —
-устойчиво, по восемь чтений подряд с каждой стороны, и у нас даже после
-остановки пробника, когда регистр сохраняет значение.
+Yet `/proc/driver/isp` prints `1920x1080` on stock and `0x0` for us —
+consistently, eight reads in a row on each side, and for us even after
+the probe is stopped, when the register keeps its value.
 
-Проверено и отброшено:
-- база регистров верна: по 0xe8400000 читается ID ревизии 0x5A542093;
-- защитная ветка `isp_read.part.0` (возвращает 0 при базе <= 0x10000000)
-  ни при чём: база ставится через `ioremap` в `isp_driver_init`, то есть
-  при загрузке модуля, и всегда валидна;
-- значение не мерцает: 0x138 читается одинаково много раз подряд.
+Checked and ruled out:
+- the register base is correct: at 0xe8400000 the revision ID 0x5A542093 is read;
+- the guard branch of `isp_read.part.0` (returns 0 when base <= 0x10000000)
+  has nothing to do with it: the base is set via `ioremap` in `isp_driver_init`, that is,
+  when the module is loaded, and is always valid;
+- the value does not flicker: 0x138 reads the same many times in a row.
 
-**Объяснения у меня нет.** Либо драйвер читает другое отображение той же
-области, либо я неверно разобрал раскладку полей. До выяснения опираться
-на счётчики PIC_START/PIC_END, а не на строку Detect input size.
+**I have no explanation.** Either the driver reads another mapping of the same
+area, or I have worked out the field layout wrongly. Until this is cleared up, rely
+on the PIC_START/PIC_END counters, not on the Detect input size line.
 
-### Сверка срезов: 306 расхождений, значимых почти нет
+### Snapshot comparison: 306 differences, almost none significant
 
-Оба среза `ispdump --all` сняты во время потока. После отсева адресов
-буферов, гаммы (0x690..0x890) и таблицы (0xb4c..0xc28) осталось 92.
+Both `ispdump --all` snapshots were taken during the stream. After filtering out buffer
+addresses, gamma (0x690..0x890) and the table (0xb4c..0xc28), 92 remained.
 
-Из них большинство — ЧЕСТНОЕ следствие разной геометрии: сток идёт на
-2560x1440, мы на 1920x1080. Значения масштабируются ровно:
+Most of them are an HONEST consequence of the different geometry: stock runs at
+2560x1440, we at 1920x1080. The values scale exactly:
 
-| регистр | сток | мы | |
+| register | stock | us | |
 |---|---|---|---|
-| 0x0f08 | 2559 | 1919 | ширина-1 |
-| 0x0f10 | 1439 | 1087 | высота-1 |
-| 0x1204 | 1439/2559 | 1087/1919 | высота/ширина |
-| 0x1228 | 320 | 240 | отношение 1.333 |
+| 0x0f08 | 2559 | 1919 | width-1 |
+| 0x0f10 | 1439 | 1087 | height-1 |
+| 0x1204 | 1439/2559 | 1087/1919 | height/width |
+| 0x1228 | 320 | 240 | ratio 1.333 |
 | 0x1358 | 2560/2560 | 1920/1920 | |
 
-Остальное — статистика, которую наполняет железо (0x1258..0x12d8,
-0x1420..0x1474, 0x0604..0x062c): у стока ненулевая, у нас нули, потому
-что кадры не завершаются. Это следствие, не причина.
+The rest is statistics filled by the hardware (0x1258..0x12d8,
+0x1420..0x1474, 0x0604..0x062c): non-zero in stock, zeros for us, because
+frames do not complete. That is a consequence, not a cause.
 
-### Что осталось необъяснённым
+### What remained unexplained
 
-Три регистра есть в нашей таблице и всё равно расходятся — сток
-перезаписывает их после инициализации:
+Three registers are in our table and still differ — stock
+overwrites them after initialisation:
 
-| регистр | таблица | сток | мы |
+| register | table | stock | us |
 |---|---|---|---|
 | 0x0570 | 0x020002e4 | 0x0200035c | 0x020002e4 |
 | 0x0574 | 0x035c0200 | 0x02e40200 | 0x035c0200 |
 | 0x0590 | 0x0000000d | 0x0a | 0x06 |
 
-У 0x0570/0x0574 половинки у стока переставлены относительно таблицы.
+In 0x0570/0x0574 the halves in stock are swapped relative to the table.
 
-Регистры 0x10, 0x14, 0x18, 0x64 у нас заполнены сплошными единицами
-(0x3ffff, 0x1fff, 0x7ffff, 0x7ffff), у стока там избирательные значения
-(0xe002, 0, 0x800, 0x8081). Похоже на накопленные необработанные флаги
-прерываний, но назначение регистров я не подтвердил: `test_dmu` (0x614)
-читает биты 9..10 регистра 0x18 и ждёт значение 3 — и это значение как
-раз у НАС, а не у стока. Вывод делать рано.
+Registers 0x10, 0x14, 0x18, 0x64 are filled with solid ones for us
+(0x3ffff, 0x1fff, 0x7ffff, 0x7ffff), stock has selective values there
+(0xe002, 0, 0x800, 0x8081). It looks like accumulated unhandled interrupt
+flags, but I have not confirmed the purpose of the registers: `test_dmu` (0x614)
+reads bits 9..10 of register 0x18 and expects the value 3 — and that value is exactly
+what WE have, not stock. It is too early to draw a conclusion.
 
-## Кто задаёт число строк приёмнику: НИКТО, и сенсор у нас настроен верно
+## Who sets the number of lines for the receiver: NOBODY, and our sensor is configured correctly
 
-Разобрал по цепочке сверху вниз, с замерами на обоих концах.
+I went down the chain from top to bottom, with measurements at both ends.
 
-### Настройка приёмника геометрии не содержит
+### The receiver setup contains no geometry
 
-У драйвера MIPI ровно ДВЕ команды, больше он ничего не знает
-(всё остальное -> 0x80254007):
+The MIPI driver has exactly TWO commands, it knows nothing else
+(everything else -> 0x80254007):
 
-| команда | обработчик | что задаёт |
+| command | handler | what it sets |
 |---|---|---|
-| 0x40036954 | mipiCtrl_Init (0x1a38c) | число линий (1/2/4) и код скорости |
-| 0x40066955 | mipiWrap_Init (0x1a468) | режимы: WDR, vc id, биты wrap |
+| 0x40036954 | mipiCtrl_Init (0x1a38c) | number of lanes (1/2/4) and rate code |
+| 0x40066955 | mipiWrap_Init (0x1a468) | modes: WDR, vc id, wrap bits |
 
-**Ни в одной нет размера кадра.** Приложение геометрию приёмнику не
-сообщает вовсе: число строк приёмник считает сам, между сигналами начала
-и конца кадра, и кладёт результат в `wrap[0x14]`, откуда его читает
-`mipi_proc_show`. Записи в `wrap[0x14]` во всём модуле нет.
+**Neither contains a frame size.** The application does not tell the receiver the geometry
+at all: the receiver counts the number of lines itself, between the frame start
+and frame end signals, and puts the result into `wrap[0x14]`, from where
+`mipi_proc_show` reads it. There are no writes to `wrap[0x14]` in the whole module.
 
-Наша настройка (`isp_mipi_init` в `isp_sensor.c`) шлёт обе команды с теми
-же значениями, что и сток, и отчёт это подтверждает: lane 1,
+Our setup (`isp_mipi_init` in `isp_sensor.c`) sends both commands with the same
+values as stock, and the report confirms it: lane 1,
 800~999 Mbps.
 
-### Регистры сенсора у нас и у стока СОВПАДАЮТ БАЙТ В БАЙТ
+### Sensor registers for us and for stock MATCH BYTE FOR BYTE
 
-Снято инструментом `snsregs` по I2C, оба замера во время потока:
+Read with the `snsregs` tool over I2C, both measurements during the stream:
 
-| регистр | сток | мы |
+| register | stock | us |
 |---|---|---|
-| 0x3000, 0x3001 | 0x00, 0x00 | то же |
-| 0x3020 / 0x3021 | 0x8c / 0x0a | то же |
-| 0x3022..0x3027 | 00 00 d0 02 00 00 | то же |
-| 0x3140..0x3143 | 01 01 00 00 | то же |
+| 0x3000, 0x3001 | 0x00, 0x00 | same |
+| 0x3020 / 0x3021 | 0x8c / 0x0a | same |
+| 0x3022..0x3027 | 00 00 d0 02 00 00 | same |
+| 0x3140..0x3143 | 01 01 00 00 | same |
 
-Высота: 0x0a8c = 2700 полустрок = **1350 строк** (1080 + 270 гашения),
-одинаково у обоих. Это ровно то число, что сток показывает в
+Height: 0x0a8c = 2700 half-lines = **1350 lines** (1080 + 270 of blanking),
+identical for both. This is exactly the number stock shows in
 `Detect frame size: 6348x1350`.
 
-### ОШИБКА ПРОШЛОГО ЗАМЕРА: мерцание sf heigh — это норма
+### MISTAKE IN THE PREVIOUS MEASUREMENT: flickering sf heigh is normal
 
-В прошлом разборе записано, что `sf heigh` у нас 0 против 1080 у стока,
-и это была главная зацепка. **Вывод неверен.**
+The previous analysis recorded that `sf heigh` is 0 for us against 1080 for stock,
+and that this was the main lead. **The conclusion is wrong.**
 
-Поле мерцает: оно обнуляется между кадрами. Двенадцать чтений подряд:
+The field flickers: it is zeroed between frames. Twelve reads in a row:
 
 ```
-у нас:  1080 0 1080 0 0 0 1080 0 0 0 1080 0
-у стока:1080 0 1080 0 0 0 1080 0 0 0 1080 0
+ours:    1080 0 1080 0 0 0 1080 0 0 0 1080 0
+stock's: 1080 0 1080 0 0 0 1080 0 0 0 1080 0
 ```
 
-Картина ОДИНАКОВАЯ. Я поймал поле в момент нуля и принял это за
-неисправность. Одно чтение `/proc/driver/mipi` о состоянии приёмника
-ничего не говорит — читать надо несколько раз подряд.
+The picture is IDENTICAL. I caught the field at a moment of zero and took that for a
+fault. A single read of `/proc/driver/mipi` says nothing about the state of the
+receiver — it has to be read several times in a row.
 
-### Где расхождение на самом деле
+### Where the difference really is
 
-| | сток | мы |
+| | stock | us |
 |---|---|---|
-| регистры сенсора | одинаковы | одинаковы |
-| MIPI sf heigh | мерцает 1080/0 | мерцает 1080/0 |
-| MIPI темп кадров | 25 к/с | 25 к/с |
-| MIPI ошибки | нет | нет |
+| sensor registers | identical | identical |
+| MIPI sf heigh | flickers 1080/0 | flickers 1080/0 |
+| MIPI frame rate | 25 fps | 25 fps |
+| MIPI errors | none | none |
 | **ISP Detect input size** | **1920x1080** | **0x0** |
-| **ISPP PIC_END** | **840 из 840** | **2 из 913** |
+| **ISPP PIC_END** | **840 of 840** | **2 of 913** |
 
-Сенсор и приёмник MIPI у нас работают ИДЕНТИЧНО стоку. Кадры доходят до
-ISP в полном темпе и без ошибок. Расхождение начинается внутри ISP:
-`Detect input size` у стока 1920x1080, у нас ноль.
+Our sensor and MIPI receiver work IDENTICALLY to stock. Frames reach the
+ISP at full rate and without errors. The divergence starts inside the ISP:
+`Detect input size` is 1920x1080 in stock, zero for us.
 
-Это поле, в отличие от `sf heigh`, у стока держится устойчиво, а у нас
-устойчиво нулевое — проверено многократным чтением.
+This field, unlike `sf heigh`, stays stable in stock, while for us it is
+stably zero — checked by repeated reads.
 
-### Инструмент
+### Tool
 
-`custom/app/src/plat/snsregs.c` (цель `snsregs`) — читает регистры
-cv2003 по I2C (шина /dev/i2c-0, адрес 0x35). Только чтение, безопасен
-поверх стока. Без аргументов печатает набор регистров геометрии и
-синхронизации и пересчитывает высоту из полустрок; с аргументами
-`snsregs 0x3020 16` — произвольный диапазон.
+`custom/app/src/plat/snsregs.c` (target `snsregs`) — reads cv2003
+registers over I2C (bus /dev/i2c-0, address 0x35). Read-only, safe to run
+on top of stock. Without arguments it prints the set of geometry and
+synchronisation registers and recalculates the height from half-lines; with arguments,
+`snsregs 0x3020 16`, an arbitrary range.
 
-## Разметка кадра MIPI: приёмник не насчитывает ВЫСОТУ
+## MIPI frame layout: the receiver does not count up the HEIGHT
 
-Прямое сравнение `/proc/driver/mipi` у нашего пробника и у работающего
-стока, оба замера — во время потока.
+Direct comparison of `/proc/driver/mipi` for our probe and for the working
+stock, both measurements during the stream.
 
-| поле | сток | мы |
+| field | stock | us |
 |---|---|---|
 | sf width | 1920 | 1920 |
 | **sf heigh** | **1080** | **0** |
-| sframe start / end | растут поровну | растут поровну |
+| sframe start / end | grow equally | grow equally |
 | overflow | 0 | 0 |
 | mipi lane | 1 | 1 |
 | Software Data rate | 800~999 Mbps | 800~999 Mbps |
 | sensor input data | yes | yes |
-| все *status / *fatal status | ok | ok |
+| all *status / *fatal status | ok | ok |
 
-**Отчёты совпадают во всём, кроме единственного поля `sf heigh`.**
+**The reports match in everything except a single field, `sf heigh`.**
 
-Поле живое: это биты 16..27 слова `wrap[0x14]`, его заполняет железо
-приёмника во время приёма; записи в `wrap[0x14]` во всём модуле нет
-(разбор `mipi_proc_show`, уже лежит в `doc/disasm/c/mipi_proc_show.c`).
+The field is live: it is bits 16..27 of the word `wrap[0x14]`, filled by the receiver
+hardware during reception; there are no writes to `wrap[0x14]` in the whole module
+(analysis of `mipi_proc_show`, already in `doc/disasm/c/mipi_proc_show.c`).
 
-Приём при этом ЧИСТЫЙ: ни одна из подробных строк ошибок не печатается,
-то есть не взведён ни один бит сводки — ни SOT (нет синхронизации), ни
-CRC/ECC, ни `err match frame start or frame end`, ни `err frame sequence`,
-ни `err match line start or line end`. Приёмник принимает корректные
-строки корректной ширины и не видит конца кадра.
+Reception is CLEAN, however: not one of the detailed error lines is printed,
+that is, not a single summary bit is set — neither SOT (no synchronisation), nor
+CRC/ECC, nor `err match frame start or frame end`, nor `err frame sequence`,
+nor `err match line start or line end`. The receiver accepts correct
+lines of the correct width and does not see the end of the frame.
 
-### Темп кадров сходится, встаёт только завершение
+### The frame rate adds up, only completion stalls
 
-Замер при работающем пробнике, срезы по 2 с:
+Measurement with the probe running, snapshots 2 s apart:
 
 ```
-срез 1: MIPI start=3657 (+51 за 2 с)  ISP START=3419 END=8 OVF=3411
-срез 2: MIPI start=3708 (+51 за 2 с)  ISP START=3470 END=8 OVF=3463
-срез 3: MIPI start=3759 (+51 за 2 с)  ISP START=3521 END=8 OVF=3514
-срез 4: MIPI start=3810 (+52 за 2 с)  ISP START=3573 END=8 OVF=3565
-срез 5: MIPI start=3862 (+51 за 2 с)  ISP START=3624 END=8 OVF=3617
+snap 1:  MIPI start=3657 (+51 in 2 s)   ISP START=3419 END=8 OVF=3411
+snap 2:  MIPI start=3708 (+51 in 2 s)   ISP START=3470 END=8 OVF=3463
+snap 3:  MIPI start=3759 (+51 in 2 s)   ISP START=3521 END=8 OVF=3514
+snap 4:  MIPI start=3810 (+52 in 2 s)   ISP START=3573 END=8 OVF=3565
+snap 5:  MIPI start=3862 (+51 in 2 s)   ISP START=3624 END=8 OVF=3617
 ```
 
-+51 кадр за 2 с = 25,5 к/с, ровно ожидаемый темп. Прирост ISP PIC_START
-точно такой же: кадры доходят ВСЕ. Стоит только PIC_END (8, не растёт).
++51 frames in 2 s = 25.5 fps, exactly the expected rate. The growth of ISP PIC_START
+is exactly the same: ALL frames arrive. Only PIC_END is stuck (8, not growing).
 
-### NPU и JPEG к тракту отношения не имеют
+### NPU and JPEG have nothing to do with the pipeline
 
-Проверено отдельно, потому что сток грузит `nna.ko` и `jpeg.ko`, а в его
-отчёте каналов есть канал 2 формата RGB888 5 к/с, похожий на вход
-детектора.
+Checked separately, because stock loads `nna.ko` and `jpeg.ko`, and its
+channel report has channel 2 in RGB888 format at 5 fps, which looks like the input
+of a detector.
 
-При ЖИВОМ стоке, гоняющем кадры (ISPP 906/905, OVERFLOW 0):
+With stock LIVE and pushing frames (ISPP 906/905, OVERFLOW 0):
 
-- `/proc/driver/nna`: таблица каналов ПУСТА, ни Receive, ни Finish;
-- `/proc/driver/jpeg`: `JPEG STATUS: IDLE`, FINISH/DROP/KICKOFF все 0.
+- `/proc/driver/nna`: the channel table is EMPTY, neither Receive nor Finish;
+- `/proc/driver/jpeg`: `JPEG STATUS: IDLE`, FINISH/DROP/KICKOFF all 0.
 
-То есть эталонный тракт работает полностью без NPU и без JPEG, и их
-отсутствие у нас ни на что не влияет.
+That is, the reference pipeline works fully without NPU and without JPEG, and their
+absence in our case affects nothing.
 
-### ВАЖНО об ошибке в прошлом разборе
+### IMPORTANT: about a mistake in the previous analysis
 
-Раздел выше ("вход не замыкается в кадр") сделан по регистрам 0x1440..0x1474,
-снятым инструментом `ispdetect`, и там я записал, что `Detect input size`
-равен нулю. Это ВЕРНО по факту, но мой вывод "такты строки считаются, а
-ширина не считается" был неполным: `/proc/driver/isp` в тот же момент
-показывал `Detect input size: 1920x1080`, а `ispdetect` — нули.
+The section above ("the input does not close into a frame") is based on registers 0x1440..0x1474,
+read with the `ispdetect` tool, and there I wrote that `Detect input size`
+is zero. That is TRUE as a fact, but my conclusion "line clocks are counted but the
+width is not" was incomplete: `/proc/driver/isp` at the same moment
+showed `Detect input size: 1920x1080`, while `ispdetect` showed zeros.
 
-Причина расхождения не выяснена (вероятно, я читаю не ту базу регистров
-или поля вычисляются иначе, чем я разобрал в `v_seq_show`). Доверять
-следует `/proc/driver/mipi` и `/proc/driver/isp`, а не моему `ispdetect`,
-пока расхождение не разобрано.
+The cause of the discrepancy has not been found (probably I am reading the wrong register base,
+or the fields are computed differently from how I worked it out in `v_seq_show`). One should
+trust `/proc/driver/mipi` and `/proc/driver/isp`, not my `ispdetect`,
+until the discrepancy is sorted out.
 
-Суть находки от этого не меняется и даже уточняется: ширина насчитывается
-(1920), высота — нет (0).
+The essence of the finding does not change and even becomes more precise: the width is counted
+(1920), the height is not (0).
 
-## Почему ISPP не доводит кадр до конца: вход не замыкается в кадр
+## Why ISPP does not finish the frame: the input does not close into a frame
 
-Прямой замер, сравнение живых регистров нашего пробника и работающего стока
-(оба сняты ВО ВРЕМЯ потока, `ispdump --all`).
+A direct measurement, comparing the live registers of our probe and of the working stock
+(both read DURING the stream, `ispdump --all`).
 
-### Блок измерения входа 0x1440..0x1474
+### Input measurement block 0x1440..0x1474
 
-Это не настройка, а ИЗМЕРЕНИЕ: железо само считает, что пришло на вход.
-Регистров 0x1300..0x1500 нет в таблице `isp_regs_stock.h` — их не пишет ни
-сток, ни мы.
+This is not configuration but MEASUREMENT: the hardware itself counts what arrived at the input.
+Registers 0x1300..0x1500 are not in the `isp_regs_stock.h` table — neither stock
+nor we write them.
 
-| регистр | сток | мы | что значит |
+| register | stock | us | meaning |
 |---|---|---|---|
-| 0x1440 | 0x36 | **0** | тикающий счётчик |
-| 0x1448 | 0x55a | **0** | 1370 строк = 1080 + 290 гашения |
-| 0x144c | 0x55a | **0** | то же |
+| 0x1440 | 0x36 | **0** | ticking counter |
+| 0x1448 | 0x55a | **0** | 1370 lines = 1080 + 290 of blanking |
+| 0x144c | 0x55a | **0** | same |
 | 0x1450 | 0x559 | **0** | 1369 |
 | 0x1454 | 0x559 | **0** | 1369 |
-| 0x1458 | 0x006a2c29 | **0** | счётчик тактов |
-| 0x145c | 0x006a2bf2 | **0xffffffff** | счётчик тактов |
-| 0x1460 | 0x078018cd | **0x000018cd** | верх = 0x780 = 1920 (ширина), низ = 6349 тактов на строку |
-| 0x1464 | 0x0082ca24 | **5** | 8571428 тактов |
-| 0x1468 | 0x001fa400 | **0** | **2073600 = 1920 x 1080, ровно кадр** |
+| 0x1458 | 0x006a2c29 | **0** | clock counter |
+| 0x145c | 0x006a2bf2 | **0xffffffff** | clock counter |
+| 0x1460 | 0x078018cd | **0x000018cd** | upper = 0x780 = 1920 (width), lower = 6349 clocks per line |
+| 0x1464 | 0x0082ca24 | **5** | 8571428 clocks |
+| 0x1468 | 0x001fa400 | **0** | **2073600 = 1920 x 1080, exactly a frame** |
 | 0x146c | 0x107f | **0** | |
 | 0x1470 | 0x0068995e | **0** | |
 
-**Решающее наблюдение.** Весь блок у нас мёртв, КРОМЕ одного значения:
-нижнее полуслово 0x1460 = 0x18cd = 6349 тактов на строку — и оно совпало
-со стоком ТОЧНО, до единицы. Верхнее полуслово (ширина 1920) у нас ноль.
+**The decisive observation.** The whole block is dead for us, EXCEPT for one value:
+the lower half-word of 0x1460 = 0x18cd = 6349 clocks per line — and it matched
+stock EXACTLY, to the unit. The upper half-word (width 1920) is zero for us.
 
-Толкование: такты строки железо считает верно, то есть сигнал со стороны
-MIPI до блока доходит и по горизонтали размечен правильно. А вот ширину,
-число строк и размер кадра оно не насчитывает совсем. Кадр на входе не
-замыкается: строки идут, конца кадра нет.
+Interpretation: the hardware counts the line clocks correctly, that is, the signal from the
+MIPI side reaches the block and is marked up correctly horizontally. But the width,
+the number of lines and the frame size it does not count at all. The frame at the input does not
+close: lines keep coming, there is no end of frame.
 
-Это ровно то, чего не хватает для PIC_END, и объясняет всё остальное:
-ISPP стартует кадр, не получает его конца, следующий старт приходит в
-незавершённый кадр -> переполнение -> сброс.
+This is exactly what is missing for PIC_END, and it explains everything else:
+ISPP starts a frame, does not get its end, the next start arrives into an
+unfinished frame -> overflow -> reset.
 
-### Отчёт /proc/driver/isp называет причину прямым текстом
+### The /proc/driver/isp report names the cause in plain words
 
-Разбор блока печати причин (isp.ko 0x3048..0x30d8):
+Analysis of the block that prints the causes (isp.ko 0x3048..0x30d8):
 
-| строка отчёта | поле |
+| report line | field |
 |---|---|
 | ISP Soft Reset Total Count | +0x35c |
 | **Vi Overflow Count** | **+0xc4c** |
@@ -5414,15 +5418,15 @@ ISPP стартует кадр, не получает его конца, сле�
 | Pipeline not complished | +0xc54 |
 | Proc Command Triggered | +0xc58 |
 
-Замер у нас: `Vi Overflow 1709`, все остальные причины — НОЛЬ. То есть
-сбрасывает нас исключительно переполнение входа, а не конфликт конвейера
-и не незавершённость.
+Our measurement: `Vi Overflow 1709`, all other causes are ZERO. That is,
+we are being reset exclusively by input overflow, not by a pipeline conflict
+and not by incompleteness.
 
-### Карта битов прерывания ISP (handle_isp_interrupt 0x1f28)
+### ISP interrupt bit map (handle_isp_interrupt 0x1f28)
 
-Прерывание читается из регистра `[база ISP + 4]`, разбирается по битам:
+The interrupt is read from register `[ISP base + 4]` and decoded bit by bit:
 
-| бит | ветка | счётчики (тек./TOTAL) | что делает |
+| bit | branch | counters (cur./TOTAL) | what it does |
 |---|---|---|---|
 | 0x1 | 0x2048 | +0x284 / +0x338 | |
 | 0x2 | 0x20f4 | +0x28c / +0x340 | |
@@ -5432,67 +5436,67 @@ ISPP стартует кадр, не получает его конца, сле�
 | 0x10000 | 0x22b0 | | switch_buff_in_vigen_mode |
 | **0x20000** | **0x1f84** | **+0x290 / +0x344** | **-> vpu_hook_interrupt** |
 
-Ветка переполнения (0x2468): при `[+0xb9c]==0` и `[+0xba0]==1` инкрементирует
-`Vi Overflow Count`, затем по биту 0 маски `[+0xc48]` либо зовёт
-`vpu_hook_reset` (0x24bc), либо просто выходит.
+The overflow branch (0x2468): when `[+0xb9c]==0` and `[+0xba0]==1` it increments
+`Vi Overflow Count`, then, depending on bit 0 of mask `[+0xc48]`, either calls
+`vpu_hook_reset` (0x24bc) or simply exits.
 
-### Что ещё расходится в живых регистрах
+### What else differs in the live registers
 
-Из 303 расхождений 30 — адреса буферов (разная память, норма). Из остальных
-почти все объяснимы: гамма 0x690..0x890 и таблица 0xb4c..0xc28 — просто
-разные наборы коэффициентов; 0x1204/0x120c — сток на 2560x1440, мы на
+Of 303 differences, 30 are buffer addresses (different memory, normal). Of the rest,
+almost all are explainable: gamma 0x690..0x890 and the table 0xb4c..0xc28 are simply
+different sets of coefficients; 0x1204/0x120c — stock is at 2560x1440, we at
 1920x1080.
 
-Три регистра ЕСТЬ в нашей таблице и всё равно расходятся — сток
-перезаписывает их после начальной инициализации:
+Three registers ARE in our table and still differ — stock
+overwrites them after the initial setup:
 
-| регистр | таблица | сток живой | мы живые |
+| register | table | stock live | us live |
 |---|---|---|---|
 | 0x0570 | 0x020002e4 | 0x0200035c | 0x020002e4 |
 | 0x0574 | 0x035c0200 | 0x02e40200 | 0x035c0200 |
 | 0x0590 | 0x0000000d | 0x0a | 0x06 |
 
-У 0x0570/0x0574 половинки у стока ПЕРЕСТАВЛЕНЫ относительно таблицы.
-Поле 0x590 драйвер правит сам в обработчике прерывания (0x26c4:
+In 0x0570/0x0574 the halves in stock are SWAPPED relative to the table.
+Field 0x590 is modified by the driver itself in the interrupt handler (0x26c4:
 `bic #6` / `orr #2`).
 
-Регистр 0x30: у стока взведены биты 21 и 22, у нас нет (0x00fedf83 против
-0x009edf83). В таблице его нет; драйвер эти биты только проверяет
+Register 0x30: stock has bits 21 and 22 set, we do not (0x00fedf83 against
+0x009edf83). It is not in the table; the driver only checks these bits
 (0x331c, 0x3348).
 
-### Инструмент
+### Tool
 
-`custom/app/src/plat/ispdetect.c` (цель `ispdetect`) — читает блок
-0x1440..0x1474 в цикле, пока поток идёт, и пересчитывает их в "детект
-ШхВ" по формуле из `v_seq_show`. Только чтение, безопасен поверх стока.
+`custom/app/src/plat/ispdetect.c` (target `ispdetect`) — reads the block
+0x1440..0x1474 in a loop while the stream is running and converts them into "detect
+WxH" by the formula from `v_seq_show`. Read-only, safe to run on top of stock.
 
-ВАЖНО о порядке замера: снимать надо строго во время удержания потока.
-После завершения пробника регистры обнуляются, и срез выглядит так же,
-как в покое, — я на этом один раз ошибся и снял бесполезный срез.
+IMPORTANT about the order of measuring: take it strictly while the stream is being held.
+After the probe finishes the registers are zeroed, and the snapshot looks the same
+as at rest — I got this wrong once and took a useless snapshot.
 
-## Число буферов канала: на остановку НЕ влияет (проверено замером)
+## Number of channel buffers: does NOT affect the stop (verified by measurement)
 
-Версия была такая: у стока на канале 0 один буфер DATA, у нас два, и кадры
-встают как раз после второго — значит ломается переключение буферов.
+The theory was: stock has one DATA buffer on channel 0, we have two, and the frames
+stall right after the second — so buffer switching is what breaks.
 
-**Версия опровергнута.** Число буферов задаётся командой драйвера
-`buf_<канал>_<число>` в `/proc/driver/vpu` (разбор: `vpu_parse_cmdline` 0x8104 ->
-`vpu_chn_set_buf_num` 0xceec; ноль приводится к 1, больше 10 — к 10; при уже
-запущенном тракте, то есть `[obj+16] != 0`, команда отвечает 0x80094001).
+**The theory is refuted.** The number of buffers is set by the driver command
+`buf_<channel>_<number>` in `/proc/driver/vpu` (analysis: `vpu_parse_cmdline` 0x8104 ->
+`vpu_chn_set_buf_num` 0xceec; zero is turned into 1, more than 10 into 10; with the
+pipeline already running, that is `[obj+16] != 0`, the command answers 0x80094001).
 
-Команда действительно действует — это видно по расходу памяти канала 0:
+The command really does take effect — this is visible from the memory use of channel 0:
 
-| буферов | память канала 0 |
+| buffers | channel 0 memory |
 |---|---|
-| 1 | 3,2 МиБ |
-| 2 | 6,3 МиБ |
-| 3 | 9,3 МиБ |
-| 4 | 12,4 МиБ |
-| 8 | 24,6 МиБ — `mmb alloc failed, Out of memory` |
+| 1 | 3.2 MiB |
+| 2 | 6.3 MiB |
+| 3 | 9.3 MiB |
+| 4 | 12.4 MiB |
+| 8 | 24.6 MiB — `mmb alloc failed, Out of memory` |
 
-Пять запусков подряд, по 12 с удержания каждый:
+Five runs in a row, holding 12 s each:
 
-| запуск | буферов | PIC_START | PIC_END | прирост START | прирост END |
+| run | buffers | PIC_START | PIC_END | START growth | END growth |
 |---|---|---|---|---|---|
 | 1 | 2 | 331 | 2 | 331 | **2** |
 | 2 | 1 | 671 | 4 | 340 | **2** |
@@ -5500,209 +5504,209 @@ ISPP стартует кадр, не получает его конца, сле�
 | 4 | 4 | 1379 | 8 | 350 | **2** |
 | 5 | 2 | 1717 | 10 | 338 | **2** |
 
-**Ровно два завершённых кадра за запуск при любом числе буферов.** Забрано
-кадров приложением — ноль во всех пяти случаях.
+**Exactly two completed frames per run with any number of buffers.** Frames taken
+by the application — zero in all five cases.
 
-ЛОВУШКА, в которую я чуть не попал повторно: счётчики ISP сквозные за время
-жизни модуля и между запусками пробника НЕ обнуляются. По абсолютным значениям
-(2, 4, 6, 8) складывается убедительное ложное правило «PIC_END = 2 x число
-буферов»; пятый замер с двумя буферами дал 10, а не 2, и правило рассыпалось.
-Сравнивать можно только ПРИРОСТЫ. Это ровно та же ловушка, что описана в
-разделе о счётчиках ISP.
+A TRAP I almost fell into again: the ISP counters run cumulatively over the
+lifetime of the module and are NOT zeroed between probe runs. From the absolute values
+(2, 4, 6, 8) a convincing false rule emerges, "PIC_END = 2 x number of
+buffers"; the fifth measurement with two buffers gave 10, not 2, and the rule fell apart.
+Only the INCREMENTS can be compared. This is exactly the trap described in the
+section on ISP counters.
 
-### Что при этом удалось разобрать по существу
+### What was nevertheless worked out in substance
 
-Переключение буферов вывода (`vpu_hook_interrupt`, ветка PIC_START):
+Switching of output buffers (`vpu_hook_interrupt`, PIC_START branch):
 
 ```
-12914:  r9 = [группа+0x180]      <- текущий индекс
-12918:  sl = [группа+0x188]      <- всего буферов
+12914:  r9 = [group+0x180]       <- current index
+12918:  sl = [group+0x188]       <- total buffers
 1292c:  r0 = r1 + 1
-12934:  bl __aeabi_uidivmod      <- r1 = (r1 + 1) % всего
+12934:  bl __aeabi_uidivmod      <- r1 = (r1 + 1) % total
 12938:  r3 = r1 + 10
-1293c:  r3 = [группа + r3*4]     <- счётчик ссылок буфера
-12944:  bgt 12924                <- занят: пробуем следующий
-12924:  cmp r9, r1               <- обошли круг?
-12928:  beq 12b68                <- ДА: свободных нет
+1293c:  r3 = [group + r3*4]      <- buffer reference count
+12944:  bgt 12924                <- busy: try the next one
+12924:  cmp r9, r1               <- gone full circle?
+12928:  beq 12b68                <- YES: none are free
 ...
 129fc:  r9 = r9 + 5
-12a08:  r2 = [группа + r9*16]    <- физадрес выбранного буфера
-12a0c:  bl vpu_set_chn_output    <- ставим его под следующий кадр
+12a08:  r2 = [group + r9*16]     <- physical address of the chosen buffer
+12a0c:  bl vpu_set_chn_output    <- set it up for the next frame
 ```
 
-Свободен буфер или нет, решает `vpu_check_idle` (0x160c4) — тонкая обёртка над
-`media_object_is_buf_used`: буфер освобождается, только когда его отпустил
-ПОТРЕБИТЕЛЬ.
+Whether a buffer is free is decided by `vpu_check_idle` (0x160c4) — a thin wrapper around
+`media_object_is_buf_used`: a buffer is released only when the
+CONSUMER has let it go.
 
-Ветка «свободных нет» (0x12b68) при открытом канале (`[группа+0x4e4] == 1`,
-флаг ставит `vpu_open_chn` 0xefac, снимает `vpu_close_chn` 0xf29c):
+The "none free" branch (0x12b68) with the channel open (`[group+0x4e4] == 1`,
+the flag is set by `vpu_open_chn` 0xefac and cleared by `vpu_close_chn` 0xf29c):
 
 ```
-12b80:  [группа+0x288] = 1            <- признак "встали из-за буферов"
-12b8c:  bl vpu_set_chn_enable(r2=0)   <- ВЫКЛЮЧАЕТ канал
-12b98:  [группа+0x508] += 1           <- счётчик таких остановок
-12bc8:  bl fhk_mtrace                 <- событие в трассу
+12b80:  [group+0x288] = 1             <- flag "stopped because of buffers"
+12b8c:  bl vpu_set_chn_enable(r2=0)   <- DISABLES the channel
+12b98:  [group+0x508] += 1            <- count of such stops
+12bc8:  bl fhk_mtrace                 <- event into the trace
 ```
 
-Этого у нас не происходит: замер показывает, что останавливаемся мы не здесь.
-Буферы свободны, канал не выключается — кадр просто не завершается.
+This does not happen for us: the measurement shows that this is not where we stop.
+The buffers are free, the channel is not disabled — the frame simply does not complete.
 
-## Условие сброса: разобрано полностью
+## The reset condition: fully worked out
 
-`isp_driver_reset_pre` сама условия НЕ содержит — это одна из операций
-диспетчера `isp_hook_reset` (isp.ko 0x1d80), который выбирает по коду в r0:
+`isp_driver_reset_pre` itself does NOT contain the condition — it is one of the operations
+of the `isp_hook_reset` dispatcher (isp.ko 0x1d80), which chooses by the code in r0:
 
-| r0 | что делает |
+| r0 | what it does |
 |---|---|
-| 0 | `isp_driver_reset` (или `isp_driver_reset_reconfig_reg`, если `[+0xc44]` != 0) |
+| 0 | `isp_driver_reset` (or `isp_driver_reset_reconfig_reg` if `[+0xc44]` != 0) |
 | 1 | `isp_driver_reset_post` |
-| 2 | `isp_driver_reset_pre` — только при `[+0xc44] == 0` |
-| иное | возврат `0x80084007` |
+| 2 | `isp_driver_reset_pre` — only when `[+0xc44] == 0` |
+| other | returns `0x80084007` |
 
-Зовёт его `vpu_hw_reset` (точнее её хвост, который Ghidra выделила как
-`vpu_hw_reset_clr`) ровно одной последовательностью: `reset_pre` (код 2) ->
-`vpu_loopbuf_reset_pre` -> `isp_driver_reset` (код 0) -> `vpu_loopbuf_reset`
--> восстановление ~364 регистров из теневой копии -> снятие `[+0xf64]` ->
-`reset_post` (код 1). Это просто процедура сброса, решение принимается выше.
+It is called by `vpu_hw_reset` (more precisely its tail, which Ghidra split out as
+`vpu_hw_reset_clr`) in exactly one sequence: `reset_pre` (code 2) ->
+`vpu_loopbuf_reset_pre` -> `isp_driver_reset` (code 0) -> `vpu_loopbuf_reset`
+-> restoring ~364 registers from the shadow copy -> clearing `[+0xf64]` ->
+`reset_post` (code 1). This is just the reset procedure, the decision is made higher up.
 
-**Настоящее условие — в ветке PIC_START обработчика `vpu_hook_interrupt`:**
+**The real condition is in the PIC_START branch of the `vpu_hook_interrupt` handler:**
 
 ```
-126c8:  r3 = объект + 0x3000
-126cc:  r3 = [r3 + 0xf64]     <- признак "VPU занят"
+126c8:  r3 = object + 0x3000
+126cc:  r3 = [r3 + 0xf64]     <- "VPU busy" flag
 126d0:  cmp r3, #0
-126d4:  beq 126e4             -> свободен: обычный путь, запуск кадра
-126d8:  r3 = [r4 + 0x5a4]     <- r4 = группа ([глобаль+0x104])
+126d4:  beq 126e4             -> free: the usual path, frame start
+126d8:  r3 = [r4 + 0x5a4]     <- r4 = group ([global+0x104])
 126dc:  cmp r3, #0
 126e0:  bne 127b4
-126e4:  ... обычный путь ...
+126e4:  ... usual path ...
 127b4:  r3 = [r4 + 0x5ac]
 127b8:  cmp r3, #0
-127bc:  beq 126e4             -> всё равно обычный путь
-127c0:  bl vpu_hw_reset       <- СБРОС
+127bc:  beq 126e4             -> the usual path anyway
+127c0:  bl vpu_hw_reset       <- RESET
 ```
 
-То есть сброс наступает, когда приходит новый кадр, а **предыдущий ещё не
-завершён** (`[+0xf64]` взведён) и при этом оба поля группы ненулевые.
+That is, a reset happens when a new frame arrives while **the previous one has not yet
+completed** (`[+0xf64]` is set) and both group fields are non-zero.
 
-Ветка PIC_END (0x127f4) на входе не имеет НИ ОДНОЙ проверки: она
-безусловно снимает `[+0xf64]` (0x1287c) и инкрементирует `PIC_END_IRQ_CNT`
-(0x12884). Значит если PIC_END приходит, признак снимается всегда.
+The PIC_END branch (0x127f4) has NOT A SINGLE check at its entry: it
+unconditionally clears `[+0xf64]` (0x1287c) and increments `PIC_END_IRQ_CNT`
+(0x12884). So if PIC_END arrives, the flag is always cleared.
 
-**Вывод строгий: у нас PIC_END просто не приходит с третьего кадра.** Это
-прерывание от железа, а не решение драйвера, и сброс — следствие, а не
-причина. Счётчики ISP это подтверждают:
+**The conclusion is strict: PIC_END simply does not arrive for us from the third frame on.** It is
+a hardware interrupt, not a driver decision, and the reset is a consequence, not a
+cause. The ISP counters confirm this:
 
-| счётчик | сток | мы |
+| counter | stock | us |
 |---|---|---|
 | ISPP PIC_START Total | 542 | 3199 |
 | ISPP PIC_END Total | 541 | **6** |
 | ISPP OVERFLOW Total | 0 | 3193 |
 
-Кадры стартуют и не завершаются; каждый незавершённый даёт переполнение.
+Frames start and do not complete; each unfinished one gives an overflow.
 
-Осторожно с полем `Detect frame size` в `/proc/driver/isp`: у нас оно
-показывает `6348x1350` при заданных 1920x1080, и это выглядит как явная
-поломка. Но у СТОКА оно точно такое же, `6348x1350`. Это не размер кадра
-(похоже на счёт тактов или сырых отсчётов MIPI), и признаком неисправности
-не является.
+Be careful with the `Detect frame size` field in `/proc/driver/isp`: for us it
+shows `6348x1350` with 1920x1080 set, and this looks like obvious
+breakage. But in STOCK it is exactly the same, `6348x1350`. It is not the frame size
+(it looks like a count of clocks or raw MIPI samples), and it is not a sign
+of a fault.
 
-Поля `[группа+0x5a4]` и `[группа+0x5ac]` в isp.ko только читаются, записей
-нет ни одной — как и у `[+0xf68]`. `+0x5a4` читают также `vpu_get_fps`,
+The fields `[group+0x5a4]` and `[group+0x5ac]` are only read in isp.ko, there is
+not a single write — as with `[+0xf68]`. `+0x5a4` is also read by `vpu_get_fps`,
 `vpu_get_cpy_data`, `vpu_get_bgm_data`, `vpu_set_chn_gosd`,
-`vpu_query_ext_bufsize`, причём там база считается как `r2 + 0x760*канал`,
-то есть это поле КАНАЛА; в обработчике прерывания берётся канал 0.
+`vpu_query_ext_bufsize`, and there the base is computed as `r2 + 0x760*channel`,
+that is, it is a CHANNEL field; the interrupt handler takes channel 0.
 
-## Между MIPI и ISP НИЧЕГО НЕТ, и разрыва там тоже нет
+## There is NOTHING between MIPI and ISP, and there is no break there either
 
-Вопрос был: какой блок стоит между приёмником MIPI и входом ISP и чем его
-настройка отличается от стоковой. Ответ: такого блока нет вовсе.
+The question was: what block stands between the MIPI receiver and the ISP input, and how does its
+configuration differ from stock. The answer: there is no such block at all.
 
-### Карта отображений
+### Mapping layout
 
-`mipi_driver_init` (isp.ko 0x19a3c) отображает ровно четыре блока, и адреса
-видны прямо в коде:
+`mipi_driver_init` (isp.ko 0x19a3c) maps exactly four blocks, and the addresses
+are visible right in the code:
 
-| адрес | размер | поле | что это |
+| address | size | field | what it is |
 |---|---|---|---|
-| `0xf1100000` | `0x200` | `[+0x18]` | контроллер MIPI (ошибки, число линий) |
-| `0xf1000000` | `0x40` | `[+0x30]` | wrap: геометрия принятого кадра |
-| `0xf1700000` | `0x200` | `[+0x00]` | регистр `0x28` — код скорости передачи |
-| `0xf0000000` | `0x3000` | `[+0x48]` | состояние, только для отчёта и выгрузки |
+| `0xf1100000` | `0x200` | `[+0x18]` | MIPI controller (errors, number of lanes) |
+| `0xf1000000` | `0x40` | `[+0x30]` | wrap: geometry of the received frame |
+| `0xf1700000` | `0x200` | `[+0x00]` | register `0x28` — transfer rate code |
+| `0xf0000000` | `0x3000` | `[+0x48]` | state, only for the report and the dump |
 
-Сверено с прологом `mipi_proc_show` (0x19c20): `sf width`/`sf heigh` читаются
-из `[+0x30]`, то есть `0xf1000000 + 0x14`; число линий из `[+0x18] + 4`; код
-скорости из `[+0x00] + 0x28`. Блок `0xf0000000` в тракте не участвует — к нему
-обращаются только `mipi_proc_show` и `mipi_driver_exit`.
+Checked against the prologue of `mipi_proc_show` (0x19c20): `sf width`/`sf heigh` are read
+from `[+0x30]`, that is `0xf1000000 + 0x14`; the number of lanes from `[+0x18] + 4`; the rate
+code from `[+0x00] + 0x28`. Block `0xf0000000` takes no part in the pipeline — only
+`mipi_proc_show` and `mipi_driver_exit` access it.
 
-Регистры ISP лежат отдельно, по `0xe8400000` (`isp_driver_init` 0xb1c, размер
-`0x100000`). Третьего блока между `0xf1xxxxxx` и `0xe8400000` драйвер не знает:
-поток идёт из приёмника прямо в ISP.
+The ISP registers are separate, at `0xe8400000` (`isp_driver_init` 0xb1c, size
+`0x100000`). The driver knows no third block between `0xf1xxxxxx` and `0xe8400000`:
+the stream goes from the receiver straight into the ISP.
 
-### Прошлый вывод о разрыве СНЯТ
+### The earlier conclusion about a break is WITHDRAWN
 
-Выше в этом файле записано, что кадр до ISP не доходит. **Это неверно.** Вывод
-был сделан сравнением мгновенных счётчиков пикселей ISP с накопительным
-`sf heigh` — та же ловушка «мгновенное против накопительного», что уже дважды
-попадалась в этом проекте. Прямой замер опровергает:
+Above in this file it is written that the frame does not reach the ISP. **This is wrong.** The conclusion
+was drawn by comparing the instantaneous ISP pixel counters with the accumulated
+`sf heigh` — the same "instantaneous vs accumulated" trap that has already been
+hit twice in this project. A direct measurement refutes it:
 
 ```
-приёмник MIPI:  sframe end        1042
-ISP:            PIC_START Total   1042     <- один в один
+MIPI receiver:  sframe end        1042
+ISP:            PIC_START Total   1042     <- one to one
                 PIC_END   Total      2
                 OVERFLOW  Total   1040
 ```
 
-Совпадение точное: каждый кадр, вышедший из приёмника, доходит до ISP и
-запускает обработку.
+The match is exact: every frame that left the receiver reaches the ISP and
+starts processing.
 
-### Приёмник исправен полностью
+### The receiver is fully in order
 
-Замер в динамике, пока поток заведомо идёт:
+Measured over time, while the stream is definitely running:
 
-- `sframe end` 622 → 647 за секунду = ровно 25 кадров/с, как задано
-- `overflow: 0` — переполнений приёма нет
-- `sf width 1920`, `sf heigh 1080` — размер верный
-- все статусы `mipi ctrl status`: `ok`
+- `sframe end` 622 → 647 per second = exactly 25 fps, as configured
+- `overflow: 0` — no receive overflows
+- `sf width 1920`, `sf heigh 1080` — the size is correct
+- all `mipi ctrl status` statuses: `ok`
 
-### Что остаётся необъяснённым
+### What remains unexplained
 
-В тот же момент, при идущем потоке, счётчики измерения входа ISP пусты:
+At the same moment, with the stream running, the ISP input measurement counters are empty:
 
-| регистр | сток | мы |
+| register | stock | us |
 |---|---|---|
-| `0x1460` такты\|активных | 6348\|**1920** | 6348\|**0** |
-| `0x1464` пикселей кадра | 8 571 427 | **5** |
-| `0x1468` пикселей входа | 2 073 600 | **0** |
+| `0x1460` clocks\|active | 6348\|**1920** | 6348\|**0** |
+| `0x1464` pixels per frame | 8 571 427 | **5** |
+| `0x1468` input pixels | 2 073 600 | **0** |
 
-ISP кадр **получает** и запускается на нём, но собственный блок измерения входа
-не насчитывает ни одного активного пикселя. Запуск есть, данных нет — отсюда
-переполнение на 1040 кадрах из 1042.
+The ISP **does receive** the frame and starts on it, but its own input measurement block
+does not count a single active pixel. There is a start, there is no data — hence
+the overflow on 1040 frames out of 1042.
 
-Искать дальше надо не между MIPI и ISP, а **внутри входного блока ISP**: что
-разрешает ему принимать пиксели после того, как кадр начат.
+The search should continue not between MIPI and ISP but **inside the ISP input block**: what
+allows it to accept pixels after the frame has started.
 
-## РЕШЕНО: что разрешает ISP принимать пиксели
+## SOLVED: what allows the ISP to accept pixels
 
-Одиннадцать регистров, которых мы не задавали **вовсе** — ни таблицей, ни
-геометрией. С ними конвейер пошёл: 486 кадров вместо нуля, переполнений ноль.
+Eleven registers that we did not set **at all** — neither by the table nor by
+geometry. With them the pipeline started: 486 frames instead of zero, zero overflows.
 
-### Как найдены
+### How they were found
 
-Сверкой срезов, с обязательной проверкой на стабильность. Срез стока снят
-дважды, и настройкой считались только те регистры, которые **совпадают в обоих
-срезах** (плавающие — результат измерения, писать их бессмысленно).
+By comparing snapshots, with a mandatory stability check. The stock snapshot was taken
+twice, and only the registers that **match in both
+snapshots** were considered configuration (floating ones are measurement results, writing them is pointless).
 
-Эта проверка здесь не формальность. Соседние `0x1434` и `0x1438` выглядели
-точно так же — сток ненулевой, мы в нуле, — но между срезами они плавают
-(`0x017b` → `0x0167`, `0x0177` → `0x0163`), то есть измеряются железом. Без
-проверки я бы потратил заход на их запись.
+This check is not a formality here. The neighbouring `0x1434` and `0x1438` looked
+exactly the same — non-zero in stock, zero for us — but between snapshots they float
+(`0x017b` → `0x0167`, `0x0177` → `0x0163`), that is, they are measured by the hardware. Without
+the check I would have spent an attempt on writing them.
 
-Из 3150 стабильных регистров с нашим срезом расходятся 253; после отсева
-адресов буферов и таблиц гамма-коррекции осталось 42, из них ровно 11 таких,
-где сток задаёт значение, а у нас ноль.
+Of 3150 stable registers, 253 differ from our snapshot; after filtering out
+buffer addresses and gamma correction tables 42 remained, of which exactly 11 are those
+where stock sets a value and we have zero.
 
-### Сами регистры
+### The registers themselves
 
 ```c
 { 0x02a4, 0x0000000f },
@@ -5718,328 +5722,328 @@ ISP кадр **получает** и запускается на нём, но с
 { 0x062c, 0x000006d9 },
 ```
 
-Блоки `0x604..0x614` и `0x624..0x62c` попарно совпадают — как пары
-`REG_LINE_*`. Значения сняты с живого стока на 1920×1080; что они означают, не
-разобрано: в `Ispp_Init` и `Ispf_Init` их нет, по константам в стоковом
-приложении не находятся, видимо вычисляются по ходу. Поэтому для другого
-разрешения их придётся снимать заново.
+Blocks `0x604..0x614` and `0x624..0x62c` match pairwise — like the
+`REG_LINE_*` pairs. The values were taken from a live stock at 1920×1080; what they mean has not been
+worked out: they are not in `Ispp_Init` and `Ispf_Init`, they cannot be found by constants in the stock
+application, apparently they are computed on the fly. So for a different
+resolution they will have to be captured again.
 
-### Результат
+### Result
 
-| | было | стало |
+| | before | after |
 |---|---|---|
-| забрано кадров | 0 | **486** |
+| frames taken | 0 | **486** |
 | ISPP PIC_START/END | 548/**2** | 535/**535** |
 | IPF PIC_START/END | 2/2 | 535/535 |
 | ISPP OVERFLOW | 546 | **0** |
-| сбросов | 546 | **0** |
+| resets | 546 | **0** |
 
-Счётчики входа ISP совпали со стоком до бита:
+The ISP input counters matched stock to the bit:
 
-| регистр | сток | мы теперь |
+| register | stock | us now |
 |---|---|---|
-| `0x1460` такты\|активных | 6348\|1920 | **6348\|1920** |
-| `0x1464` пикселей кадра | 8 571 427 | **8 571 427** |
-| `0x1468` пикселей входа | 2 073 600 | **2 073 600** |
+| `0x1460` clocks\|active | 6348\|1920 | **6348\|1920** |
+| `0x1464` pixels per frame | 8 571 427 | **8 571 427** |
+| `0x1468` input pixels | 2 073 600 | **2 073 600** |
 
 `Detect frame size: 6348x1350`, `Detect input size: 1920x1080`,
-`Vi Overflow Count: 0` — всё как у стока.
+`Vi Overflow Count: 0` — everything as in stock.
 
-### Причинность доказана
+### Causality is proven
 
-Добавлен ключ `--no-extra-regs`. Без этих регистров картина возвращается
-ровно к прежней: 0 кадров, `ISPP 548/2`, 546 переполнений, 546 сбросов.
-То есть дело именно в них, а не в попутных изменениях.
+Added the `--no-extra-regs` option. Without these registers the picture returns
+exactly to the earlier one: 0 frames, `ISPP 548/2`, 546 overflows, 546 resets.
+That is, it is precisely them, not incidental changes.
 
-## Снимок кадра: буфер содержит данные, тракт совпадает со стоком
+## Frame snapshot: the buffer contains data, the pipeline matches stock
 
-Кадр снят из буфера канала 0 и сверен с кадром работающего стока.
+A frame was taken from the channel 0 buffer and compared with a frame from the working stock.
 
-### Раскладка ответа GetChnFrame (nr=112) была угадана неверно
+### The layout of the GetChnFrame (nr=112) response had been guessed wrongly
 
-Прежние поля давали мусор: «первый кадр: 2732384256x3059847168, адрес 0x5a0».
-В «ширине» оказывался физический адрес буфера `0xa2dce000`, «индексом» выходило
-1440. Настоящая раскладка снята декомпиляцией `vpu_get_chn_frame` (0xfa10):
+The earlier fields gave garbage: "first frame: 2732384256x3059847168, address 0x5a0".
+The "width" turned out to be the buffer physical address `0xa2dce000`, and the "index" came out as
+1440. The real layout was obtained by decompiling `vpu_get_chn_frame` (0xfa10):
 
-| слово | что лежит | источник в драйвере |
+| word | what it holds | source in the driver |
 |---|---|---|
-| `[0x18]` | **индекс буфера** | `[канал+0x2cc]`, его берёт `vpu_lock_buf_with_idx` |
-| `[3]`, `[4]` | ширина, высота | `[канал+0x1e8]`, `[+0x1ec]` |
-| `[6]`,`[7]`,`[8]` | плоскость 0: адрес + две добавки | `0x2ec`, `0x2f0`, `0x2f4` |
-| `[9]`,`[10]`,`[11]` | плоскость 1 | `0x2fc`, `0x300`, `0x304` |
-| `[12]`,`[13]`,`[14]` | плоскость 2 | `0x30c`, `0x310`, `0x314` |
-| `[2]` | **не индекс**, а число плоскостей | 4 при формате 5, иначе 1 |
-| `[0x12]` | код формата | `[канал+0x274]` |
+| `[0x18]` | **buffer index** | `[channel+0x2cc]`, taken by `vpu_lock_buf_with_idx` |
+| `[3]`, `[4]` | width, height | `[channel+0x1e8]`, `[+0x1ec]` |
+| `[6]`,`[7]`,`[8]` | plane 0: address + two addends | `0x2ec`, `0x2f0`, `0x2f4` |
+| `[9]`,`[10]`,`[11]` | plane 1 | `0x2fc`, `0x300`, `0x304` |
+| `[12]`,`[13]`,`[14]` | plane 2 | `0x30c`, `0x310`, `0x314` |
+| `[2]` | **not the index** but the number of planes | 4 for format 5, otherwise 1 |
+| `[0x12]` | format code | `[channel+0x274]` |
 
-После правки: `первый кадр: 2560x1440, буфер 1, Y 0xa2dce000, UV 0xa3152000,
-плоскостей 1, формат 1` — всё осмысленно.
+After the fix: `first frame: 2560x1440, buffer 1, Y 0xa2dce000, UV 0xa3152000,
+planes 1, format 1` — everything makes sense.
 
-### Что в кадре
+### What is in the frame
 
-Снимок сделан ночью, без освещения. Кадр ровный, почти белый:
+The snapshot was taken at night, without lighting. The frame is flat, almost white:
 
-| | наш | сток |
+| | ours | stock |
 |---|---|---|
-| среднее Y | 228.3 | 227.5 |
-| разброс | 220..229 | 218..228 |
-| цветность UV | 128 ровно | — |
-| различных значений | 10 из 256 | 12 из 256 |
+| mean Y | 228.3 | 227.5 |
+| spread | 220..229 | 218..228 |
+| UV chroma | exactly 128 | — |
+| distinct values | 10 of 256 | 12 of 256 |
 
-**Кадры совпадают до единиц.** Значит ISP, VPSS и выгрузка у нас работают так
-же, как у вендорского приложения: белое поле — свойство съёмки в темноте, а не
-нашей ошибки. Проверка пройдена именно сравнением со стоком, снятым в тех же
-условиях и тем же способом, — без него белый кадр легко принять за поломку.
+**The frames match to within units.** So ISP, VPSS and frame readout work for us the same
+way as in the vendor application: the white field is a property of shooting in the dark, not
+a mistake of ours. The check was passed precisely by comparing with stock captured in the same
+conditions and in the same way — without it a white frame is easy to take for a breakage.
 
-Побочное наблюдение: сток пишет только 1080 строк из 1440, остальное остаётся
-заполненным значением 128 (нейтральный серый). Это видно и в PNG — серая полоса
-внизу кадра стока.
+Side observation: stock writes only 1080 of the 1440 lines, the rest remains
+filled with the value 128 (neutral grey). This is visible in the PNG too — a grey stripe
+at the bottom of the stock frame.
 
-### Инструменты
+### Tools
 
-- `--dump <файл>` в ispown: снимает первый пойманный кадр (Y + UV) через mmap
-  на физическую память, **до** разблокировки буфера, чтобы железо его не
-  переписало.
-- `memdump <физадрес> <длина> <файл>` — снять буфер любого приложения, включая
-  стоковое, по адресу из `/proc/driver/vpu`. Через `dd` из `/dev/mem` это не
-  работает: ядро отдаёт такие области только по mmap, а dd молча читает ноль
-  байт.
+- `--dump <file>` in ispown: takes the first captured frame (Y + UV) via mmap
+  of physical memory, **before** the buffer is unlocked, so that the hardware does not
+  overwrite it.
+- `memdump <physaddr> <length> <file>` — take a buffer of any application, including
+  stock, at an address from `/proc/driver/vpu`. Via `dd` from `/dev/mem` this does not
+  work: the kernel gives out such areas only through mmap, and dd silently reads zero
+  bytes.
 
-## Картинка в буфере ЕСТЬ, но тракт сильно пересвечен
+## There IS a picture in the buffer, but the pipeline is heavily overexposed
 
-Короткая история вывода, потому что она про метод. Сначала я решил, что
-картинка есть (растянутый PNG показывал детали). Потом — что её нет: средняя
-яркость по полосам расходилась всего на 1.2 единицы, а так ведёт себя
-равномерное поле, не сцена. Верен оказался первый вывод: на PNG нашего
-буфера вывода ISP **без всякой растяжки** видны круглый светильник, винты по
-ободу, наклейка с текстом и панель справа. Изображение настоящее.
+A short history of the conclusion, because it is about method. First I decided that there
+was a picture (a stretched PNG showed details). Then that there was none: the mean
+brightness across bands differed by only 1.2 units, and that is how a uniform field
+behaves, not a scene. The first conclusion proved right: on a PNG of our ISP
+output buffer, **without any stretching**, one can see a round lamp, screws around
+its rim, a sticker with text and a panel on the right. The image is real.
 
-Почему однородность по полосам обманула: сцена целиком ушла в пересвет, в
-полосу 212..253 у верхнего края шкалы. Крупные области различаются на
-единицы, и по средним это неотличимо от шума — хотя структура в данных есть.
+Why uniformity across bands was deceptive: the whole scene went into overexposure, into the
+band 212..253 at the top of the scale. Large areas differ by
+units, and by means this is indistinguishable from noise — although there is structure in the data.
 
-**Чем проверять на самом деле:** смотреть на PNG. И нерастянутый, и
-растянутый — вместе. Растянутый один показывает структуру даже в шуме;
-нерастянутый один ничего не показывает в пересвете. Средние по полосам как
-единственный признак не работают: здесь они дали ложный отрицательный
-ответ, а раньше растяжка давала ложный положительный.
+**What to really check with:** look at the PNG. Both unstretched and
+stretched — together. The stretched one alone shows structure even in noise;
+the unstretched one alone shows nothing under overexposure. Band means as the
+only indicator do not work: here they gave a false negative
+answer, and earlier stretching gave a false positive.
 
-### Эталон: буфер стока ночью
+### Reference: the stock buffer at night
 
-Снят по адресу из `0x1350` при работающем `ipcam`: среднее 112.2, размах
-0..255, **256 градаций**. На PNG — тёмный кадр с яркой шумовой крошкой и
-светлой полосой внизу, то есть ночная сцена, как и положено. Сравнение
-размеров PNG само по себе показательно: стоковый 175 КБ, наш 54 КБ — в
-пересвеченном кадре сжимать почти нечего.
+Taken at the address from `0x1350` with `ipcam` running: mean 112.2, range
+0..255, **256 levels**. In the PNG it is a dark frame with bright noise speckle and
+a light stripe at the bottom, that is, a night scene, as it should be. The comparison
+of PNG sizes is telling in itself: the stock one is 175 KB, ours 54 KB — in an
+overexposed frame there is almost nothing to compress.
 
-### Наши числа
+### Our numbers
 
-| проверка | наш буфер | буфер стока |
+| check | our buffer | stock buffer |
 |---|---|---|
-| среднее | 242.2 | 112.2 |
-| диапазон | 212..253 | 0..255 |
-| градаций | 42 | 256 |
-| размах по 9 полосам | 3.0 | 12.5 |
+| mean | 242.2 | 112.2 |
+| range | 212..253 | 0..255 |
+| levels | 42 | 256 |
+| spread across 9 bands | 3.0 | 12.5 |
 
-Кадры живые: пять снимков одного прогона различаются в 17% байт.
+The frames are live: five snapshots of one run differ in 17% of bytes.
 
-### Ни один регистр на содержимое буфера не влияет
+### Not one register affects the buffer contents
 
-Проверено на ЖИВОМ потоке, без перезапуска пробника (перезапуск
-переинициализирует весь ISP, и тогда нельзя сказать, что подействовало).
-Инструменты: `snsregs w <адрес> <значение>` для сенсора, `ispoke <смещение>
-<значение>` для ISP. Оба читают записанное назад и печатают расхождение.
+Checked on a LIVE stream, without restarting the probe (a restart
+reinitialises the whole ISP, and then one cannot tell what had an effect).
+Tools: `snsregs w <address> <value>` for the sensor, `ispoke <offset>
+<value>` for the ISP. Both read back what was written and print any mismatch.
 
-| что менял | как | яркость до | после |
+| what I changed | how | brightness before | after |
 |---|---|---|---|
-| выдержка сенсора, в 130 раз | `0x3048..0x304a` | 228.8 | 228.8 |
-| выдержка на живом потоке, дважды | то же | 228.8 | 228.8 |
-| компенсация чёрного, 4 канала | `0x025c/0x0260/0x0264/0x0268` = 0 | 228.8 | 228.8 |
-| гамма-кривая (**замер недействителен**, см. конец файла) | ключ `--no-gamma` | 234.3 | 234.5 |
+| sensor exposure time, by a factor of 130 | `0x3048..0x304a` | 228.8 | 228.8 |
+| exposure time on a live stream, twice | same | 228.8 | 228.8 |
+| black compensation, 4 channels | `0x025c/0x0260/0x0264/0x0268` = 0 | 228.8 | 228.8 |
+| gamma curve (**measurement invalid**, see end of file) | `--no-gamma` option | 234.3 | 234.5 |
 
-Все записи подтверждены чтением назад. Яркость не сдвинулась **ни на единицу**.
+All writes are confirmed by reading back. The brightness did not move **by a single unit**.
 
-Отдельная находка про гамму: блок `0x690..0x890` мы пишем, но в срезе он
-оказывается нулевым — его обнуляет само железо. У стока он нулевой по той же
-причине, а не потому, что сток его не пишет. Поэтому ключ `--no-gamma` ничего
-и не менял: регистр и так обнулён.
+A separate finding about gamma: we write the block `0x690..0x890`, but in the snapshot it
+turns out to be zero — the hardware itself zeroes it. In stock it is zero for the same
+reason, not because stock does not write it. So the `--no-gamma` option changed
+nothing: the register is zeroed anyway.
 
-### Со стоком мы стоим в РАЗНЫХ точках тракта — прямое сравнение буферов не работает
+### We and stock are at DIFFERENT points of the pipeline — a direct buffer comparison does not work
 
-Снял по одному кадру из буфера `0x1350` при работающем стоке и при нашем
-прогоне, подряд, в одинаковых условиях:
+I took one frame each from buffer `0x1350` with stock running and during our
+run, one after the other, in identical conditions:
 
-| | наш | сток |
+| | ours | stock |
 |---|---|---|
-| среднее | 243.3 | 112.2 |
-| диапазон | 212..254 | 0..255 |
-| градаций | 43 | 256 |
-| пикселей >235 | 98% | 8% |
+| mean | 243.3 | 112.2 |
+| range | 212..254 | 0..255 |
+| levels | 43 | 256 |
+| pixels >235 | 98% | 8% |
 
-По числам выходит, что у стока картинка отличная, а у нас пересвет. **На
-PNG всё наоборот:** у нас настоящее изображение (светильник, винты,
-наклейка, панель), у стока — чёрный шум со светлой полосой внизу.
+By the numbers it comes out that stock has an excellent picture and we are overexposed. **In the
+PNG it is the other way round:** we have a real image (lamp, screws,
+sticker, panel), stock has black noise with a light stripe at the bottom.
 
-Вывод: по адресу из `0x1350` у стока лежит промежуточный материал, а не
-готовый кадр; у нас там уже обработанное изображение. Поэтому **числовые
-характеристики буферов стока и нашего сравнивать нельзя** — 256 градаций у
-стока это свойство шума, а не качества. Сравнивать можно только после того,
-как найдена одинаковая точка тракта.
+Conclusion: at the address from `0x1350` stock holds intermediate material, not a
+finished frame; ours already holds a processed image there. So **the numeric
+characteristics of the stock buffers and ours must not be compared** — the 256 levels in
+stock are a property of noise, not of quality. Comparison is possible only after
+an identical point of the pipeline has been found.
 
-### Счётчик активных пикселей: вот где расхождение
+### Active pixel counter: here is where the difference is
 
-Сверка регистров входа при работающем стоке и при нашем прогоне, в одинаковых
-условиях. Это мгновенные значения за кадр, а не накопительные: они не растут,
-а колеблются на единицу.
+Comparison of the input registers with stock running and during our run, in identical
+conditions. These are instantaneous per-frame values, not accumulated ones: they do not grow
+but fluctuate by one.
 
-| регистр | сток | наш | что значит |
+| register | stock | ours | meaning |
 |---|---|---|---|
-| `0x1460` | `0x078018cc` | `0x000018cc` | **1920** активных пикселей на 6348 тактов против **0** |
-| `0x1464` | `0x0082ca24` | `0x00000005` | 8 571 428 против 5 |
-| `0x1468` | `0x001fa400` | `0x00000000` | 2 073 600 = 1920×1080 против 0 |
+| `0x1460` | `0x078018cc` | `0x000018cc` | **1920** active pixels per 6348 clocks against **0** |
+| `0x1464` | `0x0082ca24` | `0x00000005` | 8 571 428 against 5 |
+| `0x1468` | `0x001fa400` | `0x00000000` | 2 073 600 = 1920×1080 against 0 |
 
-Младшее полуслово `0x1460` (такты строки, 6348) у нас верное — расходится
-только число активных пикселей.
+The lower half-word of `0x1460` (line clocks, 6348) is correct for us — only
+the number of active pixels differs.
 
-При этом MIPI принимает исправно: `sframe start 9267`, `sf width 1920`,
-`sf heigh 1080`, переполнений нет. Пиксели доходят до приёмника.
+Meanwhile MIPI receives properly: `sframe start 9267`, `sf width 1920`,
+`sf heigh 1080`, no overflows. The pixels reach the receiver.
 
-`0x0100` (pkg ctrl) после запуска обнуляется: при старте пробник печатает
-`0x05`, а на живом потоке читается `0x00`. Возврат значения на живом потоке
-счётчики не сдвинул.
+`0x0100` (pkg ctrl) is zeroed after start: at startup the probe prints
+`0x05`, while on a live stream it reads `0x00`. Restoring the value on a live stream
+did not move the counters.
 
-Отсюда: **счётчики кадров (ISPP, IPF) доказывают работу тракта, но не
-качество картинки.** Они шли вровень, переполнений не было, а изображение
-при этом пересвечено до неразличимости по числам.
+Hence: **the frame counters (ISPP, IPF) prove that the pipeline works, but not the
+picture quality.** They ran level, there were no overflows, and yet the image
+was overexposed beyond what the numbers could distinguish.
 
-### Ложная тревога: указатели статистики
+### False alarm: statistics pointers
 
-Я записал, что `0x04ec` и `0x0524` «у стока движутся, у нас застыли», и
-принял это за причину. Неверно: оба указателя у нас **движутся**, перебирая
-два значения (`0xa2582230` ↔ `0xa258e3c0`) — ровно как у стока
-(`0xa2f22230` ↔ `0xa2f2e3c0`). Это двойная буферизация статистики, и она
-работает. Прошлый вывод — артефакт замера: два среза с интервалом 3 с
-случайно попали в одну фазу.
+I wrote that `0x04ec` and `0x0524` "move in stock, are frozen for us", and
+took that for the cause. Wrong: both pointers **move** for us, cycling through
+two values (`0xa2582230` ↔ `0xa258e3c0`) — exactly as in stock
+(`0xa2f22230` ↔ `0xa2f2e3c0`). This is double buffering of statistics, and it
+works. The earlier conclusion is a measurement artefact: two snapshots 3 s apart
+happened to fall into the same phase.
 
-Сам буфер статистики наполнен: по адресу из `0x0524` 73% слов ненулевые.
+The statistics buffer itself is filled: at the address from `0x0524` 73% of the words are non-zero.
 
-Урок на будущее: **указатель, перебирающий два значения, при редком опросе
-выглядит застывшим.** Чтобы различить, нужно несколько замеров подряд с
-шагом меньше периода переключения.
+Lesson for the future: **a pointer cycling through two values looks frozen when polled
+rarely.** To tell them apart, several measurements in a row are needed with
+a step shorter than the switching period.
 
-### Гамму обнуляет железо прямо во время работы
+### Gamma is zeroed by the hardware right during operation
 
-В первом срезе нашего прогона блок `0x0690..0x0890` (128 записей) ненулевой,
-во втором — весь в нулях. У стока он нулевой в обоих. То есть мы таблицу
-пишем, железо её принимает и обнуляет по ходу работы. Это не расхождение со
-стоком, а одинаковое поведение в разных фазах.
+In the first snapshot of our run the block `0x0690..0x0890` (128 entries) is non-zero,
+in the second it is all zeros. In stock it is zero in both. That is, we write the
+table, the hardware accepts it and zeroes it in the course of operation. This is not a difference from
+stock but the same behaviour in different phases.
 
-### РЕШЕНО: выдержка не применялась без перезапуска потока
+### SOLVED: exposure time was not applied without restarting the stream
 
-> **Опровергнуто 2026-12-28.** Сенсор применяет 0x3048..0x304a и 0x3154 на живом потоке,
-> сток поток не останавливает. Стоп/пуск через 0x3000 рвал 3–4 кадра на каждом шаге
-> автоэкспозиции и давал тёмные прямоугольники от неполной статистики DRC. Убран из
-> `cv2003_exposure_lines` и `cv2003_gain_u6`; всё ниже про обязательный перезапуск неверно.
+> **Refuted 2026-12-28.** The sensor applies 0x3048..0x304a and 0x3154 on a live stream,
+> stock does not stop the stream. Stop/start via 0x3000 tore 3–4 frames at every
+> auto exposure step and produced dark rectangles from incomplete DRC statistics. Removed from
+> `cv2003_exposure_lines` and `cv2003_gain_u6`; everything below about the mandatory restart is wrong.
 
-Регистры `0x3048..0x304a` сенсор принимает всегда и отдаёт назад при
-чтении, но на кадр новое значение не действует, **пока поток не
-перезапущен**. Из-за этого ключ `--exposure` молча ничего не делал:
-`isp_sensor_up` заканчивается командой пуска, так что к моменту записи
-поток уже идёт.
+The sensor always accepts registers `0x3048..0x304a` and returns them on
+reading, but the new value does not act on the frame **until the stream is
+restarted**. Because of this the `--exposure` option silently did nothing:
+`isp_sensor_up` ends with the start command, so by the time of the write
+the stream is already running.
 
-Правильная последовательность — стоп, запись, пуск:
+The correct sequence is stop, write, start:
 
 ```
-snsregs w 0x3000 0x01      # стоп
+snsregs w 0x3000 0x01      # stop
 snsregs w 0x304a .. 0x3048 ..
-snsregs w 0x3000 0x00      # пуск
+snsregs w 0x3000 0x00      # start
 ```
 
-Она встроена в `cv2003_exposure_lines`, так что `--exposure` работает в
-любой момент.
+It is built into `cv2003_exposure_lines`, so `--exposure` works at
+any moment.
 
-Зависимость после исправления, одна и та же сцена:
+Dependence after the fix, one and the same scene:
 
-| intt | экспозиция | среднее | диапазон | градаций |
+| intt | exposure | mean | range | levels |
 |---|---|---|---|---|
 | 20 | 1.5% | 228.9 | 220..232 | 13 |
 | 400 | 29.6% | 235.7 | 216..250 | 35 |
 | 1000 | 74.1% | 240.9 | 211..253 | 43 |
 | 1340 | 99.3% | 243.3 | 211..254 | 44 |
 
-Монотонно и в верную сторону. На растянутом PNG при intt=20 сцена читается
-чётко: светильник, обод, винты, наклейка с текстом, лампочки справа.
+Monotonic and in the right direction. In a stretched PNG at intt=20 the scene reads
+clearly: the lamp, rim, screws, sticker with text, small lights on the right.
 
-**Что осталось:** даже при экспозиции 1.5% кадр стоит на 228.9 и занимает
-13 градаций. Сигнал сидит на пьедестале около 228, а полезный размах
-добавляет лишь 15 единиц сверху. Это нерешённая часть пересвета: выдержка
-его сдвигает, но не убирает.
+**What remains:** even at 1.5% exposure the frame stays at 228.9 and occupies
+13 levels. The signal sits on a pedestal of about 228, and the useful range
+adds only 15 units on top. This is the unsolved part of the overexposure: exposure time
+shifts it but does not remove it.
 
-### Чего НЕ меняет яркость
+### What does NOT change brightness
 
-Проверено на ЖИВОМ потоке. Инструменты: `snsregs w <адрес> <значение>` для
-сенсора, `ispoke <смещение> <значение>` для ISP; оба читают записанное
-назад и печатают расхождение.
+Checked on a LIVE stream. Tools: `snsregs w <address> <value>` for the
+sensor, `ispoke <offset> <value>` for the ISP; both read back what was
+written and print any mismatch.
 
-| что менял | как | было | стало |
+| what I changed | how | was | became |
 |---|---|---|---|
-| компенсация чёрного, 4 канала | `0x025c/0x0260/0x0264/0x0268` = 0 | 228.8 | 228.8 |
-| гамма-кривая (**замер недействителен**, см. конец файла) | ключ `--no-gamma` | 234.3 | 234.5 |
-| третья кривая `0x0b4c..0x0c28` | 56 регистров из стока | 243.3 | 243.3 |
+| black compensation, 4 channels | `0x025c/0x0260/0x0264/0x0268` = 0 | 228.8 | 228.8 |
+| gamma curve (**measurement invalid**, see end of file) | `--no-gamma` option | 234.3 | 234.5 |
+| third curve `0x0b4c..0x0c28` | 56 registers from stock | 243.3 | 243.3 |
 
-Усиление сенсора совпадает со стоком полностью: `0x3154=0x00`,
+The sensor gain matches stock completely: `0x3154=0x00`,
 `0x314c/d=0x0040`, `0x3804=0x10`.
 
-Третья кривая проверена дважды — записью на живом потоке и заданием при
-инициализации. В таблицу внесена всё равно: у стока эти 56 регистров
-заданы, а у нас были нулями, и расхождение надо устранять независимо от
-того, на что оно влияет.
+The third curve was checked twice — by writing on a live stream and by setting it at
+initialisation. It was added to the table anyway: stock has these 56 registers
+set, while ours were zeros, and the difference has to be removed regardless of
+what it affects.
 
-Про гамму: блок `0x690..0x890` мы пишем, железо его принимает и обнуляет по
-ходу работы. У стока он нулевой по той же причине, а не потому, что сток
-его не пишет. Поэтому `--no-gamma` ничего и не менял.
+About gamma: we write the block `0x690..0x890`, the hardware accepts it and zeroes it in the
+course of operation. In stock it is zero for the same reason, not because stock
+does not write it. So `--no-gamma` changed nothing.
 
-### РЕШЕНО: усиление — нужен регистр диапазона 0x3804
+### SOLVED: gain — the range register 0x3804 is needed
 
-Разбор `again_tbl` и стокового драйвера (`0x386ab8..0x386c34`; в символах
-этот кусок подписан чужим именем `GetSensorLtmCurve_GC2063_MIPI`, ориентир
-не символ, а запись в `0x3154/0x314d/0x314c`) дал весь механизм.
+Analysis of `again_tbl` and the stock driver (`0x386ab8..0x386c34`; in the symbols
+this piece is labelled with someone else's name `GetSensorLtmCurve_GC2063_MIPI`, the landmark
+is not the symbol but the write to `0x3154/0x314d/0x314c`) gave the whole mechanism.
 
-**Таблица усиления:** `.data 0x5b9008`, 249 записей `uint16`, монотонно не
-убывает, от `0x0040` до `0x0800`, ограничитель `0xffff`. Формат U.6:
-значение/64 = кратность, то есть от 1.0x до 32.0x. Индекс 128 даёт ровно
-2.0x — шкала логарифмическая, +128 индексов удваивают усиление.
+**Gain table:** `.data 0x5b9008`, 249 `uint16` entries, monotonically
+non-decreasing, from `0x0040` to `0x0800`, limiter `0xffff`. The format is U.6:
+value/64 = multiplier, that is, from 1.0x to 32.0x. Index 128 gives exactly
+2.0x — the scale is logarithmic, +128 indices double the gain.
 
-**`0x3154` — это номер строки таблицы, а не усиление.** Сток ищет линейным
-перебором первую пару соседних точек, «обнимающих» требуемое значение, и
-пишет найденный индекс как есть.
+**`0x3154` is the table row number, not the gain.** Stock searches linearly
+for the first pair of neighbouring points that "bracket" the required value, and
+writes the found index as is.
 
-**Чего не хватало при прямой записи — регистра `0x3804`:**
+**What was missing with a direct write is register `0x3804`:**
 
 ```
 gain <= 1024  ->  0x3804 = 0x10
 gain >= 2048  ->  0x3804 = 0x15
 ```
 
-Без переключения диапазона сенсор остаётся в прежнем, и смена `0x3154`
-ничего не даёт — ровно это я и наблюдал, когда весь размах `0x00..0x3f` не
-сдвинул яркость ни на единицу.
+Without switching the range the sensor stays in the previous one, and changing `0x3154`
+gives nothing — this is exactly what I observed when the whole span `0x00..0x3f` did not
+move the brightness by a single unit.
 
-Порядок записи у стока: `0x3804` (диапазон), затем `0x3154` (индекс),
-затем `0x314d` (старший байт цифрового), затем `0x314c` (младший).
-Цифровое усиление — остаток сверх аналогового: если `gain >> 5` не больше
-63, ставится 1.0 (`0x40`), иначе берётся с ограничением сверху 1024.
+Stock write order: `0x3804` (range), then `0x3154` (index),
+then `0x314d` (high byte of digital), then `0x314c` (low).
+Digital gain is the remainder above analogue: if `gain >> 5` is not more than
+63, 1.0 (`0x40`) is set, otherwise it is taken, capped at 1024.
 
-Восстановленный Си: `custom/app/doc/disasm/c/cv2003_set_gain.c`.
+Reconstructed C: `custom/app/doc/disasm/c/cv2003_set_gain.c`.
 
-### Проверено на камере
+### Checked on the camera
 
-Аналоговое, индекс 200 с диапазоном `0x15`: 241.9 -> **251.6**, кадр ушёл
-в насыщение. Работает.
+Analogue, index 200 with range `0x15`: 241.9 -> **251.6**, the frame went
+into saturation. It works.
 
-Цифровое, с перезапуском потока (раньше я менял его без перезапуска, отсюда
-и прошлый вывод «не влияет»):
+Digital, with a stream restart (earlier I changed it without a restart, hence
+the earlier conclusion "has no effect"):
 
-| `0x314c` | кратность | среднее | диапазон | градаций |
+| `0x314c` | multiplier | mean | range | levels |
 |---|---|---|---|---|
 | 0x40 | 1.000x | 241.9 | 212..253 | 42 |
 | 0x20 | 0.500x | 237.6 | 214..252 | 39 |
@@ -6047,292 +6051,292 @@ gain >= 2048  ->  0x3804 = 0x15
 | 0x04 | 0.062x | 230.1 | 218..238 | 20 |
 | 0x01 | 0.016x | 228.8 | 219..231 | 13 |
 
-### Ключ `--gain`
+### The `--gain` option
 
-Усиление задаётся в U.6 (64 = x1.0, 2048 = x32.0); обёртка
-`cv2003_gain_u6` делает стоп-запись-пуск, как и для выдержки. Проверено
-прогонами с перезагрузкой между ними, одна сцена:
+Gain is given in U.6 (64 = x1.0, 2048 = x32.0); the wrapper
+`cv2003_gain_u6` does stop-write-start, as for exposure time. Checked
+by runs with a reboot between them, one scene:
 
-| `--gain` | кратность | среднее | диапазон | градаций |
+| `--gain` | multiplier | mean | range | levels |
 |---|---|---|---|---|
 | 64 | x1.00 | 242.4 | 212..253 | 42 |
 | 256 | x4.00 | 251.3 | 218..255 | 38 |
 | 512 | x8.00 | 253.9 | 227..255 | 29 |
 | 1024 | x16.00 | 254.4 | 237..255 | 19 |
 
-Монотонно, с уходом в насыщение, как и положено.
+Monotonic, going into saturation, as it should.
 
-### Поправка в поиске по таблице
+### A correction to the table search
 
-Условие у стока — `tbl[i] <= gain && tbl[i+1] >= gain`, второе сравнение
-**нестрогое**. У нас стояло строгое `gain < tbl[i+1]`, и это давало другой
-индекс: в таблице есть группы повторов (`0x40` идёт четыре раза подряд,
-дальше такие группы по 2-4 записи до самого конца), а строгое сравнение
-проскакивает всю группу и возвращает её конец вместо начала. При gain=64
-сток выбирает индекс 0, наш прежний вариант — 3. На рабочем диапазоне
-64..2048 было 184 расхождения из 1985, после правки — ноль.
+The condition in stock is `tbl[i] <= gain && tbl[i+1] >= gain`, the second comparison being
+**non-strict**. We had a strict `gain < tbl[i+1]`, and this gave a different
+index: the table has groups of repeats (`0x40` occurs four times in a row,
+further on there are such groups of 2-4 entries right to the end), and a strict comparison
+skips past the whole group and returns its end instead of its beginning. At gain=64
+stock picks index 0, our former version 3. Over the working range
+64..2048 there were 184 discrepancies out of 1985, after the fix zero.
 
-Сама таблица в `cv2003_again.h` сверена с образцом из стока: все 249
-значений совпадают до последнего.
+The table itself in `cv2003_again.h` has been checked against the sample from stock: all 249
+values match to the very last one.
 
-### НАЙДЕНО: пьедестал даёт один регистр `0x0e00`
+### FOUND: the pedestal comes from a single register, `0x0e00`
 
-Половинным делением по таблицам и адресам, за девять прогонов:
+By bisecting tables and addresses, in nine runs:
 
-| что пропущено | среднее | градаций |
+| what was skipped | mean | levels |
 |---|---|---|
-| ничего (полная настройка) | 242.8 | 43 |
-| вся таблица `Ispf` | 149.0 | 31 |
-| `Ispf`, адреса `0x0500..0x0fff` | 148.5 | 31 |
+| nothing (full configuration) | 242.8 | 43 |
+| the whole `Ispf` table | 149.0 | 31 |
+| `Ispf`, addresses `0x0500..0x0fff` | 148.5 | 31 |
 | `Ispf`, `0x0500..0x06ff` | 208.8 | 106 |
 | `Ispf`, `0x0a00..0x0fff` | 156.3 | 13 |
 | `Ispf`, `0x0a00..0x0aff` | 241.4 | 48 |
 | `Ispf`, `0x0b00..0x0bff` | 241.1 | 44 |
 | `Ispf`, `0x0c00..0x0cff` | 241.0 | 44 |
 | `Ispf`, `0x0e00..0x0eff` | 156.2 | 12 |
-| `Ispf`, **только `0x0e00`** | **156.3** | 13 |
+| `Ispf`, **only `0x0e00`** | **156.3** | 13 |
 
-Один регистр `0x0e00` со значением `0x00000040` поднимает весь кадр с 156
-до 241. Значение `0x40` = 64 — единица в формате U.6, тот же формат, что у
-усиления сенсора. То есть это **коэффициент усиления яркости в ISP**.
+The single register `0x0e00` with value `0x00000040` lifts the whole frame from 156
+to 241. The value `0x40` = 64 is one in U.6 format, the same format as the
+sensor gain. That is, it is a **brightness gain coefficient in the ISP**.
 
-Попутно: пропуск `0x0500..0x06ff` даёт 208.8 при **106 градациях** — в
-полтора раза больше, чем при полной настройке (43). Там тоже что-то сжимает
-динамический диапазон, но это отдельный след.
+Incidentally: skipping `0x0500..0x06ff` gives 208.8 with **106 levels** — one and
+a half times more than with the full configuration (43). Something there also compresses
+the dynamic range, but that is a separate trail.
 
-### Инструмент: ключ `--skip <lo> <hi>`
+### Tool: the `--skip <lo> <hi>` option
 
-Окно пропуска адресов в таблице `Ispf`. Регистры со смещением в [lo, hi] не
-пишутся — это и есть половинное деление. На `Ispp` окно намеренно не
-действует: там настройка самого конвейера, и без любой её половины тракт не
-стартует вовсе (проверено, 0 кадров). Ключи `--no-ispp` / `--no-ispf`
-отключают таблицу целиком.
+A window of addresses to skip in the `Ispf` table. Registers with an offset in [lo, hi] are not
+written — this is the bisection. The window deliberately does not act on
+`Ispp`: it holds the configuration of the pipeline itself, and without either half of it the pipeline does not
+start at all (verified, 0 frames). The `--no-ispp` / `--no-ispf` options
+disable a table entirely.
 
-### Модель: `out = 128 + k * 113.7`
+### Model: `out = 128 + k * 113.7`
 
-Регистр `0x0e00` задаёт `k` в формате U.6 (значение/64). Четыре замера на
-живом потоке, одна сцена:
+Register `0x0e00` sets `k` in U.6 format (value/64). Four measurements on
+a live stream, one scene:
 
-| `0x0e00` | k | среднее | диапазон | градаций |
+| `0x0e00` | k | mean | range | levels |
 |---|---|---|---|---|
 | 0x40 | 1.000 | 241.6 | 209..253 | 45 |
 | 0x20 | 0.500 | 184.8 | 168..191 | 24 |
 | 0x10 | 0.250 | 156.3 | 148..159 | 12 |
 | 0x08 | 0.125 | 142.1 | 138..144 | 7 |
 
-Линейная модель `out = base + k * sig` с `base = 127.9`, `sig = 113.7`
-описывает все четыре точки с ошибкой не больше 0.1 единицы.
+The linear model `out = base + k * sig` with `base = 127.9`, `sig = 113.7`
+describes all four points with an error of no more than 0.1 unit.
 
-Отсюда картина ясная:
+So the picture is clear:
 
-* **база ≈ 128** — постоянная составляющая, которую `0x0e00` НЕ умножает;
-  это ровно середина шкалы, нейтраль;
-* **сигнал 113.7** — то, что умножается.
+* **base ≈ 128** — a constant component that `0x0e00` does NOT multiply;
+  it is exactly the middle of the scale, neutral;
+* **signal 113.7** — what gets multiplied.
 
-То есть `0x0e00` не убирает пьедестал, а масштабирует изображение вместе с
-ним: при `k = 0.125` диапазон сжимается до 138..144, картинка не становится
-контрастнее. Нужен не множитель, а источник базы 128.
+That is, `0x0e00` does not remove the pedestal but scales the image together with
+it: at `k = 0.125` the range shrinks to 138..144, the picture does not become
+more contrasty. What is needed is not a multiplier but the source of the base 128.
 
-Косвенное подтверждение: при `0x0e00 = 0x10` усиление сенсора x8 подняло
-яркость лишь со 156.8 до 158.8, а размах остался 10 градаций. Сигнал с
-матрицы — малая часть того, что видит ISP; основное приходит до `0x0e00`.
+Indirect confirmation: with `0x0e00 = 0x10`, sensor gain x8 raised the
+brightness only from 156.8 to 158.8, and the range stayed at 10 levels. The signal from
+the sensor array is a small part of what the ISP sees; the bulk arrives before `0x0e00`.
 
-### Второй след: блок `0x0500..0x057f` отвечает за полутона
+### Second trail: block `0x0500..0x057f` is responsible for midtones
 
-Пропуск этого диапазона (18 регистров) даёт **256 градаций и полный размах
-0..255** вместо 43 градаций — но картинка превращается в бинарный растр:
-светильник узнаваем, полутонов нет. Размах полос 22 против 2.5, локальный
-размах по блокам 64x64 — 235. То есть эти регистры формируют полутона, и
-без них ISP выдаёт почти двухуровневое изображение. Это поломка, а не
-решение, но место полезное: там же лежит преобразование, в котором сигнал и
-упирается в потолок.
+Skipping this range (18 registers) gives **256 levels and the full range
+0..255** instead of 43 levels — but the picture turns into a binary raster:
+the lamp is recognisable, there are no midtones. Band spread 22 against 2.5, local
+range in 64x64 blocks is 235. That is, these registers form the midtones, and
+without them the ISP outputs an almost two-level image. This is breakage, not
+a solution, but a useful spot: there also lies the transform in which the signal
+hits the ceiling.
 
-Регистр `0x0538` = `0x40` из этого блока — второй кандидат на коэффициент
-U.6 — проверен на живом потоке (`0x40`, `0x20`, `0x10`): яркость не
-меняется вовсе.
+Register `0x0538` = `0x40` from this block — the second candidate for a U.6
+coefficient — was checked on a live stream (`0x40`, `0x20`, `0x10`): the brightness does not
+change at all.
 
-### Сверка полных срезов со стоком: 66 расхождений, все объяснены
+### Comparison of full snapshots with stock: 66 differences, all explained
 
-Снял полные срезы (3216 регистров) при работающем стоке и при нашем
-прогоне. Расходятся 92, без гаммы и адресов буферов — 66. Из них:
+I took full snapshots (3216 registers) with stock running and during our
+run. 92 differ, 66 without gamma and buffer addresses. Of these:
 
-* **восемь регистров `0x1258..0x1274`** — у стока около `0x0003ff00`, у нас
-  около `0x00038500`. Выглядели как главный кандидат («сток упёрт в
-  потолок»), но два среза стока с паузой 3 с дали `0x0003ff0e` и
-  `0x0003df83` — **плавают**, это измерения железа, а не настройка;
+* **eight registers `0x1258..0x1274`** — about `0x0003ff00` in stock, about
+  `0x00038500` for us. They looked like the main candidate ("stock is pinned to the
+  ceiling"), but two stock snapshots 3 s apart gave `0x0003ff0e` and
+  `0x0003df83` — **they float**, these are hardware measurements, not configuration;
 * `0x1234..0x124c`, `0x02e0`, `0x0018`, `0x0064`, `0x010c`, `0x0114`,
-  `0x0270`, `0x0274`, `0x0c94`, `0x0f64..0x0fa0` — тоже плавают;
-* стабильны только пять: `0x0f40` = 703, `0x0f48` = 575, `0x0f78` = 511,
-  `0x120c` = 575|703, `0x1214` = 287|511. У нас в них ровно вдвое меньшие
-  значения — это **размеры окна статистики**, и наши верны для нашей
-  геометрии. Запись стоковых значений на живом потоке яркость не изменила
+  `0x0270`, `0x0274`, `0x0c94`, `0x0f64..0x0fa0` — float too;
+* only five are stable: `0x0f40` = 703, `0x0f48` = 575, `0x0f78` = 511,
+  `0x120c` = 575|703, `0x1214` = 287|511. Ours in them are exactly half
+  those values — these are **statistics window sizes**, and ours are correct for our
+  geometry. Writing the stock values on a live stream did not change the brightness
   (244.2 -> 243.7).
 
-Ни один из 66 не задаётся нашими таблицами, то есть расхождение — следствие
-работы, а не настройки.
+None of the 66 is set by our tables, that is, the difference is a consequence of
+operation, not of configuration.
 
-**Вывод сверки: по настроечным регистрам мы со стоком не расходимся.**
-Значит и пьедестал не в том, что мы задали неверное значение, а в том, что
-чего-то не задали вовсе — либо в месте, которого в срезе не видно.
+**Conclusion of the comparison: in configuration registers we do not differ from stock.**
+So the pedestal is not because we set a wrong value, but because we
+did not set something at all — or it is in a place that is not visible in the snapshot.
 
-### Что сток делает после таблиц: РАЗОБРАНО, нового нет
+### What stock does after the tables: WORKED OUT, nothing new
 
-`isp_startup` (0x3572e8) — весь порядок стоковой инициализации:
+`isp_startup` (0x3572e8) — the whole order of stock initialisation:
 
 ```
-isp_startup_pkg_init            (0x356780, пустая заглушка bx lr)
-isp_startup_Isp_SetMode         (0x356ba0, пустая)
-isp_startup_Ispp_Init           (0x356a80)  <- таблица
-isp_startup_Ispf_Init           (0x356ba4)  <- таблица
-isp_startup_Chip_Adapt_Init     (0x3572e4, ПУСТАЯ: один bx lr)
-обратный вызов [base+0x13f8]    <- если задан
+isp_startup_pkg_init            (0x356780, empty stub bx lr)
+isp_startup_Isp_SetMode         (0x356ba0, empty)
+isp_startup_Ispp_Init           (0x356a80)  <- table
+isp_startup_Ispf_Init           (0x356ba4)  <- table
+isp_startup_Chip_Adapt_Init     (0x3572e4, EMPTY: a single bx lr)
+callback [base+0x13f8]          <- if set
 isp_startup_IspInPicCfg         (0x3571e4)
 sensorDp_setAttribute2Isp       (0x3565b4)
 isp_startup_Isp_PkgEnable       (0x3572bc)
 ```
 
-После таблиц остаются четыре шага, и все проверены:
+Four steps remain after the tables, and all have been checked:
 
-* **`Chip_Adapt_Init` пуста** — один `bx lr`, ничего не делает;
-* **обратный вызов не регистрируется.** Его ставит
-  `isp_core_RegisterIspInitCfgCallback` (0x354ca8) в `[base+0x3f8]`, обёртка
-  `API_ISP_RegisterIspInitCfgCallback` (0x3494d0). Поиск по всему образу:
-  **ни одного вызова ни той, ни другой**. Значит ветка в `isp_startup`
-  пропускается по `beq`;
-* `IspInPicCfg`, `sensorDp_setAttribute2Isp`, `Isp_PkgEnable` у нас
-  реализованы, последний «слово в слово».
+* **`Chip_Adapt_Init` is empty** — a single `bx lr`, does nothing;
+* **the callback is not registered.** It is set by
+  `isp_core_RegisterIspInitCfgCallback` (0x354ca8) into `[base+0x3f8]`, with the wrapper
+  `API_ISP_RegisterIspInitCfgCallback` (0x3494d0). A search of the whole image:
+  **not a single call of either one**. So the branch in `isp_startup`
+  is skipped via `beq`;
+* `IspInPicCfg`, `sensorDp_setAttribute2Isp`, `Isp_PkgEnable` are
+  implemented on our side, the last one "word for word".
 
-**Вывод: в `isp_startup` сток не делает ничего сверх наших таблиц.**
+**Conclusion: in `isp_startup` stock does nothing beyond our tables.**
 
-Попутно разобрано: `isp_core_set_blc_init_cfg` (0x354cd0) берёт 16-битное
-значение и пишет его в регистры `0x13c` и `0x140`, продублировав в оба
-полуслова (`r3 | r3<<16`). Но в срезах у обоих там нули — BLC не задан ни у
-стока, ни у нас.
+Worked out along the way: `isp_core_set_blc_init_cfg` (0x354cd0) takes a 16-bit
+value and writes it into registers `0x13c` and `0x140`, duplicating it into both
+half-words (`r3 | r3<<16`). But in the snapshots both have zeros there — BLC is set neither in
+stock nor by us.
 
-### Статистика у стока такая же: 245
+### The statistics are the same in stock: 245
 
-Снял буфер статистики работающего стока (по указателю из `0x0524`):
-среднее **245.2**, диапазон 241..248. У нас в том же месте 241.7.
+I took the statistics buffer of the working stock (by the pointer from `0x0524`):
+mean **245.2**, range 241..248. We have 241.7 in the same place.
 
-То есть **пьедестал есть и у стока**, причём чуть выше нашего, а картинка у
-него нормальная. Значит 245 в статистике — это норма, и дело не в том, что
-ISP видит пересвеченный вход.
+That is, **stock has the pedestal too**, even slightly above ours, and its picture
+is normal. So 245 in the statistics is normal, and the point is not that the
+ISP sees an overexposed input.
 
-Проверен и второй канал вывода стока (`0x135c` = `0xa2b5b800`, у нас он не
-задействован): картинки там тоже нет — белая полоса, серые области 128
-(незаполненное) и вертикальный растр. Размах полос 113 дают именно эти
-области, а не сцена.
+The second stock output channel was checked too (`0x135c` = `0xa2b5b800`, we do not
+use it): there is no picture there either — a white stripe, grey areas of 128
+(unfilled) and a vertical raster. The band spread of 113 comes precisely from these
+areas, not from the scene.
 
-### Пьедестал: что проверено и исключено
+### Pedestal: what has been checked and ruled out
 
-Усиление ослаблено в 64 раза — яркость не опускается ниже **228.8**. Тот же
-пол даёт и минимальная выдержка (228.9 при экспозиции 1.5%). Два
-независимых пути упираются в одно и то же число, значит постоянная
-составляющая добавляется **после** усиления сенсора, уже в ISP.
+With gain reduced 64-fold the brightness does not drop below **228.8**. The minimum
+exposure time gives the same floor (228.9 at 1.5% exposure). Two
+independent paths hit one and the same number, so the constant
+component is added **after** the sensor gain, already in the ISP.
 
-Что при этом проверено и исключено:
+What was checked and ruled out in the process:
 
-| что менял | как | было | стало |
+| what I changed | how | was | became |
 |---|---|---|---|
-| компенсация чёрного, 4 канала | `0x025c/0x0260/0x0264/0x0268` = 0 | 228.8 | 228.8 |
-| гамма-кривая (**замер недействителен**, см. конец файла) | ключ `--no-gamma` | 234.3 | 234.5 |
-| третья кривая `0x0b4c..0x0c28` | 56 регистров из стока | 243.3 | 243.3 |
-| `0x0030` на стоковое значение | `0x009edf83` -> `0x00fedf83` | 228.8 | 228.8 |
+| black compensation, 4 channels | `0x025c/0x0260/0x0264/0x0268` = 0 | 228.8 | 228.8 |
+| gamma curve (**measurement invalid**, see end of file) | `--no-gamma` option | 234.3 | 234.5 |
+| third curve `0x0b4c..0x0c28` | 56 registers from stock | 243.3 | 243.3 |
+| `0x0030` to the stock value | `0x009edf83` -> `0x00fedf83` | 228.8 | 228.8 |
 
-Коэффициенты `0x0254`/`0x0258` на живом потоке в норме (`0x01000100`).
+The coefficients `0x0254`/`0x0258` are normal on a live stream (`0x01000100`).
 
-### Отменено: «усиление сенсора не применяется»
+### Withdrawn: "sensor gain is not applied"
 
-Я записал, что усиление не действует ни в каком виде, и предположил, что
-`0x3154` требует «другого регистра или сопутствующей записи». Догадка
-верна, вывод — нет: сопутствующая запись нашлась (`0x3804`), и усиление
-работает по обоим каналам.
+I wrote that gain has no effect in any form, and supposed that
+`0x3154` requires "another register or an accompanying write". The guess
+is right, the conclusion is not: the accompanying write was found (`0x3804`), and gain
+works on both channels.
 
-Две ошибки замера, из которых вырос неверный вывод:
+Two measurement mistakes from which the wrong conclusion grew:
 
-1. **Аналоговое** менял без `0x3804`, поэтому сенсор оставался в прежнем
-   диапазоне и индекс ни на что не влиял.
-2. **Цифровое** менял без перезапуска потока, хотя в том же абзаце написал,
-   что перезапуск был. Это неточность в описании опыта, а не только в
-   выводе: с перезапуском зависимость монотонная (см. таблицу выше).
+1. I changed **analogue** without `0x3804`, so the sensor stayed in the previous
+   range and the index affected nothing.
+2. I changed **digital** without restarting the stream, although in the same paragraph I wrote
+   that there had been a restart. This is an inaccuracy in the description of the experiment, not only in the
+   conclusion: with a restart the dependence is monotonic (see the table above).
 
-### Как НЕ надо было проверять
+### How it should NOT have been checked
 
-Три опыта дали ложное «ничего не меняется». Каждый стоил захода:
+Three experiments gave a false "nothing changes". Each cost an attempt:
 
-1. **Без перезапуска потока** регистры сенсора читаются назад, но не
-   действуют. Чтение назад подтверждает запись, а не применение.
-2. **Кольцо буферов проворачивается:** адрес из `0x1350` между двумя
-   снимками меняется (`0xa2dce000` ↔ `0xa2888000`), и кадры «до» и «после»
-   оказываются из разных буферов. Снимать надо по адресу, прочитанному
-   один раз, и оба раза по нему же.
-3. **Прогон заканчивается раньше замера.** При `--hold 12` времени на
-   снимок снаружи нет вовсе; `0x1350` при этом читается как `0x00000000`,
-   и `memdump` молча снимает нулевую страницу. **Нулевой адрес вывода —
-   признак того, что поток ещё не поднят или уже остановлен.**
+1. **Without restarting the stream** the sensor registers read back but do not
+   take effect. Reading back confirms the write, not the application.
+2. **The buffer ring rotates:** the address from `0x1350` changes between two
+   snapshots (`0xa2dce000` ↔ `0xa2888000`), and the "before" and "after" frames
+   turn out to be from different buffers. Capture must be by an address read
+   once, and both times at that same address.
+3. **The run ends before the measurement.** With `--hold 12` there is no time for
+   a snapshot from outside at all; `0x1350` then reads as `0x00000000`,
+   and `memdump` silently captures the zero page. **A zero output address is
+   a sign that the stream is not up yet or has already been stopped.**
 
-### Выдержка: ключ `--exposure`
+### Exposure time: the `--exposure` option
 
-Автоэкспозиции у нас нет. После стоковой таблицы 1080P25 в сенсоре остаётся
-`exp = 6`, то есть выдержка равна почти всему кадру — 1347 строк из 1350.
-Ночью это незаметно, днём даёт пересвет.
+We have no auto exposure. After the stock 1080P25 table the sensor is left with
+`exp = 6`, that is, the exposure time is almost the whole frame — 1347 lines out of 1350.
+At night this is unnoticeable, in daytime it gives overexposure.
 
-Регистр **инвертирован**: в нём лежит остаток кадра, а не выдержка.
+The register is **inverted**: it holds the remainder of the frame, not the exposure time.
 
 ```
-exp = VTS_полустрок - 2 * intt
+exp = VTS_half-lines - 2 * intt
 ```
 
-Меньшее `intt` даёт большее значение в регистре и более короткую экспозицию.
-Проверено прямым чтением: при `--exposure 336` в сенсоре оказалось
-`0x3048..0x304a = 0x07ec` = 2028, ровно `2700 - 2*336`.
+A smaller `intt` gives a larger value in the register and a shorter exposure.
+Verified by a direct read: with `--exposure 336` the sensor had
+`0x3048..0x304a = 0x07ec` = 2028, exactly `2700 - 2*336`.
 
-**Оговорка отменена вместе с выводом о пересвете.** Разницу 244.6 -> 234.7 я
-приписал выдержке, но прямой опыт показал, что выдержка не влияет вовсе:
-изменение в 130 раз, подтверждённое чтением регистров назад, не сдвинуло
-яркость ни на единицу. Разброс между прогонами — это разброс самого уровня,
-а не отклик на настройку. Усиление сенсора тоже проверено и совпадает со
-стоком полностью (`0x3154=0x00`, `0x314c/d=0x0040`, `0x3804=0x10`).
+**The reservation is withdrawn along with the conclusion about overexposure.** I attributed the difference
+244.6 -> 234.7 to exposure time, but a direct experiment showed that exposure time has no effect at all:
+a 130-fold change, confirmed by reading the registers back, did not move
+the brightness by a single unit. The spread between runs is the spread of the level itself,
+not a response to the setting. The sensor gain was checked too and matches
+stock completely (`0x3154=0x00`, `0x314c/d=0x0040`, `0x3804=0x10`).
 
-### Цветность пустая — и у стока тоже
+### Chroma is empty — in stock too
 
-> **ОТМЕНЕНО 2026-12-26.** Это наша настройка: ч/б режим, бит 0 регистра `0x0e0c`. См. «Белёсый кадр и цвет: уровень чёрного, баланс, DRC» в конце файла.
+> **WITHDRAWN 2026-12-26.** It is our setting: black-and-white mode, bit 0 of register `0x0e0c`. See "Washed-out frame and colour: black level, balance, DRC" at the end of the file.
 
-Во всех наших снимках плоскости U и V заполнены значением 128 ровно, то есть
-нейтралью: цвета в данных нет. PNG я собирал только из Y, поэтому он серый, —
-но и цветной собрать было бы не из чего.
+In all our snapshots the U and V planes are filled with exactly 128, that is,
+neutral: there is no colour in the data. I built the PNG from Y only, so it is grey —
+but there would have been nothing to build a colour one from either.
 
-Снимок работающего стока показывает **то же самое**: в целой части кадра U и V
-равны 128 на 100%. Значит это не наш недочёт, а свойство настройки тракта.
+A snapshot of the working stock shows **the same**: in the intact part of the frame U and V
+equal 128 at 100%. So this is not a shortcoming of ours but a property of the pipeline configuration.
 
-Ловушка, в которую я попал по дороге: первый дамп стока дал пёструю картину
-(U — 77 градаций, V — 62), и я заключил, что у стока цвет есть. На деле я снял
-буфер асинхронно, в момент записи нового кадра, и захватил область, которую
-сток перезаписывал. **Дамп чужого буфера надо проверять на целостность**: если
-изображение «разорвано» полосами, числа из него брать нельзя.
+A trap I fell into along the way: the first stock dump gave a motley picture
+(U — 77 levels, V — 62), and I concluded that stock has colour. In fact I had captured
+the buffer asynchronously, at the moment a new frame was being written, and grabbed an area that
+stock was overwriting. **A dump of someone else's buffer must be checked for integrity**: if
+the image is "torn" into stripes, no numbers can be taken from it.
 
-### Ориентация
+### Orientation
 
-**Пересмотрено 2026-12-26.** Кадр не на боку и не зеркальный: камера стояла вверх ногами, и картинка была
-повёрнута на 180°. Регистр отражения — `0x3028` (бит 1 — flip, бит 0 — mirror; стоковая `set_flipmirror`,
-0x386fc0), а не `0x3007`, поэтому `--flipmirror` ничего и не менял. Проверено по кадрам на всех четырёх значениях.
-В `vrec` это ключ `rotate=1`.
+**Revised 2026-12-26.** The frame is not on its side and not mirrored: the camera was upside down, and the picture was
+rotated by 180°. The flip register is `0x3028` (bit 1 — flip, bit 0 — mirror; stock `set_flipmirror`,
+0x386fc0), not `0x3007`, which is why `--flipmirror` changed nothing. Verified on frames for all four values.
+In `vrec` this is the `rotate=1` option.
 
-## Сток крутит ISP по кадрам: шестнадцать регуляторов
+## Stock adjusts the ISP frame by frame: sixteen controllers
 
-Это главное, чего у нас нет. Разбор `isp_startup` (0x3572e8) показал, что в
-инициализации сток не делает ничего сверх наших таблиц: `Chip_Adapt_Init`
-пуста (`bx lr`), обратный вызов `isp_core_RegisterIspInitCfgCallback`
-(0x354ca8) не регистрируется нигде в образе, остальные три шага
-(`IspInPicCfg`, `sensorDp_setAttribute2Isp`, `Isp_PkgEnable`) у нас есть.
+This is the main thing we lack. Analysis of `isp_startup` (0x3572e8) showed that in
+initialisation stock does nothing beyond our tables: `Chip_Adapt_Init`
+is empty (`bx lr`), the callback `isp_core_RegisterIspInitCfgCallback`
+(0x354ca8) is not registered anywhere in the image, the other three steps
+(`IspInPicCfg`, `sensorDp_setAttribute2Isp`, `Isp_PkgEnable`) we have.
 
-Разница в РАНТАЙМЕ. В образе шестнадцать функций `*_ctrl_run`, которые сток
-прогоняет по кадрам:
+The difference is in the RUNTIME. The image contains sixteen `*_ctrl_run` functions, which stock
+runs frame by frame:
 
-| регулятор | адрес | регистры ISP, в которые пишет |
+| controller | address | ISP registers it writes to |
 |---|---|---|
 | `blc_ctrl_run` | 0x361b4c | 0x013c, 0x0140 |
-| `apc_ctrl_run` | 0x361adc | 0x0c2c..0x0c70 (через `setGain`, `setFilterAndLut`, `setNr3dMtParam`) |
+| `apc_ctrl_run` | 0x361adc | 0x0c2c..0x0c70 (via `setGain`, `setFilterAndLut`, `setNr3dMtParam`) |
 | `acr_ctrl_run` | 0x361d28 | — |
 | `ccm_ctrl_run` | 0x361f4c | — |
 | `cfa_smooth_ctrl_run` | 0x361fd4 | 0x0a08..0x0a10 |
@@ -6348,432 +6352,432 @@ exp = VTS_полустрок - 2 * intt
 | `yc_ctrl_run` | 0x3652b4 | 0x0a64..0x0a70, **0x0e00**, 0x0e04..0x0e0c, 0x0eb0 |
 | `ynr_ctrl_run` | 0x36579c | 0x0144..0x0150, 0x0194, 0x021c, 0x0260, 0x02fc, 0x0300, 0x04d8, 0x04dc, 0x0520, 0x0524, 0x0590..0x059c, 0x0aac |
 
-Все до единого начинаются с проверки флага разрешения (`tst r3, #8` или
-подобное) и берут текущее усиление через `isp_common_get_total_gain`
-(0x357a20), после чего интерполируют параметры по таблице через
-`gainMapping` (0x358418). То есть настройка у стока — функция усиления,
-пересчитываемая каждый кадр.
+Every single one begins by checking an enable flag (`tst r3, #8` or
+similar) and takes the current gain via `isp_common_get_total_gain`
+(0x357a20), after which it interpolates parameters from a table via
+`gainMapping` (0x358418). That is, in stock the configuration is a function of gain,
+recalculated every frame.
 
-### Наш пьедестал 0x0e00 — это YIE, и у стока он ТАКОЙ ЖЕ
+### Our pedestal 0x0e00 is YIE, and stock has THE SAME
 
-`yc_ctrl_run` -> `yie_ctrl` (0x364e3c) пишет ровно в `0x0e00`, раскладывая
-его на два поля:
+`yc_ctrl_run` -> `yie_ctrl` (0x364e3c) writes exactly to `0x0e00`, splitting
+it into two fields:
 
-* биты 0..9 — `[cfg+0x4c4]`, коэффициент яркости (у нас 64)
-* биты 16..23 — `[cfg+0x4c5]`, ЗНАКОВЫЙ байт смещения
+* bits 0..9 — `[cfg+0x4c4]`, brightness coefficient (64 for us)
+* bits 16..23 — `[cfg+0x4c5]`, a SIGNED offset byte
 
-Второе поле выглядело как недостающий источник базы 128. Проверка срезов это
-НЕ подтвердила: и у работающего стока, и у нас `0x0e00 = 0x00000040`, то есть
-смещение нулевое у обоих. YIE причиной пересвета не является.
+The second field looked like the missing source of the base 128. Checking the snapshots did
+NOT confirm this: both the working stock and we have `0x0e00 = 0x00000040`, that is,
+the offset is zero in both. YIE is not the cause of the overexposure.
 
-### Найдено расхождение со стоком: бит 3 регистра 0x0590
+### A difference from stock found: bit 3 of register 0x0590
 
-Единственное стабильное расхождение в блоке DRC (`0x0590..0x0664`):
+The only stable difference in the DRC block (`0x0590..0x0664`):
 
-| регистр | сток (два среза) | было у нас |
+| register | stock (two snapshots) | we had |
 |---|---|---|
 | 0x0590 | `0x0000000a` | `0x00000002` |
 
-Разница — бит 3, который `setSideBoundaryAndSatParam` (0x362b2c) берёт из
-бита 1 байта `[cfg+0xc34]`.
+The difference is bit 3, which `setSideBoundaryAndSatParam` (0x362b2c) takes from
+bit 1 of byte `[cfg+0xc34]`.
 
-**Прежний вывод здесь был ошибочным.** В `isp_core.c` стояло снятие этого
-бита с комментарием «у стока бит нулевой» — вывод был сделан по
-ПОСЛЕЗАГРУЗОЧНОМУ состоянию регистра, когда сток ещё не запущен. У
-работающего стока бит стоит. Исправлено на установку.
+**The earlier conclusion here was mistaken.** `isp_core.c` cleared this
+bit with the comment "stock has the bit at zero" — the conclusion was drawn from the
+POST-BOOT state of the register, when stock had not been started yet. On
+a working stock the bit is set. Fixed to set it.
 
-Попутно выяснено про сам регистр: он четырёхбитный и **бит 0 железо не
-удерживает**. Запись `0x0d` из таблицы читается назад как `0x0c`, запись
-`0xff` — как `0x0e`, запись `0xffffffff` — тоже `0x0e`. Поэтому бит ставится
-правкой (`| 8u`), а не записью значения целиком.
+Also found out about the register itself: it is four bits wide and **the hardware does not
+retain bit 0**. Writing `0x0d` from the table reads back as `0x0c`, writing
+`0xff` as `0x0e`, writing `0xffffffff` also `0x0e`. So the bit is set
+by a modification (`| 8u`), not by writing the whole value.
 
-Замер на камере: с включённым битом 3 среднее `239.8` (диапазон 213..244, 32
-градации) против `241.6` без него. Сдвиг 1.8 единицы — бит влияет, но
-пересвет снимает не он. Правка оставлена, потому что приводит нас к стоку.
+Measurement on the camera: with bit 3 on the mean is `239.8` (range 213..244, 32
+levels) against `241.6` without it. A shift of 1.8 units — the bit has an effect, but
+it is not what removes the overexposure. The fix is kept because it brings us closer to stock.
 
-### BLC проверен и исключён
+### BLC checked and ruled out
 
-> **ОТМЕНЕНО 2026-12-26.** Вывод неверен: он опирался только на совпадение со стоком, запущенным
-> вручную. Запись `0x00300030` в `0x13c`/`0x140` убирает пьедестал. См. «Белёсый кадр и цвет: уровень чёрного, баланс, DRC» в конце файла.
+> **WITHDRAWN 2026-12-26.** The conclusion is wrong: it relied only on agreement with a stock started
+> by hand. Writing `0x00300030` into `0x13c`/`0x140` removes the pedestal. See "Washed-out frame and colour: black level, balance, DRC" at the end of the file.
 
-`blc_ctrl_run` (0x361b4c) пишет только в `0x13c` и `0x140`, обе ветки
-(прямая и с интерполяцией через `gainMapping`) сходятся туда же. У стока и у
-нас эти регистры нулевые — BLC выключен у обоих, вычитание уровня чёрного
-причиной быть не может.
+`blc_ctrl_run` (0x361b4c) writes only to `0x13c` and `0x140`, both branches
+(direct and interpolating via `gainMapping`) converge there. In stock and in
+ours these registers are zero — BLC is off in both, so black level subtraction
+cannot be the cause.
 
-## ИСПРАВЛЕНИЕ: буфер статистики ISP — это СЛОВА, а не байты
+## CORRECTION: the ISP statistics buffer consists of WORDS, not bytes
 
-Это была ошибка, которая долго сбивала поиск причины пересвета.
+This was a mistake that for a long time misled the search for the cause of the overexposure.
 
-Буфер статистики, на который указывают регистры `0x04ec` и `0x0524`, состоит
-из 32-битных слов, по ЧЕТЫРЕ слова на блок:
+The statistics buffer pointed to by registers `0x04ec` and `0x0524` consists
+of 32-bit words, FOUR words per block:
 
-| слово | смысл |
+| word | meaning |
 |---|---|
-| 0 | сумма яркости по блоку |
-| 1 | число пикселей в блоке — всегда 480 |
-| 2 | минимум по блоку |
-| 3 | максимум по блоку |
+| 0 | brightness sum over the block |
+| 1 | number of pixels in the block — always 480 |
+| 2 | minimum over the block |
+| 3 | maximum over the block |
 
-Блоков 64 (сетка 8x8). Средняя яркость блока = слово0 / слово1.
+There are 64 blocks (8x8 grid). Mean brightness of a block = word0 / word1.
 
-Прежде буфер читался как массив байт, и так получилось число «245.2 у
-стока», из которого следовал вывод: «сток видит то же, что мы, значит
-пересвет возникает на выходе». Число было бессмысленным — это младшие байты
-32-битных сумм.
+Previously the buffer was read as a byte array, and that is how the number "245.2 in
+stock" came about, from which followed the conclusion: "stock sees the same as we do, so the
+overexposure arises at the output". The number was meaningless — these are the low bytes
+of 32-bit sums.
 
-### Правильные числа: дело не в яркости, а в КОНТРАСТЕ
+### Correct numbers: the issue is not brightness but CONTRAST
 
-Замер одной и той же ночной сцены, одинаковой меркой:
+Measurement of one and the same night scene with the same yardstick:
 
-| | среднее | размах по блокам | ско |
+| | mean | spread across blocks | std dev |
 |---|---|---|---|
-| сток | 66.6 | 22.4 (51.1..73.6) | 6.07 |
-| наш | 60.1 | 7.8 (56.4..64.1) | 1.96 |
+| stock | 66.6 | 22.4 (51.1..73.6) | 6.07 |
+| ours | 60.1 | 7.8 (56.4..64.1) | 1.96 |
 
-Яркость почти одинакова — расхождение 10%, а не вчетверо, как считалось. А
-вот контраст различается втрое: у стока по блокам идёт плавный осмысленный
-переход (слева темнее, к середине светлее), у нас почти ровное поле со
-слабой рябью.
+The brightness is almost the same — a 10% difference, not fourfold as had been thought. But
+the contrast differs threefold: in stock there is a smooth meaningful
+transition across the blocks (darker on the left, lighter towards the middle), we have an almost flat field with
+faint ripple.
 
-**Главное следствие: это измерено САМИМ ISP, до выхода.** Значит контраст
-теряется во входном тракте, а не при формировании выходного кадра. Весь
-прежний поиск «кто поднимает пьедестал на выходе» искал не там.
+**The main consequence: this is measured by the ISP ITSELF, before the output.** So contrast
+is lost in the input pipeline, not while forming the output frame. The whole
+earlier search for "what raises the pedestal at the output" was looking in the wrong place.
 
-Коэффициент 3.99 между нашей статистикой (60.1) и нашим кадром (239.8)
-поломкой НЕ является: это штатное преобразование 10 бит -> 8 бит, у стока
-такое же.
+The factor of 3.99 between our statistics (60.1) and our frame (239.8)
+is NOT a breakage: it is the normal 10 bit -> 8 bit conversion, stock has
+the same.
 
-## drc_ctrl_run: разобран, реализовывать не нужно
+## drc_ctrl_run: worked out, no need to implement
 
-> **ОТМЕНЕНО 2026-12-26.** «DRC бездействует» неверно: его обход (`0x28` бит 22) заметно
-> опускает тени. Верно лишь то, что регистры не меняются по ходу работы. См. «Белёсый кадр и цвет: уровень чёрного, баланс, DRC» в конце файла.
+> **WITHDRAWN 2026-12-26.** "DRC is idle" is wrong: bypassing it (`0x28` bit 22) noticeably
+> lowers the shadows. The only true part is that the registers do not change during operation. See "Washed-out frame and colour: black level, balance, DRC" at the end of the file.
 
-Разбор (0x362c3c): проверка `ldrsb [cfg+17] >= 0` -> выход (знаковый байт,
-не `tst`, как у прочих регуляторов), затем бит 7 из `[cfg+0xc34]` в бит 22
-регистра `0x28` (инверсно), затем `total_gain` и шесть настройщиков:
+Analysis (0x362c3c): the check `ldrsb [cfg+17] >= 0` -> exit (a signed byte,
+not `tst` as in the other controllers), then bit 7 of `[cfg+0xc34]` into bit 22
+of register `0x28` (inverted), then `total_gain` and six tuners:
 `setBrightParam` (0x362bcc), `getCurrentCurve` (0x362630),
 `setContrastParam` (0x3626e4), `setGradCoordinate` (0x362884),
 `setStatWindowSize` (0x36290c), `setSideBoundaryAndSatParam` (0x362b2c).
 
-`setBrightParam` пишет в `0x5ac` байт `255 - значение`, где значение берётся
-либо прямо из `[cfg+0xc4e]`, либо через `gainMapping` по таблице
-`[cfg+0xc70]`; плюс `0x5a4` и `0x5fc`.
+`setBrightParam` writes into `0x5ac` the byte `255 - value`, where the value is taken
+either directly from `[cfg+0xc4e]`, or via `gainMapping` from the table
+`[cfg+0xc70]`; plus `0x5a4` and `0x5fc`.
 
-**Реализация не нужна, и вот почему.** Все 24 регистра, которые трогает
-`drc_ctrl_run`, проверены на живом стоке:
+**No implementation is needed, and here is why.** All 24 registers that
+`drc_ctrl_run` touches have been checked on a live stock:
 
-* между двумя независимыми срезами НЕ меняются ни один;
-* на изменение усиления не реагируют;
-* после правки бита 3 регистра `0x0590` полностью совпадают с нашими.
+* not one changes between two independent snapshots;
+* they do not react to a gain change;
+* after fixing bit 3 of register `0x0590` they fully match ours.
 
-То есть при нашем усилении DRC бездействует, и наш код записывал бы ровно те
-же значения, что уже лежат в таблицах.
+That is, at our gain DRC is idle, and our code would write exactly the
+same values that are already in the tables.
 
-### Попутно: сток в этой сцене держит МИНИМАЛЬНОЕ усиление
+### Incidentally: stock holds MINIMUM gain in this scene
 
-Шесть замеров подряд у работающего стока ночью:
+Six measurements in a row on a working stock at night:
 
-* `0x3154` (индекс аналогового усиления) = 0, то есть 1.0x
-* `0x314c/0x314d` (цифровое) = 0x0040, то есть 1.0x
-* `0x3804` (диапазон) = 0x10
-* выдержка `0x3048..0x304a` = 0x00000a
+* `0x3154` (analogue gain index) = 0, that is, 1.0x
+* `0x314c/0x314d` (digital) = 0x0040, that is, 1.0x
+* `0x3804` (range) = 0x10
+* exposure time `0x3048..0x304a` = 0x00000a
 
-Выдержка 10 в регистре остатка означает `intt = (2700 - 10) / 2 = 1345` —
-практически полный кадр, то есть МАКСИМУМ. Сток видит сцену тёмной и уже
-выкрутил выдержку до предела, усиление при этом держит на минимуме.
+An exposure value of 10 in the remainder register means `intt = (2700 - 10) / 2 = 1345` —
+practically the full frame, that is, the MAXIMUM. Stock sees the scene as dark and has already
+turned the exposure time up to the limit, while keeping gain at the minimum.
 
-### Негодный приём проверки (снова тот же)
+### A worthless checking technique (the same one again)
 
-Попытка проверить реакцию DRC записью `0x3154` на живом стоке ничего не
-показала и показать не могла: запись индекса усиления без регистра диапазона
-`0x3804` и без перезапуска потока на кадр не действует — это уже было
-установлено ранее. `total_gain` не изменился, и регулятор правильно
-промолчал. Менять усиление для такой проверки надо тем же путём, каким его
-меняет сам сток.
+An attempt to check the DRC reaction by writing `0x3154` on a live stock showed
+nothing and could not have: writing the gain index without the range register
+`0x3804` and without restarting the stream has no effect on the frame — this had already been
+established earlier. `total_gain` did not change, and the controller rightly
+stayed silent. For such a check the gain has to be changed the same way
+stock itself changes it.
 
-## КАРТИНКА ПОЛУЧЕНА: причина была в маске модулей
+## A PICTURE OBTAINED: the cause was the module mask
 
-Блок `0x0500..0x057f` оказался блоком AWB (баланс белого): в него пишут
+Block `0x0500..0x057f` turned out to be the AWB (white balance) block: it is written by
 `isp_core_set_awb_stat_cfg`, `isp_core_set_awb_adv_stat_cfg`,
 `isp_core_set_awb_gain`, `isp_common_set_gain`, `isp_core_set_wb_init_cfg`.
-Сверка всего блока со стоком дала два расхождения, и оба оказались
-настоящими ошибками.
+Comparing the whole block with stock gave two differences, and both turned out to be
+real errors.
 
-### Ошибка 1: красный и синий каналы были переставлены
+### Error 1: the red and blue channels were swapped
 
-`isp_core_set_wb_init_cfg` (0x354d1c) получает три коэффициента (R, G, B) и
-раскладывает их по ЧЕТЫРЁМ позициям по таблице байеровского шаблона, индекс
-которой берёт из битов 3..4 регистра `0x28` (`ubfx lr, lr, #3, #2`). Зелёный
-кладётся дважды:
+`isp_core_set_wb_init_cfg` (0x354d1c) receives three coefficients (R, G, B) and
+spreads them over FOUR positions by a Bayer pattern table, the index
+of which it takes from bits 3..4 of register `0x28` (`ubfx lr, lr, #3, #2`). Green
+is put in twice:
 
-    0x570 = поз0 | поз1 << 16
-    0x574 = поз2 | поз3 << 16
+    0x570 = pos0 | pos1 << 16
+    0x574 = pos2 | pos3 << 16
 
-Шаблон у нас и у стока одинаков (`0x28 = 0x0008db94`, индекс 2), а значения
-были зеркальны:
+The pattern is the same for us and stock (`0x28 = 0x0008db94`, index 2), but the values
+were mirrored:
 
-| | поз0 | поз1 | поз2 | поз3 | смысл |
+| | pos0 | pos1 | pos2 | pos3 | meaning |
 |---|---|---|---|---|---|
-| сток | 0x35c | 0x200 | 0x200 | 0x2e4 | R=860 G=512 B=740 |
-| было у нас | 0x2e4 | 0x200 | 0x200 | 0x35c | R=740 G=512 B=860 |
+| stock | 0x35c | 0x200 | 0x200 | 0x2e4 | R=860 G=512 B=740 |
+| we had | 0x2e4 | 0x200 | 0x200 | 0x35c | R=740 G=512 B=860 |
 
-Зелёный `0x200` = 512 = 1.0x у обоих — опорный канал. Причина: таблица
-регистров снята с `.rodata` образа, где коэффициенты лежат в своём порядке,
-и генератор взял их как есть, не применив раскладку по шаблону. Исправлено
-записью стоковых значений в `isp_core.c`.
+Green `0x200` = 512 = 1.0x in both — the reference channel. The cause: the register
+table was taken from the `.rodata` of the image, where the coefficients are in their own order,
+and the generator took them as is without applying the pattern layout. Fixed
+by writing the stock values in `isp_core.c`.
 
-Замер: яркость 60.1 -> 55.9, но контраст НЕ вырос (размах 7.8 -> 7.0).
-Ошибка настоящая, но не она держала картинку.
+Measurement: brightness 60.1 -> 55.9, but contrast did NOT grow (spread 7.8 -> 7.0).
+The error is real, but it was not what held back the picture.
 
-### Ошибка 2 (главная): ioctl ARM_VI затирает маску модулей
+### Error 2 (the main one): the ARM_VI ioctl overwrites the module mask
 
-После правки AWB во всём срезе осталось ровно ОДНО стабильное расхождение
-со стоком (прочие пятнадцать — адреса буферов, то есть разные выделения
-памяти):
+After the AWB fix exactly ONE stable difference from stock remained in the whole snapshot
+(the other fifteen are buffer addresses, that is, different memory
+allocations):
 
-    0x0030: сток 0x00fedf83, наш 0x009edf83
+    0x0030: stock 0x00fedf83, ours 0x009edf83
 
-Различались биты 21 и 22 маски модулей обработки. Константа
-`IPB_MODULES_STOCK` при этом УЖЕ была стоковой, и проверка `ispoke` на
-остановленном ISP показала, что железо эти биты прекрасно удерживает.
+Bits 21 and 22 of the processing module mask differed. The constant
+`IPB_MODULES_STOCK`, however, was ALREADY the stock one, and a check with `ispoke` on a
+stopped ISP showed that the hardware retains these bits perfectly well.
 
-Печать по шагам нашла виновника:
+Step-by-step printing found the culprit:
 
-    маска записана           0x00fedf83  (читается назад верно)
-    после isp_set_vi_pol     0x00fedf83
-    перед alloc_bufs         0x00fedf83
-    перед isp_sensor_arm     0x00fedf83
-    ДО пуска конвейера       0x0096df83  <- сброшены биты 19, 21, 22
+    mask written             0x00fedf83  (reads back correctly)
+    after isp_set_vi_pol     0x00fedf83
+    before alloc_bufs        0x00fedf83
+    before isp_sensor_arm    0x00fedf83
+    BEFORE pipeline start    0x0096df83  <- bits 19, 21, 22 cleared
 
-**`ioctl ISP_IOC_ARM_VI` (`isp_sensor_arm`) перезаписывает регистр `0x30`
-своим значением.** Маска задавалась в `isp_core_init`, то есть ДО него, и
-потому пропадала.
+**`ioctl ISP_IOC_ARM_VI` (`isp_sensor_arm`) overwrites register `0x30`
+with its own value.** The mask was set in `isp_core_init`, that is, BEFORE it, and
+was therefore lost.
 
-Исправление: маска переставляется непосредственно перед пуском конвейера,
-после `ARM_VI`.
+The fix: the mask is set again immediately before the pipeline start,
+after `ARM_VI`.
 
-### Результат
+### Result
 
-Статистика ISP по 64 блокам, одна и та же сцена:
+ISP statistics over 64 blocks, one and the same scene:
 
-| состояние | среднее | размах | ско |
+| state | mean | spread | std dev |
 |---|---|---|---|
-| R/B переставлены, маска неполная | 60.1 | 7.8 | 1.96 |
-| R/B исправлены, маска неполная | 55.9 | 7.0 | 1.73 |
-| **маска полная** | **166.6** | **214.1** | **55.52** |
-| сток (для сравнения) | 66.6 | 22.4 | 6.07 |
+| R/B swapped, mask incomplete | 60.1 | 7.8 | 1.96 |
+| R/B fixed, mask incomplete | 55.9 | 7.0 | 1.73 |
+| **mask complete** | **166.6** | **214.1** | **55.52** |
+| stock (for comparison) | 66.6 | 22.4 | 6.07 |
 
-Контраст вырос в тридцать раз. По блокам пошла осмысленная структура: слева
-285..249, справа 71..84, с плавными переходами.
+Contrast grew thirtyfold. A meaningful structure appeared across the blocks: on the left
+285..249, on the right 71..84, with smooth transitions.
 
-**Снятый кадр содержит чёткое изображение:** светильник на потолке, винты по
-ободу, наклейка с маркировкой и значком CE, упаковка с читаемой кириллицей.
-Резкость настоящая.
+**The captured frame contains a clear image:** a lamp on the ceiling, screws around
+its rim, a sticker with markings and the CE mark, packaging with readable Cyrillic lettering.
+The sharpness is real.
 
-Остаётся: кадр сильно пересвечен (Y в среднем 240 из 255), потому что
-автоэкспозиции у нас нет — выдержка стоит на максимуме при включённом свете.
-И цветность пока отсутствует: U и V ровно 128 без единого отклонения.
+What remains: the frame is heavily overexposed (Y averages 240 of 255), because
+we have no auto exposure — the exposure time is at maximum with the light on.
+And there is no chroma yet: U and V are exactly 128 without a single deviation.
 
-## Цветность: причина НЕ найдена (раздел переписан)
+## Chroma: the cause has NOT been found (section rewritten)
 
-> **ОТМЕНЕНО 2026-12-26.** Причина найдена: бит 0 регистра `0x0e0c`. См. «Белёсый кадр и цвет: уровень чёрного, баланс, DRC» в конце файла.
+> **WITHDRAWN 2026-12-26.** The cause has been found: bit 0 of register `0x0e0c`. See "Washed-out frame and colour: black level, balance, DRC" at the end of the file.
 
-Вопрос, почему U и V в кадре ровно 128, **остаётся открытым**.
+The question of why U and V in the frame are exactly 128 **remains open**.
 
-> **Этот раздел раньше назывался «чинить нечего, сцена серая» и утверждал,
-> что 128 — корректное измерение ночной сцены с ИК-подсветкой. Вывод
-> ОПРОВЕРГНУТ: пользователь сообщил, что свет в комнате включён, а картинка
-> всё равно чёрно-белая. Замер при включённом свете подтвердил — яркость в
-> кадре живая (187..230, 42 градации), цветность по-прежнему ровно 128 во
-> всех 522240 отсчётах. Разделы ниже про vomode и про сдвиг `w*h` остаются
-> в силе, а «решающая проверка» и прежний вывод — нет.**
+> **This section used to be called "nothing to fix, the scene is grey" and claimed
+> that 128 is a correct measurement of a night scene with IR illumination. The conclusion
+> is REFUTED: the user reported that the light in the room is on, and the picture
+> is still black and white. A measurement with the light on confirmed it — the brightness in
+> the frame is live (187..230, 42 levels), the chroma is still exactly 128 in
+> all 522240 samples. The sections below about vomode and about the `w*h` offset remain
+> valid, while the "decisive check" and the earlier conclusion do not.**
 
-### Режим вывода канала сменить нельзя, и менять не нужно
+### The channel output mode cannot be changed, and does not need to be
 
-Поле `[0x12]` в ответе `vpu_get_chn_frame` — это НЕ код пиксельного
-формата, а **vomode**, режим вывода. Драйвер берёт его не от нас, а из
-своей таблицы каналов (`.data` модуля isp, `+0x134`, шаг 13 слов):
+Field `[0x12]` in the `vpu_get_chn_frame` response is NOT a pixel
+format code but **vomode**, the output mode. The driver takes it not from us but from
+its own channel table (`.data` of the isp module, `+0x134`, step of 13 words):
 
-| канал | vomode | маска разрешённых |
+| channel | vomode | mask of allowed ones |
 |---|---|---|
 | 0 | 1 | 0x2 |
 | 1 | 1 | 0x2 |
 | 2 | 5 | 0x20 |
 
-У канала 0 маска `0x2` разрешает только бит 1, то есть vomode 1 —
-единственно возможный. По `vpu_set_chn_size_and_vomode` (0x2167c) при
-vomode 0 или 1 раскладка как раз NV12 (`[0x22c] = w*h`, `[0x230] = w*h/2`),
-а vomode 5 даёт `w*h*4`. То есть наш канал уже в режиме с цветностью.
+For channel 0 the mask `0x2` allows only bit 1, that is, vomode 1 —
+the only possible one. According to `vpu_set_chn_size_and_vomode` (0x2167c), with
+vomode 0 or 1 the layout is exactly NV12 (`[0x22c] = w*h`, `[0x230] = w*h/2`),
+while vomode 5 gives `w*h*4`. That is, our channel is already in a mode with chroma.
 
-«Плоскостей 1» в печати пробника — не признак отсутствия цвета: драйвер
-ставит 1 для всех режимов, кроме 5.
+"Planes 1" in the probe output is not a sign of missing colour: the driver
+sets 1 for all modes except 5.
 
-### Неверный ход: искать UV по сдвигу w*h
+### A wrong move: looking for UV at offset w*h
 
-Попытка брать цветность по `paddr + w*h` дала «30 градаций вместо одной»
-и выглядела как успех, но U и V при этом совпадали до десятой доли
-(197.5 оба) — для настоящего цвета невозможно. Прямая проверка: область по
-`paddr + w*h` содержит диапазон 0..252 со средним 80, U и V не различаются
-(0.06 на одном из срезов), а при выводе картинкой — регулярный растр, не
-изображение.
+An attempt to take chroma at `paddr + w*h` gave "30 levels instead of one"
+and looked like success, but U and V matched to within a tenth
+(197.5 both) — impossible for real colour. A direct check: the area at
+`paddr + w*h` contains the range 0..252 with mean 80, U and V are indistinguishable
+(0.06 in one of the slices), and when output as a picture it is a regular raster, not
+an image.
 
-**Это была чужая память кучи VMM, лежащая следом за кадром**, а не часть
-кадра и не чьи-то «служебные данные в картинке». Буфер не единый, сдвиг
-`w*h` к плоскости цветности не ведёт. Правка откачена.
+**It was someone else's memory of the VMM heap lying right after the frame**, not part
+of the frame and not anyone's "service data in the picture". The buffer is not contiguous, the offset
+`w*h` does not lead to the chroma plane. The change has been reverted.
 
-### Что проверено при включённом свете
+### What was checked with the light on
 
-Железо **пишет Y и не пишет UV**: буфер цветности при живом потоке не
-меняется между снимками (одинаковый md5), буфер яркости — меняется.
+The hardware **writes Y and does not write UV**: the chroma buffer does not
+change between snapshots on a live stream (same md5), the luma buffer does.
 
-Совпадает со стоком бит в бит (срез на ОСТАНОВЛЕННОМ конвейере — при живом
-часть регистров банковые и сравнение врёт, см. ниже):
+Matches stock bit for bit (snapshot with the pipeline STOPPED — on a live one
+some registers are banked and the comparison lies, see below):
 
-- матрица RGB→YUV `0x0a64..0x0a70`, CCM `0x0a30..0x0a40`, насыщенность
-  `0x0e00..0x0e0c`, баланс белого `0x0570`/`0x0574`, байеровский шаблон
+- the RGB→YUV matrix `0x0a64..0x0a70`, CCM `0x0a30..0x0a40`, saturation
+  `0x0e00..0x0e0c`, white balance `0x0570`/`0x0574`, Bayer pattern
   `0x0028`;
-- выходной тракт целиком: адрес и шаг UV, биты включения каналов
-  (`0x0030` биты 20/21/22), биты режима (`0x0030` бит 9, `0x00e8` бит 24),
-  масштаб `0xf14`/`0xf18`/`0xf1c` (нулевой у обоих, 1:1);
-- смещение цветности `(w*h + 1023) & ~1023` от ЁМКОСТИ канала, не от
-  размера кадра: `UV = Y + 0x384000` (2560×1440) у обоих.
+- the whole output pipeline: UV address and stride, channel enable bits
+  (`0x0030` bits 20/21/22), mode bits (`0x0030` bit 9, `0x00e8` bit 24),
+  scaling `0xf14`/`0xf18`/`0xf1c` (zero in both, 1:1);
+- the chroma offset `(w*h + 1023) & ~1023` from the channel CAPACITY, not from
+  the frame size: `UV = Y + 0x384000` (2560×1440) in both.
 
-Из 70 стабильных расхождений со стоком все лежат вне тракта цветности:
-геометрия, коэффициенты масштабатора, неиспользуемые каналы 1 и 2.
+Of the 70 stable differences from stock, all lie outside the chroma pipeline:
+geometry, scaler coefficients, unused channels 1 and 2.
 
-Запись стокового значения насыщенности (`0x0e08 = 0x03ff0080`) при живом
-потоке железом принимается, но на цветность не влияет. Режим `ycmean_4`
-через `/proc/driver/vpu` — тоже: это блок СТАТИСТИКИ, не источник UV.
+Writing the stock saturation value (`0x0e08 = 0x03ff0080`) on a live
+stream is accepted by the hardware but does not affect chroma. The `ycmean_4` mode
+via `/proc/driver/vpu` likewise: it is a STATISTICS block, not the source of UV.
 
-### Отозванная «решающая проверка»
+### The retracted "decisive check"
 
-Прежде здесь стояло, что у стока в буфере то же самое. **Проверка
-негодная.** На живом стоке (счётчики растут, 2183 → 2259 за 3 с) буферы по
-`0x1350` и `0x1354` не меняются вовсе: тот же md5 и через 4 секунды, и
-спустя часы, и после перезагрузки. Причём это касается и ЯРКОСТИ —
-`0xa0000000` статичен и содержит не картинку (среднее 54.6, 55% нулей).
+Previously it stated here that stock has the same thing in its buffer. **The check is
+worthless.** On a live stock (counters growing, 2183 → 2259 in 3 s) the buffers at
+`0x1350` and `0x1354` do not change at all: the same md5 after 4 seconds,
+hours later, and after a reboot. And this applies to BRIGHTNESS too —
+`0xa0000000` is static and does not contain a picture (mean 54.6, 55% zeros).
 
-Сток пишет кадры не по этим адресам, а сравнение сопоставляло нашу живую
-память с чужой статичной. Поэтому неизвестно даже, формирует ли сток
-цветность: не исключено, что 128 на обеих сторонах для этого режима норма.
+Stock writes frames not to these addresses, and the comparison matched our live
+memory against someone else's static one. So it is not even known whether stock forms
+chroma: it is possible that 128 on both sides is normal for this mode.
 
-### Что остаётся непроверенным
+### What remains unchecked
 
-Найти, куда сток на самом деле кладёт кадр. Выяснено по пути:
-`FH_VENC_Submit_ENC` сток не зовёт вовсе; `FH_SYS_BindVpu2Enc` шлёт
-`ioctl 0xc0104d00` на `/dev/media_process` со структурой
-`{2, src, id_a, id_b}` — этой привязки мы не делаем, но
-`media_object_bind` только ведёт учёт, данные не двигает, и
-`media_object_get_bind` не импортируют ни `isp.ko`, ни `enc.ko`.
-**Неверно, см. «Поток H.264» в конце файла.**
+Find where stock actually puts the frame. Established along the way:
+stock does not call `FH_VENC_Submit_ENC` at all; `FH_SYS_BindVpu2Enc` sends
+`ioctl 0xc0104d00` to `/dev/media_process` with the structure
+`{2, src, id_a, id_b}` — we do not make this binding, but
+`media_object_bind` only does bookkeeping, it does not move data, and
+`media_object_get_bind` is imported by neither `isp.ko` nor `enc.ko`.
+**Wrong, see "H.264 stream" at the end of the file.**
 
-## Автоэкспозиция: регулятор написан и работает
+## Auto exposure: the controller is written and works
 
-### Что взято у стока
+### What was taken from stock
 
-Покадровый цикл (`isp_core_ae_awb_run`, 0x355d2c):
+The per-frame loop (`isp_core_ae_awb_run`, 0x355d2c):
 
     ioctl -> stat_update -> isp_core_set_stat_ready -> ae_run -> Awb_Ctrl
 
-Внутри `ae_run` (0x35bdf0) порядок задаёт `updateAeStatus` (0x367b9c):
+Inside `ae_run` (0x35bdf0) the order is set by `updateAeStatus` (0x367b9c):
 
-    целевая яркость = [ядро+0x28] >> 4   (updateTarLuma, 0x35e784)
-    текущая яркость = [ядро+0x24] >> 4   (updateCurrLuma, 0x35e7b0)
-    ошибка          = [0x28] - [0x24]    (updateErrLuma, 0x35e7dc)
-    далее выдержка, усиления, EV
+    target brightness  = [core+0x28] >> 4   (updateTarLuma, 0x35e784)
+    current brightness = [core+0x24] >> 4   (updateCurrLuma, 0x35e7b0)
+    error              = [0x28] - [0x24]    (updateErrLuma, 0x35e7dc)
+    then exposure time, gains, EV
 
-То есть сток ведёт пропорциональный регулятор по разности целевой и
-измеренной яркости, и выдержку меняет РАНЬШЕ усиления.
+That is, stock runs a proportional controller on the difference between target and
+measured brightness, and changes exposure time BEFORE gain.
 
-В `ae_metering` (0x35c594) яркость получается как КОРЕНЬ из взвешенной
-суммы, сдвинутой на 12 бит (`lsl #12` -> `ae_isqrt`, 0x35d308) — гамма-замер,
-который не даёт одному засвеченному углу утянуть всю экспозицию.
+In `ae_metering` (0x35c594) brightness is obtained as the ROOT of a weighted
+sum shifted by 12 bits (`lsl #12` -> `ae_isqrt`, 0x35d308) — a gamma metering
+that does not let one blown-out corner drag the whole exposure.
 
-Остальное стокового AE (три режима замера, таблицы весов, очередь
-синхронизации, маршруты EV, гистограмма) не воспроизводилось: для рабочей
-камеры достаточно регулятора на том же измерении, которое делает железо.
+The rest of the stock AE (three metering modes, weight tables, synchronisation
+queue, EV routes, histogram) was not reproduced: for a working
+camera a controller on the same measurement that the hardware makes is enough.
 
-### Ловушка: указатель статистики часто показывает на ПУСТОЙ буфер
+### Trap: the statistics pointer often points to an EMPTY buffer
 
-> **ОТМЕНЕНО 2026-12-26.** Буфер не пуст: сетка лежит по `+0x2030` от
-> указателя, а поиск по странице находил хвост соседней записи. Числа
-> статистики ниже и цель 108 сняты этим неверным замером. См. «Автоэкспозиция: полная сетка и ступени 10 мс» в
-> конце файла.
+> **WITHDRAWN 2026-12-26.** The buffer is not empty: the grid lies at `+0x2030` from
+> the pointer, and the search over the page was finding the tail of a neighbouring record. The statistics
+> numbers below and the target 108 were obtained with this wrong measurement. See "Auto exposure: the full grid and 10 ms steps" at
+> the end of the file.
 
-Регистр `0x0524` ходит по кольцу из нескольких буферов, и в момент чтения
-нередко указывает на тот, который железо только начало заполнять. Замерено:
-указатель давал `0xa2580200`, а готовые данные лежали в странице
-`0xa258c000` по смещению `0x2c8`.
+Register `0x0524` walks around a ring of several buffers, and at the moment of reading
+it often points to the one the hardware has only just started filling. Measured:
+the pointer gave `0xa2580200`, while the ready data lay in page
+`0xa258c000` at offset `0x2c8`.
 
-Читать по указателю «в лоб» поэтому нельзя — первые заходы давали «все 64
-блока пусты». Решение: отображать страницу целиком и искать начало записи
-по опознавательному признаку — второе слово каждого блока равно 480
-(число пикселей в блоке), четыре подряд таких блока означают начало.
+So one cannot read by the pointer head-on — the first attempts gave "all 64
+blocks are empty". Solution: map the whole page and look for the start of the record
+by a distinguishing sign — the second word of each block is 480
+(number of pixels in the block), four such blocks in a row mean the start.
 
-### Результат
+### Result
 
-`custom/app/src/plat/isp_ae.c`, ключ пробника `--ae [цель]`.
+`custom/app/src/plat/isp_ae.c`, probe option `--ae [target]`.
 
-Прогон на камере, цель 108:
+Run on the camera, target 108:
 
-    запуск:  яркость  46, выдержка    2, усиление 64
-    ...      яркость  93, выдержка 1340, усиление 64   <- выдержка в пределе
-    ...      яркость  96, выдержка 1340, усиление 66   <- пошло усиление
-    итог:    яркость 106 при цели 108, усиление 76/64, вмешательств 53
+    start:   brightness  46, exposure    2, gain 64
+    ...      brightness  93, exposure 1340, gain 64   <- exposure at the limit
+    ...      brightness  96, exposure 1340, gain 66   <- gain kicked in
+    result:  brightness 106 with target 108, gain 76/64, 53 interventions
 
-Регулятор сходится, держит цель и сам переключается с выдержки на усиление,
-когда выдержка упирается в предел — как и сток.
+The controller converges, holds the target and switches by itself from exposure time to gain
+when exposure hits the limit — like stock.
 
-### Открытый вопрос: кадр НЕ следует за статистикой
+### Open question: the frame does NOT follow the statistics
 
-Статистика пришла к цели, а выходной кадр не изменился:
+The statistics reached the target, but the output frame did not change:
 
-| | статистика | кадр |
+| | statistics | frame |
 |---|---|---|
-| без AE | 166 | 240 |
-| с AE | 104 | 240 |
-| сток | 66.6 | 241.5 |
+| without AE | 166 | 240 |
+| with AE | 104 | 240 |
+| stock | 66.6 | 241.5 |
 
-Регистры сенсора при этом применяются верно (`0x3048 = 0x14`, то есть
-intt 1340; `0x3154 = 0x25`). Кадр читался и из снимка, и прямо из памяти по
-`0x1350` — везде около 240.
+The sensor registers are applied correctly meanwhile (`0x3048 = 0x14`, that is
+intt 1340; `0x3154 = 0x25`). The frame was read both from a snapshot and straight from memory at
+`0x1350` — about 240 everywhere.
 
-**Главное: у стока ровно та же картина**, и расхождение у него даже больше
-нашего. Значит пересвет кадра — не следствие нашей экспозиции, а свойство
-тракта за точкой замера статистики. Искать надо там.
+**The main thing: stock has exactly the same picture**, and its discrepancy is even larger
+than ours. So the frame overexposure is not a consequence of our exposure but a property of
+the pipeline beyond the point where statistics are measured. That is where to look.
 
-## Тракт после статистики: кадр СЛЕДУЕТ за ней, но сжат у потолка
+## The pipeline after statistics: the frame DOES follow them but is compressed at the ceiling
 
-### Раскладка блока статистики (ispp_set_stat_addr, 0x11148)
+### Layout of the statistics block (ispp_set_stat_addr, 0x11148)
 
-Шаг одной записи — `0x60c8` байт, внутри несколько таблиц:
+The step of one record is `0x60c8` bytes, with several tables inside:
 
-| смещение | что |
+| offset | what |
 |---|---|
-| +0x0000 | сюда смотрит `0x0524`; сетки яркости здесь НЕТ (исправлено 2026-12-26) |
-| +0x2000 | копия регистров `0x498..0x4c8` (12 слов) |
-| +0x2030 | сюда смотрит `0x04ec`; сетка яркости, 4 таблицы 16x16 |
-| +0x6030 | копия регистров от `0x1500`, 0x90 байт |
-| +0x60c0 | регистр `0x270` |
-| +0x60c4 | регистр `0x274` (младшие 24 бита) |
+| +0x0000 | `0x0524` points here; there is NO brightness grid here (corrected 2026-12-26) |
+| +0x2000 | copy of registers `0x498..0x4c8` (12 words) |
+| +0x2030 | `0x04ec` points here; brightness grid, 4 tables of 16x16 |
+| +0x6030 | copy of registers from `0x1500`, 0x90 bytes |
+| +0x60c0 | register `0x270` |
+| +0x60c4 | register `0x274` (lower 24 bits) |
 
-Наш замер — сетка по `+0x0000`, её заполняет ISPP. Есть и вторая статистика:
-`ispf_get_stat` (0x1149c) читает ОДИН регистр `0x0c94` — скалярная
-статистика IPF, не блочная.
+Our measurement is the grid at `+0x0000`, filled by ISPP. There is a second set of statistics too:
+`ispf_get_stat` (0x1149c) reads ONE register `0x0c94` — a scalar
+IPF statistic, not a block one.
 
-### Связь статистики и кадра: измерено в одном прогоне
+### Link between statistics and frame: measured in one run
 
-Прежний вывод «кадр не следует за статистикой» был ОШИБОЧНЫМ. Он опирался
-на замеры, сделанные снаружи, а они никуда не годились по двум причинам:
-снимались после завершения прогона (ISP уже не настроен — 378 расхождений
-со стоком вместо нуля) и останавливали поток сенсора записью `0x3000 = 1`,
-после чего тракт вставал совсем (`get_chn_frame` возвращал ошибку подряд).
+The earlier conclusion "the frame does not follow the statistics" was WRONG. It relied
+on measurements made from outside, and those were no good for two reasons:
+they were taken after the run had ended (the ISP is no longer configured — 378 differences
+from stock instead of zero) and they stopped the sensor stream by writing `0x3000 = 1`,
+after which the pipeline stalled completely (`get_chn_frame` returned errors in a row).
 
-Правильный замер — изнутри пробника, кадр за кадром, в одном прогоне
-(ключ `--ae` печатает статистику и яркость кадра рядом):
+The correct measurement is from inside the probe, frame by frame, in one run
+(the `--ae` option prints the statistics and frame brightness side by side):
 
-| статистика | кадр |
+| statistics | frame |
 |---|---|
 | 46 | 198 |
 | 45 | 227 |
@@ -6783,292 +6787,292 @@ intt 1340; `0x3154 = 0x25`). Кадр читался и из снимка, и п
 | 93 | 239 |
 | 104 | 240 |
 
-**Кадр следует за статистикой, но связь сжата у потолка**: на участке
-45..104 наклон всего 0.22 единицы кадра на единицу статистики, тогда как в
-самом начале был скачок на 29 единиц. Кривая с насыщением.
+**The frame follows the statistics, but the relation is compressed at the ceiling**: in the range
+45..104 the slope is only 0.22 units of frame per unit of statistics, whereas at
+the very beginning there was a jump of 29 units. A saturating curve.
 
-### Причина: YIE, регистр 0x0e00 — это МНОЖИТЕЛЬ
+### The cause: YIE, register 0x0e00 is a MULTIPLIER
 
-Проверено прямой правкой на живом тракте с работающим AE:
+Verified by direct editing on a live pipeline with AE running:
 
-| 0x0e00 | коэффициент | кадр | размах |
+| 0x0e00 | coefficient | frame | range |
 |---|---|---|---|
 | 0x40 | 1.000x | 239.5 | 33 (221..254) |
 | 0x20 | 0.500x | 183.7 | 17 (174..191) |
 | 0x10 | 0.250x | 155.8 | 9 (151..160) |
 
-Прежняя модель `out = 128 + k * 113.7` подтвердилась заново с точностью до
-единицы (предсказания 241.7 / 184.8 / 156.4).
+The earlier model `out = 128 + k * 113.7` was confirmed again to within
+one unit (predictions 241.7 / 184.8 / 156.4).
 
-То есть при `0x40` выход упирается в потолок шкалы, и весь динамический
-диапазон схлопывается в 33 единицы из 255. Экспозиция тут ни при чём:
-статистика может гулять вдвое, выход всё равно прижат.
+That is, at `0x40` the output hits the ceiling of the scale, and the whole dynamic
+range collapses into 33 units out of 255. Exposure has nothing to do with it:
+the statistics may vary twofold, the output stays pinned anyway.
 
-**И у стока ровно то же: `0x0e00 = 0x40`, кадр 241.5.** То есть эта
-настройка стоковая, и сток в такой сцене отдаёт такой же пересвеченный
-кадр. Значит либо сток меняет `0x0e00` в рантайме по другому пути (его
-пишет `yc_ctrl_run` -> `yie_ctrl`, 0x364e3c, где биты 16..23 — ЗНАКОВОЕ
-смещение, у нас и у стока нулевое), либо пересвет — следствие самой сцены
-и отсутствия ИК-фильтра.
+**And stock has exactly the same: `0x0e00 = 0x40`, frame 241.5.** That is, this
+setting is the stock one, and in such a scene stock delivers an equally overexposed
+frame. So either stock changes `0x0e00` at run time by another path (it is
+written by `yc_ctrl_run` -> `yie_ctrl`, 0x364e3c, where bits 16..23 are a SIGNED
+offset, zero for us and for stock), or the overexposure is a consequence of the scene itself
+and the absence of an IR filter.
 
-## Решающий замер: у стока кадр сжат ТАК ЖЕ, и даже сильнее
+## Decisive measurement: stock compresses the frame THE SAME WAY, even more
 
-Замер снят одномоментно (статистика и кадр подряд, одной командой) сперва
-на нашем тракте, затем на работающем стоке, в одной и той же сцене:
+The measurement was taken at one moment (statistics and frame one after the other, with one command), first
+on our pipeline, then on the working stock, in one and the same scene:
 
-| | статистика сред | размах блоков | кадр сред | кадр диапазон | размах |
+| | statistics mean | block spread | frame mean | frame range | span |
 |---|---|---|---|---|---|
-| сток | 104.8 | 103 | 241.4 | 221..253 | **32** |
-| мы | 99.3 | 174 | 241.0 | 216..253 | **37** |
+| stock | 104.8 | 103 | 241.4 | 221..253 | **32** |
+| us | 99.3 | 174 | 241.0 | 216..253 | **37** |
 
-Сжатие вход -> выход: у стока в 3.2 раза, у нас в 4.7. **У нас выходной
-размах даже БОЛЬШЕ стокового** (37 против 32), а входной — вдвое богаче.
+Compression input -> output: 3.2 times in stock, 4.7 for us. **Our output
+range is even LARGER than stock** (37 against 32), and the input is twice as rich.
 
-Кадр стока, выведенный картинкой, такой же белёсый, как наш.
+The stock frame, output as a picture, is just as washed out as ours.
 
-### Гистограмма: отсечки нет
+### Histogram: there is no clipping
 
-У нашего кадра занято 38 значений из 256, всё в 216..253. У потолка
-(>= 250) лишь 0.52% пикселей, в 254..255 — ровно ноль. То есть сигнал НЕ
-обрезан сверху, он сжат и сдвинут вверх целиком.
+Our frame occupies 38 values out of 256, all in 216..253. At the ceiling
+(>= 250) there are only 0.52% of pixels, in 254..255 exactly zero. That is, the signal is NOT
+cut off at the top, it is compressed and shifted up as a whole.
 
-### Регистр 0x0e00 — множитель, а не источник сжатия
+### Register 0x0e00 is a multiplier, not the source of the compression
 
-Проверено правкой на живом тракте с работающим AE:
+Verified by editing on a live pipeline with AE running:
 
-| 0x0e00 | кадр | размах |
+| 0x0e00 | frame | range |
 |---|---|---|
-| 0x40 (сток) | 239.5 | 33 |
+| 0x40 (stock) | 239.5 | 33 |
 | 0x20 | 184.5 | 19 |
 | 0x08 | 141.8 | 5 |
 | 0x04 | 134.9 | 3 |
 
-Размах падает ВМЕСТЕ с яркостью, а не растёт. Значит `0x0e00` умножает уже
-сжатый сигнал: уменьшая его, картинку просто давит к пьедесталу 128, а не
-разжимает. При `0x20` изображение читается глазами (светильник, винты,
-наклейка CE, кириллица на упаковке), но живёт в 19 градациях из 255.
+The range falls TOGETHER with brightness rather than growing. So `0x0e00` multiplies an already
+compressed signal: by reducing it you simply squash the picture towards the pedestal 128 rather than
+expanding it. At `0x20` the image is readable by eye (lamp, screws,
+CE sticker, Cyrillic lettering on the packaging), but it lives in 19 levels out of 255.
 
-Соседний `0x0e04` на кадр не влияет вовсе (239.6 при любом значении).
+The neighbouring `0x0e04` does not affect the frame at all (239.6 at any value).
 
-### Вывод
+### Conclusion
 
-Пересвет и узкий динамический диапазон — НЕ наш дефект. Сток в этой сцене
-отдаёт такой же кадр, с тем же средним 241 и тем же диапазоном 221..253.
-Наш тракт по этому показателю не хуже стокового, а по входному сигналу
-богаче.
+The overexposure and narrow dynamic range are NOT our defect. In this scene stock
+delivers the same frame, with the same mean 241 and the same range 221..253.
+By this measure our pipeline is no worse than stock, and by the input signal it is
+richer.
 
-Причина, вероятно, в сцене: нет ИК-фильтра, объектив смотрит почти в упор
-на светлый потолочный светильник. Но сам вывод «у стока так же» опирается на
-буфер по `0x1350`, который, как выяснилось позже, у стока статичен и живым
-кадром не является, — так что к этому замеру надо вернуться.
-
----
-
-## Банковые регистры ISP: как сравнивать срезы и не обмануться
-
-Стоило целого дня ложных выводов, поэтому вынесено отдельно.
-
-**Часть регистров ISP — банковые (теневые).** При живом конвейере железо
-переключает банк, и одиночное чтение застаёт то одно значение, то другое.
-Блок `0x0690..0x06b4` (кривая гаммы) так выглядел «у стока заполнен, у нас
-нулевой, причём прямая запись не принимается»: пишешь `0x03fe037b`, читаешь
-сразу — ноль, через секунду — верное значение, ещё через четыре — снова
-ноль. Двадцать быстрых чтений подряд: у нас 14 нулей и 6 верных, **у стока
-15 и 5 — то же самое**.
-
-Проверено заодно, что в этот блок никто не пишет: в стоковом приложении все
-попадания `add/str` по смещению `0x690` — чужой код (аллокатор
-`_record_recalloc`, `sip_request_rx`, `tuya_p2p_rtc_recv_frame`), а в
-`isp.ko` записей во весь блок `0x690..0x6b4` нет вовсе.
-
-### Как снять срез, которому можно верить
-
-1. Пустить конвейер **обычным порядком**, чтобы таблицы применились.
-2. Сбросить бит 0 в `0x0100` (pkg ctrl, `0x05` → `0x04`).
-3. Выждать пару секунд.
-
-После этого 12 чтений подряд дают одно и то же, а между двумя срезами
-плавает 2 регистра (`0x0030` и `0x1420`) вместо сотен.
-
-С `--no-start` так делать **нельзя**: конвейер не пускается, таблицы не
-заливаются, срез выходит почти пустой — 363 «расхождения», у нас сплошные
-нули. На этом один заход был потерян целиком.
-
-Стоку то же самое: он сам не останавливается, но бит 0 в `0x0100`
-снимается снаружи, и чтения становятся стабильными.
-
-### Отсеять измеряемое от настраиваемого
-
-Снимать по **два** среза с каждой стороны и сравнивать только те регистры,
-что стабильны у обоих. Иначе железные счётчики и замеры попадают в
-«расхождения настройки». На живом конвейере было 110 расхождений, на
-остановленном — 97, из них настоящих настроечных 70.
+The cause is probably in the scene: there is no IR filter, the lens looks almost point-blank
+at a bright ceiling lamp. But the conclusion "stock is the same" itself relies on
+the buffer at `0x1350`, which, as it turned out later, is static in stock and is not a live
+frame — so this measurement has to be revisited.
 
 ---
 
-## Выходной тракт: кто пишет вторую плоскость
+## Banked ISP registers: how to compare snapshots without being fooled
 
-Разобрано в `isp.ko`, блок регистров `0x1340`:
+It cost a whole day of false conclusions, so it is set out separately.
 
-| функция | что делает |
+**Some ISP registers are banked (shadowed).** With a live pipeline the hardware
+switches banks, and a single read catches now one value, now another.
+This is how the block `0x0690..0x06b4` (gamma curve) looked "filled in stock, zero
+for us, and a direct write is not accepted": you write `0x03fe037b`, read
+at once — zero, a second later — the correct value, four later — zero
+again. Twenty quick reads in a row: we get 14 zeros and 6 correct values, **stock
+gets 15 and 5 — the same thing**.
+
+Also checked that nobody writes into this block: in the stock application all
+hits of `add/str` at offset `0x690` are unrelated code (the allocator
+`_record_recalloc`, `sip_request_rx`, `tuya_p2p_rtc_recv_frame`), and in
+`isp.ko` there are no writes to the whole block `0x690..0x6b4` at all.
+
+### How to take a snapshot that can be trusted
+
+1. Start the pipeline **in the usual order**, so that the tables are applied.
+2. Clear bit 0 in `0x0100` (pkg ctrl, `0x05` → `0x04`).
+3. Wait a couple of seconds.
+
+After this 12 reads in a row give the same result, and between two snapshots
+2 registers float (`0x0030` and `0x1420`) instead of hundreds.
+
+With `--no-start` you **must not** do this: the pipeline is not started, the tables are not
+loaded, the snapshot comes out almost empty — 363 "differences", ours being all
+zeros. One whole attempt was lost on this.
+
+The same goes for stock: it does not stop by itself, but bit 0 in `0x0100`
+is cleared from outside, and reads become stable.
+
+### Separate what is measured from what is configured
+
+Take **two** snapshots on each side and compare only the registers
+that are stable in both. Otherwise hardware counters and measurements end up among the
+"configuration differences". On a live pipeline there were 110 differences, on a
+stopped one 97, of which 70 are real configuration ones.
+
+---
+
+## Output pipeline: who writes the second plane
+
+Worked out in `isp.ko`, register block `0x1340`:
+
+| function | what it does |
 |---|---|
-| `vpu_set_chn_addr` (0x145e4) | адреса: канал 0 → `+0x10` = `0x1350` (Y), `+0x14` = `0x1354` (UV); канал 1 → `0x135c`/`0x1360`; канал 2 → `+0x28` = `0x1368`, **один адрес, цветности нет** |
-| `vpu_set_chn_stride` (0x144b0) | шаг строки `0x1358`/`0x1364`/`0x136c` |
-| `vpu_chn_enable` (0x13d20) | включение в `0x0030`: бит 20 канал 0, бит 21 канал 1, бит 22 канал 2 |
-| `vpu_set_chn_mode` (0x14544) | режим канала 0: `0x0030` бит 9 и `0x00e8` бит 24 |
-| `vpu_set_scale` (0x143ec) | масштаб канала 0: `0xf14` яркость, `0xf18` и `0xf1c` — две цветностные, им пишется одно значение |
-| `vpu_calc_output_csize` (0xd68c) | размер плоскости цветности: `w*h/2` при vomode ≤ 1, иначе 0 |
-| `vpu_calc_cdata_offset` (0xd72c) | смещение цветности `(w*h + 1023) & ~1023`, считается от `[канал+0x1e0]`/`[+0x1e4]`, то есть от **ёмкости** канала |
+| `vpu_set_chn_addr` (0x145e4) | addresses: channel 0 → `+0x10` = `0x1350` (Y), `+0x14` = `0x1354` (UV); channel 1 → `0x135c`/`0x1360`; channel 2 → `+0x28` = `0x1368`, **one address, no chroma** |
+| `vpu_set_chn_stride` (0x144b0) | line stride `0x1358`/`0x1364`/`0x136c` |
+| `vpu_chn_enable` (0x13d20) | enabling in `0x0030`: bit 20 channel 0, bit 21 channel 1, bit 22 channel 2 |
+| `vpu_set_chn_mode` (0x14544) | channel 0 mode: `0x0030` bit 9 and `0x00e8` bit 24 |
+| `vpu_set_scale` (0x143ec) | channel 0 scaling: `0xf14` luma, `0xf18` and `0xf1c` are the two chroma ones, one value is written to them |
+| `vpu_calc_output_csize` (0xd68c) | chroma plane size: `w*h/2` if vomode ≤ 1, otherwise 0 |
+| `vpu_calc_cdata_offset` (0xd72c) | chroma offset `(w*h + 1023) & ~1023`, computed from `[channel+0x1e0]`/`[+0x1e4]`, that is, from the channel **capacity** |
 
-Всё перечисленное у нас совпадает со стоком. Выходной тракт настроен верно,
-цветность он ждёт — и всё равно её нет.
+All of the above matches stock in our case. The output pipeline is configured correctly,
+it expects chroma — and there is none all the same.
 
-### Формат канала подменить нечем
+### There is nothing to substitute the channel format with
 
-Драйвер сам называет возможности. `echo vofmt_0_0_0 > /proc/driver/vpu`:
+The driver names its capabilities itself. `echo vofmt_0_0_0 > /proc/driver/vpu`:
 
 ```
 [VPU]vpu_chn_set_vo_cap(449): [chan]Invalid format capability![User-0x0 vs IP-0x2 --> 0x0]
 ```
 
-Маска возможностей канала 0 — `0x2`, единственный допустимый формат по
-умолчанию 1. `vofmt_0_2_1` принимается, `vofmt_0_2_0` отвергается. По
-`vpu_chn_set_vo_cap` (0xcfec): пользовательская маска складывается по И с
-аппаратной `[таблица+0x28]`, затем проверяется `1 << deffmt` внутри
-результата.
+The capability mask of channel 0 is `0x2`, the only permitted format by
+default is 1. `vofmt_0_2_1` is accepted, `vofmt_0_2_0` is rejected. According to
+`vpu_chn_set_vo_cap` (0xcfec): the user mask is ANDed with the
+hardware one `[table+0x28]`, then `1 << deffmt` is checked within the
+result.
 
-**Пользователь может только снять биты, добавить — нет.** Таблица каналов
-лежит в `.data` модуля (`.LANCHOR2` по 0x124, шаг 52 байта = 13 слов,
-маска в слове 10):
+**The user can only clear bits, not add them.** The channel table
+lies in the module's `.data` (`.LANCHOR2` at 0x124, step 52 bytes = 13 words,
+mask in word 10):
 
-| канал | vomode по умолчанию (слово 8) | маска (слово 10) |
+| channel | default vomode (word 8) | mask (word 10) |
 |---|---|---|
 | 0 | 1 | `0x2` |
 | 1 | 1 | `0x2` |
 | 2 | 5 | `0x20` |
 
-Проверено на живой камере — все три попытки отвергнуты:
+Checked on a live camera — all three attempts rejected:
 
 ```
 echo vofmt_0_32_5 -> Invalid format capability![User-0x20 vs IP-0x2 --> 0x0]
 echo vofmt_0_2_5  -> Invalid channel default format![User-0x5 vs Cap-0x2]
 ```
 
-Единственный, кто зовёт `vpu_chn_set_vo_cap`, — `vpu_parse_cmdline`, то есть
-сама команда `vofmt`. Пути, который расширил бы маску канала 0, в драйвере нет.
+The only caller of `vpu_chn_set_vo_cap` is `vpu_parse_cmdline`, that is,
+the `vofmt` command itself. There is no path in the driver that would widen the channel 0 mask.
 
-### Цвета нет ни на одном канале, и у стока тоже
+### There is no colour on any channel, and none in stock either
 
-Канал 2 (`RGB888`, 512x288, буфер `0x120000`, шаг строки 2048, R, G, B, 0; раньше здесь ошибочно стояло BGRA) даёт
-настоящую картинку — предметы, надписи на этикетке. Но **цвета в ней нет**:
-насыщенность `max(B,G,R) - min(B,G,R)` не превышает 2 ни в одной из 147456
-точек. У стока на том же канале ровно то же: насыщенность максимум 2,
-средняя яркость 241.7 против наших 238.6.
+Channel 2 (`RGB888`, 512x288, buffer `0x120000`, line stride 2048, R, G, B, 0; BGRA was wrongly stated here before) gives
+a real picture — objects, lettering on a label. But **there is no colour in it**:
+the saturation `max(B,G,R) - min(B,G,R)` does not exceed 2 in any of the 147456
+points. Stock on the same channel is exactly the same: saturation maximum 2,
+mean brightness 241.7 against our 238.6.
 
-То есть `RGB888` здесь — это серое изображение в цветной обёртке, а не цвет.
-Предел ширины канала 2 драйвер называет сам: `cap_2_1920_1088` ->
-`max_picw:1920,need:[0~512]`; высота до 1088 принимается.
+That is, `RGB888` here is a grey image in a colour wrapper, not colour.
+The driver names the width limit of channel 2 itself: `cap_2_1920_1088` ->
+`max_picw:1920,need:[0~512]`; a height up to 1088 is accepted.
 
-Осторожно с проверкой «есть ли цвет»: сравнивать B, G и R надо внутри одной
-точки, с учётом шага строки. Выборка «каждый N-й байт плоскости» при шаге
-2048 сопоставляет разные точки и показывает «цвет есть» там, где его нет —
-на этом я один раз ошибся.
+Be careful with the "is there colour" check: B, G and R must be compared within one
+point, taking the line stride into account. Sampling "every Nth byte of the plane" with a stride of
+2048 matches different points and shows "there is colour" where there is none —
+I made this mistake once.
 
-### Сенсор ЦВЕТНОЙ, цвет теряем мы
+### The sensor is COLOUR, it is we who lose the colour
 
-Решающий замер — буфер `CMEAN` (статистика цветности), адреса в
-`/proc/driver/vpu` рядом с `YMEAN`. Его наполняет само железо ISP, до
-канала вывода и до преобразования YUV->RGB, поэтому он не зависит ни от
-режима канала, ни от того, как мы читаем кадр.
+The decisive measurement is the `CMEAN` buffer (chroma statistics), addresses in
+`/proc/driver/vpu` next to `YMEAN`. It is filled by the ISP hardware itself, before
+the output channel and before the YUV->RGB conversion, so it depends neither on
+the channel mode nor on how we read the frame.
 
-| прошивка | YMEAN | CMEAN (0x4000 байт) |
+| firmware | YMEAN | CMEAN (0x4000 bytes) |
 |---|---|---|
-| стоковый `ipcam` | 89 различных значений | десятки различных, весь диапазон 0..255 |
-| наша реализация | 30 различных, 128..248 | **ровно 128 во всех 16384 байтах** |
+| stock `ipcam` | 89 distinct values | dozens of distinct ones, the whole range 0..255 |
+| our implementation | 30 distinct, 128..248 | **exactly 128 in all 16384 bytes** |
 
-Железо одно и то же, сенсор один и тот же, разница только в настройке ISP.
-Значит CFA на матрице есть, а обнуляем цветность мы.
+The hardware is the same, the sensor is the same, the only difference is the ISP configuration.
+So the sensor array does have a CFA, and it is we who zero the chroma.
 
-Проверено в динамике: шесть снимков `CMEAN` за шесть секунд у нашей
-реализации — 128 во всех шести, ни одного отклонения.
+Checked over time: six `CMEAN` snapshots in six seconds with our
+implementation — 128 in all six, not a single deviation.
 
-**Косвенный признак того же.** В кадре канала 2 (RGB888) соотношение
-каналов жёсткое: `R = G+2`, `B = G+1`, ноль исключений из 147456 точек.
-Это арифметическая подпись YUV->RGB при U=V=128, то есть в канал 2
-приходит картинка с уже обнулённой цветностью.
+**An indirect sign of the same.** In a channel 2 (RGB888) frame the ratio of
+channels is rigid: `R = G+2`, `B = G+1`, zero exceptions out of 147456 points.
+This is the arithmetic signature of YUV->RGB with U=V=128, that is, channel 2
+receives a picture with chroma already zeroed.
 
-### Где цвет НЕ теряется: вся цветовая часть ISP совпадает со стоком
+### Where colour is NOT lost: the whole colour part of the ISP matches stock
 
-Сверка полных срезов `ispdump --all` (3216 регистров), сток и наша
-реализация, обе при сошедшейся AE. 221 расхождение, после отсева
-шумящих регистров (сняты два среза подряд, 178 регистров меняются сами
-по себе) осталось 44 устойчивых. Из них по смыслу:
+Comparison of full `ispdump --all` snapshots (3216 registers), stock and our
+implementation, both with AE converged. 221 differences; after filtering out
+noisy registers (two snapshots taken in a row, 178 registers change by
+themselves) 44 stable ones remained. Of these, by meaning:
 
-| группа | регистры | что это |
+| group | registers | what it is |
 |---|---|---|
-| адреса буферов | 0x00f8, 0x02a0..0x0418, 0x0644, 0x0654, 0x0aa4, 0x1458..0x1470 | у стока свои, не причина |
-| геометрия | 0x0f08, 0x0f10, 0x1204, 0x1228..0x124c, 0x127c, 0x12e0, 0x12e8, 0x1358 | 2560x1440 против 1920x1080, наша сознательная настройка |
-| статистика | 0x12b4..0x12d8 | наполняет железо; у нас нули — следствие |
-| флаги прерываний | 0x0010, 0x0014, 0x0018, 0x005c, 0x0064 | у стока накопленные единицы |
+| buffer addresses | 0x00f8, 0x02a0..0x0418, 0x0644, 0x0654, 0x0aa4, 0x1458..0x1470 | stock has its own, not the cause |
+| geometry | 0x0f08, 0x0f10, 0x1204, 0x1228..0x124c, 0x127c, 0x12e0, 0x12e8, 0x1358 | 2560x1440 against 1920x1080, our deliberate setting |
+| statistics | 0x12b4..0x12d8 | filled by the hardware; our zeros are a consequence |
+| interrupt flags | 0x0010, 0x0014, 0x0018, 0x005c, 0x0064 | stock has accumulated ones |
 
-А вот что совпадает со стоком **байт в байт**:
+And here is what matches stock **byte for byte**:
 
-- насыщенность и цветовая обработка `0x0e00..0x0e1c`;
-- весь блок демозаика/CFA `0x0a00..0x0abc` (единственное расхождение
-  0x0aa4 — адрес буфера);
-- шаблон Байера `0x0028` = `0x0008db94` (**неверен**, см. «Байеровский
-  шаблон» в конце файла);
-- входные регистры `0x0000..0x006c`, кроме флагов прерываний.
+- saturation and colour processing `0x0e00..0x0e1c`;
+- the whole demosaic/CFA block `0x0a00..0x0abc` (the only difference,
+  0x0aa4, is a buffer address);
+- Bayer pattern `0x0028` = `0x0008db94` (**wrong**, see "Bayer
+  pattern" at the end of the file);
+- input registers `0x0000..0x006c`, apart from the interrupt flags.
 
-Вывод (**отменён 2026-12-26**, см. конец файла: дело в бите 0 `0x0e0c`):
-цветность обнуляется НЕ настройкой цвета в ISP. Настройка верна.
-Искать надо в том, что в ISP приходит, либо в порядке запуска тракта.
+Conclusion (**withdrawn 2026-12-26**, see end of file: it is bit 0 of `0x0e0c`):
+chroma is zeroed NOT by the colour setup in the ISP. The setup is correct.
+We should look at what comes into the ISP, or at the pipeline start order.
 
-### Почему сток не выходит в облако Tuya
+### Why stock does not get out to the Tuya cloud
 
-Проверено по шагам, с полноценно загруженным стоком (`debug`-флаг убран).
+Checked step by step, with a fully booted stock (the `debug` flag removed).
 
-**Сеть исправна и ни при чём:**
+**The network is fine and has nothing to do with it:**
 
-| проверка | результат |
+| check | result |
 |---|---|
-| eth0 | адрес по DHCP, маршрут по умолчанию есть |
-| пинг шлюза | 0% потерь, 0.6 мс |
-| пинг 8.8.8.8 | 0% потерь, 22 мс |
-| DNS | `nameserver 192.168.0.1` в resolv.conf |
+| eth0 | address via DHCP, default route present |
+| ping to gateway | 0% loss, 0.6 ms |
+| ping 8.8.8.8 | 0% loss, 22 ms |
+| DNS | `nameserver 192.168.0.1` in resolv.conf |
 
-**`ipcam` жив и здоров:** PID 530, 21 поток, главный в `futex_wait_queue_me`
-(обычное ожидание), журнал `/tmp/ipcam.log` доходит до строки `main, 1254`
-без единой ошибки — то есть запуск отработал полностью и приложение ушло в
-рабочий цикл. Версия V1.17.74 build 20260316.
+**`ipcam` is alive and well:** PID 530, 21 threads, the main one in `futex_wait_queue_me`
+(ordinary waiting), the log `/tmp/ipcam.log` reaches the line `main, 1254`
+without a single error — that is, the startup ran completely and the application went into
+its working loop. Version V1.17.74 build 20260316.
 
-**Но наружу он не ходит вовсе:** ни одного исходящего TCP (в `/proc/net/tcp`
-только мой SSH и слушающий :22), ни одного DNS-запроса, один UDP-сокет на
-порту 51281. То есть это не «не достучался», а «даже не пробует».
+**But it does not go outside at all:** not a single outgoing TCP (in `/proc/net/tcp`
+only my SSH and the listening :22), not a single DNS query, one UDP socket on
+port 51281. That is, it is not "could not get through" but "does not even try".
 
-**Причина — камера не активирована.** `/tmp/etc/config/cloud.bind` существует,
-но имеет РАЗМЕР 0 (от 16.12.2026). В образе есть весь путь активации:
+**The cause: the camera is not activated.** `/tmp/etc/config/cloud.bind` exists,
+but has SIZE 0 (dated 16.12.2026). The image contains the whole activation path:
 `tuya_devos_activate_init/start/stop`, `tuya_iot_dev_activated`,
-`hsns_activate_device`, и строка `/tmp/etc/config/cloud.bind` — приложение
-читает этот файл и при пустом считает себя непривязанным, поэтому ждёт
-сопряжения вместо подключения.
+`hsns_activate_device` and the string `/tmp/etc/config/cloud.bind` — the application
+reads this file and, if it is empty, considers itself unbound, so it waits for
+pairing instead of connecting.
 
-Учётные данные при этом на месте (`tuya_user.db` 37416 Б, `tuya_enckey.db`),
-настройки тоже (`tuya.cfg/` — десятки параметров от 20.12.2026).
+The credentials are in place (`tuya_user.db` 37416 B, `tuya_enckey.db`),
+and so are the settings (`tuya.cfg/` — dozens of parameters dated 20.12.2026).
 
-**Попутно: Wi-Fi не поднят.** Интерфейсы `wlan0`/`p2p0` есть, но
-`wpa_supplicant` не запущен — камера живёт только на Ethernet. Для Tuya это
-существенно: сопряжение у таких камер обычно идёт по Wi-Fi.
+**Incidentally: Wi-Fi is not up.** The `wlan0`/`p2p0` interfaces exist, but
+`wpa_supplicant` is not running — the camera lives on Ethernet only. For Tuya this
+is significant: pairing on such cameras usually goes over Wi-Fi.
 
-**Попутно: часы.** `ipcam` стартовал, когда время было 2000-01-01 (RTC на
-плате не работает, см. [[st426-no-rtc]]), и только потом наш `timesync.sh`
-выставил верное. Неверные часы на старте ломают проверку TLS-сертификатов —
-ещё одно препятствие для облака, даже если бы привязка была.
+**Incidentally: the clock.** `ipcam` started when the time was 2000-01-01 (the RTC on the
+board does not work, see [[st426-no-rtc]]), and only then did our `timesync.sh`
+set the correct one. A wrong clock at startup breaks TLS certificate verification —
+one more obstacle to the cloud, even if the binding were there.
 
-### Полноценный запуск стока: найден `debug`-флаг, обрывавший `run.sh`
+### Full stock startup: found the `debug` flag that was cutting `run.sh` short
 
-**Сток на этой камере вообще не запускался штатно.** В разделе config лежал
-файл `debug`, а `/usr/app/run.sh` на строке 89 делает:
+**Stock on this camera was not starting normally at all.** In the config partition there was
+a `debug` file, and line 89 of `/usr/app/run.sh` does:
 
 ```
 if [ -f ${configdir}/debug ] ; then
@@ -7076,187 +7080,187 @@ if [ -f ${configdir}/debug ] ; then
 fi
 ```
 
-То есть штатный путь обрывался ДО `ipcam`. Это наш собственный механизм
-отката (хук `${configdir}/init` вызывается строкой выше и потому выживает).
+That is, the normal path was cut off BEFORE `ipcam`. This is our own rollback
+mechanism (the `${configdir}/init` hook is called a line earlier and therefore survives).
 
-Заодно выяснилось, что все прежние ручные запуски шли НЕВЕРНО: штатно
-делается `cd /tmp/ && /tmp/ipcam`, а я запускал из `/usr/app`, да ещё без
-`./load_driver.sh`. Признак неполного запуска — `[HW: not start]` в
+It also turned out that all the earlier manual starts were done WRONG: normally
+`cd /tmp/ && /tmp/ipcam` is done, while I was starting from `/usr/app`, and without
+`./load_driver.sh` at that. The sign of an incomplete start is `[HW: not start]` in
 `/proc/driver/enc`.
 
-**Проверено с полноценной загрузкой** (флаг убран, камера перезагружена,
-`ipcam` поднялся штатно, SSH выжил — хук сработал):
+**Checked with a full boot** (flag removed, camera rebooted,
+`ipcam` came up normally, SSH survived — the hook worked):
 
-| | результат |
+| | result |
 |---|---|
-| канал 0 (2560x1152 + UV) | U=V=128, ни одного исключения |
-| канал 2 (RGB888) | насыщенность 2.00, `R=G+2, B=G+1` |
-| CMEAN | 65 различных значений |
+| channel 0 (2560x1152 + UV) | U=V=128, not a single exception |
+| channel 2 (RGB888) | saturation 2.00, `R=G+2, B=G+1` |
+| CMEAN | 65 distinct values |
 
-Кадр по-прежнему серый. То есть дело было НЕ в способе запуска.
+The frame is still grey. So the way of starting was NOT the issue.
 
-**ПОПРАВКА к прошлой записи про «65 различных значений».** Мерка была
-негодной. По весу: из 16384 байт CMEAN **16081 равны 128 (98%)**, а
-«богатый разброс» — это 303 байта, из них 185 нулей и 24 единицы. У стока
-статистика цветности в этой сцене практически нейтральна, а не насыщена.
-Сравнивать надо долю не-нейтральных байт, а не число различных значений.
+**CORRECTION to the previous entry about "65 distinct values".** The measure was
+worthless. By weight: of 16384 CMEAN bytes **16081 equal 128 (98%)**, and
+the "rich spread" is 303 bytes, of which 185 are zeros and 24 ones. In stock
+the chroma statistics in this scene are practically neutral, not saturated.
+What should be compared is the share of non-neutral bytes, not the number of distinct values.
 
-**Что это значит.** Сцена сейчас: объектив почти закрыт предметом вплотную,
-яркость 232 при усилении AE 374. У белой пересвеченной поверхности
-цветности и не должно быть. Поэтому замер «цвета нет» СЕЙЧАС не доказывает
-ничего про тракт — ни у стока, ни у нас.
+**What this means.** The scene right now: the lens is almost covered by an object right up against it,
+brightness 232 at AE gain 374. A white overexposed surface is not supposed
+to have any chroma anyway. So the "no colour" measurement RIGHT NOW proves
+nothing about the pipeline — neither for stock nor for us.
 
-Чтобы сравнение что-то значило, нужна сцена с настоящим цветом в кадре:
-объектив открыт, в поле зрения цветной предмет, без пересвета.
+For the comparison to mean anything, a scene with real colour in the frame is needed:
+lens uncovered, a coloured object in the field of view, no overexposure.
 
-### Дневной замер: у СТОКА в кадре цвета тоже нет
+### Daytime measurement: there is no colour in STOCK's frame either
 
-Долгожданный выразительный замер, обе прошивки подряд, одна сцена,
-разрыв в минуты (25.12.2026, день).
+The long-awaited telling measurement, both firmwares one after the other, one scene,
+minutes apart (25.12.2026, daytime).
 
-| | CMEAN (статистика) | кадр канала 2 (RGB888) | кадр канала 0 (2560x1440) |
+| | CMEAN (statistics) | channel 2 frame (RGB888) | channel 0 frame (2560x1440) |
 |---|---|---|---|
-| сток | **65 различных значений** | насыщенность 2.00 | **U=V=128 во всех 737280 байтах** |
-| наш | 1 (только 128) | насыщенность 2.00 | U=V=128 |
+| stock | **65 distinct values** | saturation 2.00 | **U=V=128 in all 737280 bytes** |
+| ours | 1 (only 128) | saturation 2.00 | U=V=128 |
 
-Два вывода, и они разнонаправленные.
+Two conclusions, and they point in different directions.
 
-**1. Сенсор ЦВЕТНОЙ — подтверждено начисто.** 65 различных значений против
-одного, при одной сцене и одном железе. Это тот самый замер, которого не
-хватало: раньше сток мерился днём, а мы ночью, и разброс можно было
-списать на освещение. Теперь нельзя.
+**1. The sensor is COLOUR — confirmed cleanly.** 65 distinct values against
+one, with the same scene and the same hardware. This is the very measurement that was
+missing: earlier stock was measured in daytime and we at night, and the spread could be
+put down to lighting. Now it cannot.
 
-**2. Но цвет не доходит до кадра и У СТОКА.** Его основной канал 0
-(2560x1440, режим SCAN) содержит 737280 байт цветности, и ВСЕ они ровно
-128. Канал 2 (RGB888) у стока даёт ту же подпись, что и у нас:
-насыщенность ровно 2.00, соотношение `R=G+2, B=G+1`.
+**2. But colour does not reach the frame IN STOCK either.** Its main channel 0
+(2560x1440, SCAN mode) contains 737280 bytes of chroma, and ALL of them are exactly
+128. Channel 2 (RGB888) in stock gives the same signature as ours:
+saturation exactly 2.00, ratio `R=G+2, B=G+1`.
 
-То есть «сток показывает цветную картинку, а мы нет» — неверно. Оба не
-показывают. Разница только в СТАТИСТИКЕ: железо считает цветность для AWB
-(у стока), но в выходной кадр она не попадает ни у кого.
+That is, "stock shows a colour picture and we do not" is wrong. Neither
+shows one. The difference is only in the STATISTICS: the hardware computes chroma for AWB
+(in stock), but it gets into the output frame for neither.
 
-**Что это меняет.** Искать «что мы не включили, чтобы кадр стал цветным»
-больше не нужно: образца цветного кадра на этой камере нет вовсе. Вопрос
-сузился до настоящего: почему у стока железо наполняет CMEAN, а у нас нет.
-Это нужно для работы AWB, но цветную картинку само по себе не даст.
+**What this changes.** There is no longer any need to look for "what we have not enabled to make the frame
+colour": there is no sample of a colour frame on this camera at all. The question
+has narrowed to the real one: why in stock the hardware fills CMEAN and for us it does not.
+This is needed for AWB to work, but will not by itself give a colour picture.
 
-Попутно, о сцене: объектив сейчас почти закрыт (в кадре предмет вплотную),
-яркость 238 при усилении AE 374 — канал 2 экспозицию канала 0 не
-наследует, это уже было записано.
+Incidentally, about the scene: the lens is now almost covered (an object right up against it in the frame),
+brightness 238 at AE gain 374 — channel 2 does not inherit the channel 0
+exposure, this has already been recorded.
 
-### Откуда `awb_getStatistics` читает статистику
+### Where `awb_getStatistics` reads the statistics from
 
-Путь прослежен до железа:
+The path has been traced down to the hardware:
 
 ```
 awb_getStatistics (0x35bd78)
-  getStatType -> 0: getGlStat + getGlYStat   (глобальная)
+  getStatType -> 0: getGlStat + getGlYStat   (global)
                  1: getAwbStat + getAwbYStat (AWB)
 getAwbStat (0x35bc54) -> stat_get_awbadv_statitics (0x358794)
 ```
 
-`stat_get_awbadv_statitics` читает НЕ отдельный буфер AWB, а регистры ISP:
-берёт глобальный указатель, в нём `[+0x378]` — база отображённых регистров
-(та же цепочка, что и в `isp_core_set_awb_gain`), и читает оттуда
-`0x0500`, `0x0508`, `0x0230`, `0x0234`. Константа `0x60c8`, которую функция
-грузит первой, — шаг блока статистики, он же в `[0x524] = pbase +
+`stat_get_awbadv_statitics` reads NOT a separate AWB buffer but ISP registers:
+it takes a global pointer, in which `[+0x378]` is the base of the mapped registers
+(the same chain as in `isp_core_set_awb_gain`), and reads from there
+`0x0500`, `0x0508`, `0x0230`, `0x0234`. The constant `0x60c8`, which the function
+loads first, is the step of the statistics block, the same as in `[0x524] = pbase +
 idx*0x60c8`.
 
-**Настройка окна статистики** — `isp_core_set_awb_adv_stat_cfg` (0x360114):
-`0x0500` читает-меняет-пишет (поле из 3 бит, `bic 0x7000`), а `0x0504`,
-`0x0508`, `0x050c` получают упакованные пары 16-битных полей из структуры
-настроек.
+**Statistics window setup** — `isp_core_set_awb_adv_stat_cfg` (0x360114):
+`0x0500` is read-modify-written (a 3-bit field, `bic 0x7000`), while `0x0504`,
+`0x0508`, `0x050c` receive packed pairs of 16-bit fields from the settings
+structure.
 
-**Сверка блока `0x0500..0x055c`, сток против нас: одно расхождение**, и то
-`0x0524` — физический адрес буфера (`0xa2f20200` против `0xa2580200`),
-честное следствие разных пулов памяти. Всё остальное совпадает, включая
-`0x0508` = `0x7820783b` и `0x050c` = `0x00100fff`.
+**Comparison of block `0x0500..0x055c`, stock against us: one difference**, and that is
+`0x0524` — the physical address of the buffer (`0xa2f20200` against `0xa2580200`),
+an honest consequence of different memory pools. Everything else matches, including
+`0x0508` = `0x7820783b` and `0x050c` = `0x00100fff`.
 
-**Буфер статистики у нас наполняется.** По указателю из `0x0524` (адрес
-надо выравнивать на страницу, `memdump` на невыровненном молча не создаёт
-файл) 7633 ненулевых слова из 8192, то есть 93%. Раскладка по 4 слова на
-блок, 64 блока:
-
-```
-a=138 b= 92 сумма=57910 счёт=480   среднее=120.6
-a=146 b=101 сумма=61775 счёт=480   среднее=128.7
-a=186 b= 62 сумма=61162 счёт=480   среднее=127.4
-```
-
-В 42 блоках из 54 заполненных выполняется `b <= среднее <= a`, то есть
-`a`/`b` — максимум и минимум по блоку, а не цветоразностные накопители
-(порядок полей отличается от записанного ранее: счёт стоит четвёртым).
-Остальные 12 — скорее всего блоки от другого кадра, буфер проворачивается.
-
-**Вывод: статистика AWB у нас живая и читается оттуда же, откуда у стока.**
-Ещё один путь исключён. Цветности в этом буфере нет вовсе — он яркостный,
-и `CMEAN` (отдельный буфер, адрес из `/proc/driver/vpu`) с ним не связан.
-
-### Что сток кладёт в WB-блок: ровно то же, что и мы
-
-Таблица символов стока не пуста (образ не stripped): 70 функций с `awb` в
-имени. Полный путь разобран.
-
-**Регистры WB — две пары, а не одна.** `isp_core_set_awb_gain` (0x35474c)
-пишет `0x0230`/`0x0234` И `0x0570`/`0x0574`. Мы пишем только вторую пару
-(`isp_core.c`, `REG_WB_GAIN_LO`/`HI`), первой в нашем коде нет вовсе.
-Проверено по срезам: `0x0230`/`0x0234` у стока во ВСЕХ точках запуска
-держат нейтральное `0x02000200` (0x200 = 512 = усиление 1.0), у нас там то
-же самое. Пара есть, но сток её не трогает — расхождения нет.
-
-**Покадровый цикл AWB.** `Awb_Ctrl` (0x358c34) зовёт `awb_run` (0x358cb0) и
-переходит в `hlr_ctrl` — цепочка покадровых регуляторов. Сам `awb_run`
-читается целиком:
+**Our statistics buffer is being filled.** At the pointer from `0x0524` (the address
+has to be page-aligned, `memdump` on an unaligned one silently does not create
+the file) 7633 words of 8192 are non-zero, that is, 93%. Layout of 4 words per
+block, 64 blocks:
 
 ```
-getAwbEn            <- ворота: 0 -> выход с -202, ничего не делая
-  [косвенный вызов через таблицу]
-getAwbMcEn          <- ручной режим?
+a=138 b= 92 sum=57910 count=480   mean=120.6
+a=146 b=101 sum=61775 count=480   mean=128.7
+a=186 b= 62 sum=61162 count=480   mean=127.4
+```
+
+In 42 blocks of 54 filled ones `b <= mean <= a` holds, that is,
+`a`/`b` are the maximum and minimum over the block, not colour difference accumulators
+(the field order differs from what was recorded earlier: the count comes fourth).
+The other 12 are most likely blocks from another frame, the buffer rotates.
+
+**Conclusion: our AWB statistics are live and are read from the same place as in stock.**
+One more path ruled out. There is no chroma in this buffer at all — it is luma,
+and `CMEAN` (a separate buffer, address from `/proc/driver/vpu`) is not connected to it.
+
+### What stock puts into the WB block: exactly the same as we do
+
+The stock symbol table is not empty (the image is not stripped): 70 functions with `awb` in
+the name. The whole path has been worked out.
+
+**There are two pairs of WB registers, not one.** `isp_core_set_awb_gain` (0x35474c)
+writes `0x0230`/`0x0234` AND `0x0570`/`0x0574`. We write only the second pair
+(`isp_core.c`, `REG_WB_GAIN_LO`/`HI`), the first is absent from our code entirely.
+Checked by snapshots: `0x0230`/`0x0234` in stock hold the neutral `0x02000200` at ALL points
+of the startup (0x200 = 512 = gain 1.0), and we have the same
+there. The pair exists, but stock does not touch it — there is no difference.
+
+**The per-frame AWB loop.** `Awb_Ctrl` (0x358c34) calls `awb_run` (0x358cb0) and
+passes on to `hlr_ctrl` — a chain of per-frame controllers. `awb_run` itself
+can be read in full:
+
+```
+getAwbEn            <- gate: 0 -> exit with -202, doing nothing
+  [indirect call through a table]
+getAwbMcEn          <- manual mode?
 awb_getStatistics -> getCandidateCT -> getSceneProbability
   -> calcTargetGain -> setCompGain -> getOpStatus
   -> calcSettingGain -> setWBGain -> UpdateWPPos
   -> updateAwbCore -> updateAwbStatus -> awblog_print
 ```
 
-`setWBGain` (0x367378) берёт три 16-битных усиления, сдвигает каждое на 3
-вправо и зовёт обработчик косвенно (`blx r3`) — им и оказывается
+`setWBGain` (0x367378) takes three 16-bit gains, shifts each right by
+3 and calls a handler indirectly (`blx r3`) — which turns out to be
 `isp_core_set_awb_gain`.
 
-`getAwbEn` (0x35af14) читает бит 0 байта `0x198` структуры настроек, то
-есть признак включения AWB живёт в конфиге приложения, а не в регистре ISP.
+`getAwbEn` (0x35af14) reads bit 0 of byte `0x198` of the settings structure, that
+is, the AWB enable flag lives in the application config, not in an ISP register.
 
-**Главное наблюдение.** `0x0570`/`0x0574` у стока получают
-`0x0200035c`/`0x02e40200` ОДИН раз, в пусковом залпе между t03 и t04, и за
-следующие 25 секунд не меняются ни разу. Это ровно те значения, которые мы
-прописываем намертво в `isp_core.c:544-545`.
+**The main observation.** `0x0570`/`0x0574` in stock receive
+`0x0200035c`/`0x02e40200` ONCE, in the startup burst between t03 and t04, and over
+the next 25 seconds do not change a single time. These are exactly the values that we
+hard-code in `isp_core.c:544-545`.
 
-Значит AWB у стока **не подстраивает усиления по кадрам** — во всяком
-случае в этой сцене. Наша «таблица инициализации вместо измерения сцены»
-даёт тот же результат, что и работающий AWB стока.
+So AWB in stock **does not adjust the gains frame by frame** — at any
+rate in this scene. Our "initialisation table instead of measuring the scene"
+gives the same result as the working stock AWB.
 
-Попутно: `isp_core_ae_awb_run` (0x355d2c) и её обёртка
-`API_ISP_AE_AWB_Run` (0x344af8) в образе не вызываются НИ РАЗУ — покадровый
-путь идёт через `Awb_Ctrl` и таблицу обработчиков, а не через этот API.
+Incidentally: `isp_core_ae_awb_run` (0x355d2c) and its wrapper
+`API_ISP_AE_AWB_Run` (0x344af8) are NEVER called in the image — the per-frame
+path goes through `Awb_Ctrl` and a handler table, not through this API.
 
-**Вывод: WB-блок исключён.** И значения, и обе пары регистров, и поведение
-во времени у нас совпадают со стоком.
+**Conclusion: the WB block is ruled out.** The values, both register pairs, and the behaviour
+over time all match stock in our case.
 
-### `STAT AWB0`/`STAT AWB1` — это флаги модулей, а не адреса статистики
+### `STAT AWB0`/`STAT AWB1` are module flags, not statistics addresses
 
-Искал, где лежит статистика AWB. Ответ: нигде — я принял за указатель на
-данные то, что данными не является.
+I was looking for where the AWB statistics lie. The answer: nowhere — I took for a pointer to
+data something that is not data.
 
-Обе строки лежат в `.rodata.str1.4` (`STAT AWB0:` по `+0x08d8`,
-`STAT AWB1:` по `+0x08e4`), и ни одна релокация на них не указывает. В
-секции они стоят в ряду имён модулей ISP — `DPC`, `GB`, `LSC`, `GAIN`,
+Both strings lie in `.rodata.str1.4` (`STAT AWB0:` at `+0x08d8`,
+`STAT AWB1:` at `+0x08e4`), and no relocation points to them. In the
+section they stand in a row of ISP module names — `DPC`, `GB`, `LSC`, `GAIN`,
 `NR3D`, `NR2D`, `WB`, `DRC`, `CFA`, `HLR`, `RGBB`, `CGAMMA`, `YGAMMA`,
 `YNR`, `CNR`, `APC`, `PURPLE`, `CHROMA`, `YIE`, `CIE`, `STAT MD`,
-`STAT GLB`, `SHARP STAT` — прямо перед `ISP FUNC TRACE:` и форматом
-`\t%-20s \t%s\n`. Это подписи для команды `mod`, печатающей включённость
-модулей.
+`STAT GLB`, `SHARP STAT` — right before `ISP FUNC TRACE:` and the format
+`\t%-20s \t%s\n`. These are labels for the `mod` command, which prints which
+modules are enabled.
 
-**Зато сама команда `mod` полезна.** Отчёт читается из `/proc/driver/isp`
-(НЕ из `dmesg`) после `echo mod > /proc/driver/isp`:
+**The `mod` command itself is useful, though.** The report is read from `/proc/driver/isp`
+(NOT from `dmesg`) after `echo mod > /proc/driver/isp`:
 
 ```
 MODULES:
@@ -7268,55 +7272,55 @@ Status:
 	ISP FUNC TRACE, AUTO RESET, NR3D SEL, AE LOG
 ```
 
-**Сверка состояния модулей, сток против нас.** Под потоком у обоих
-выключаются ровно одни и те же четыре: `VI2YCLP(OBR)`, `VI2YCLP(DC)`,
-`LSC`, `STAT AWB1` (на простое все четыре ON). Полный `diff` отчётов даёт
-**единственное расхождение — `ISP FUNC TRACE`**, и то потому, что его
-включил я сам при разборе трассы.
+**Comparison of module states, stock against us.** While streaming, exactly the same
+four are off in both: `VI2YCLP(OBR)`, `VI2YCLP(DC)`,
+`LSC`, `STAT AWB1` (when idle all four are ON). A full `diff` of the reports gives
+**a single difference — `ISP FUNC TRACE`**, and only because I
+enabled it myself while analysing the trace.
 
-То есть весь цветовой тракт включён одинаково: `WB`, `CFA`, `CHROMA`,
-`CNR`, `CIE`, `RGBB`, `CGAMMA`, обе статистики AWB. Ещё один способ
-сравнения исчерпан, и снова без расхождений.
+That is, the whole colour pipeline is enabled identically: `WB`, `CFA`, `CHROMA`,
+`CNR`, `CIE`, `RGBB`, `CGAMMA`, both AWB statistics. One more way of
+comparing is exhausted, again without differences.
 
-Попутно: `STAT AWB1` выключен и у стока, при том что цветность у него
-живая — значит для цвета этот блок не нужен, и включать его смысла нет.
+Incidentally: `STAT AWB1` is off in stock too, even though its chroma is
+live — so this block is not needed for colour, and there is no point enabling it.
 
-### Трассировка через `isp.ko`: как включить и что она даёт
+### Tracing through `isp.ko`: how to enable it and what it gives
 
-Трасса драйвера живёт НЕ в `dmesg`, а в `/proc/driver/trace`, и буфер надо
-создать заранее. Порядок (всё — ДО запуска стока, справка прямо требует
+The driver trace lives NOT in `dmesg` but in `/proc/driver/trace`, and the buffer has to be
+created in advance. The order (all of it BEFORE starting stock, the help explicitly requires
 «before system init»):
 
 ```
-echo create_0_2097152    > /proc/driver/trace   # base=0 -> память у ядра
-echo zonelog_0xffffffff  > /proc/driver/trace   # все зоны
-echo autoclear_0         > /proc/driver/trace   # не чистить после чтения
+echo create_0_2097152    > /proc/driver/trace   # base=0 -> memory from the kernel
+echo zonelog_0xffffffff  > /proc/driver/trace   # all zones
+echo autoclear_0         > /proc/driver/trace   # do not clear after reading
 echo trace_on            > /proc/driver/isp
 echo awblog_1            > /proc/driver/isp
 ```
 
-Команды узлов (из их же `help`): у `/proc/driver/isp` — `info`, `addr`,
+Node commands (from their own `help`): `/proc/driver/isp` has `info`, `addr`,
 `mod`, `trace_[on/off]`, `rst`, `autoreset_[on/off]`, `nr3d_[on/off]`,
-`colorbar_[fps]`, `breakpoint_[event]`, `aelog_[маска 9 бит]`,
-`awblog_[0/1]`; у `/proc/driver/trace` — `modall_[lev]_[mlev]`,
+`colorbar_[fps]`, `breakpoint_[event]`, `aelog_[9-bit mask]`,
+`awblog_[0/1]`; `/proc/driver/trace` has `modall_[lev]_[mlev]`,
 `zonelog_[mask]`, `zonelev_`, `errno_`, `create_[base]_[size]`, `destroy`,
 `color_`, `autoclear_`, `limitdisp_`, `timing_`.
 
-**Что получено.** Трасса стока с самого запуска воспроизводит уже известную
-последовательность (двойной пуск VPU, JPEG через cmdline, открытие
-`media_process`/`hhe`/`jpeg`/`bgm`, три сброса) и на `reset_done`
-ЗАКАНЧИВАЕТСЯ: за 35 с потока — ни одной новой строки, даже при
-`modall_9_9` и `zonelev_9_9`. То есть драйвер во время работы не печатает
-ничего, и `aelog`/`awblog` молчат У ОБОИХ — и у стока, и у нас.
+**What was obtained.** The stock trace from the very start reproduces the already known
+sequence (double VPU start, JPEG via cmdline, opening of
+`media_process`/`hhe`/`jpeg`/`bgm`, three resets) and at `reset_done`
+ENDS: over 35 s of streaming not a single new line, even with
+`modall_9_9` and `zonelev_9_9`. That is, during operation the driver prints
+nothing, and `aelog`/`awblog` are silent IN BOTH — in stock and in ours.
 
-Это само по себе ответ: **AE и AWB в драйвере не крутятся.** Регулятор
-живёт в приложении (у стока — в `ipcam`, у нас — свой `isp_ae.c`), а
-драйвер только отдаёт статистику.
+That is an answer in itself: **AE and AWB do not run in the driver.** The controller
+lives in the application (in stock in `ipcam`, in ours in our own `isp_ae.c`), and
+the driver only hands out statistics.
 
-**Где лежит статистика AE/AWB.** `media_get_aestat` (isp.ko 0x0) копирует
-9 слов из объекта со смещения `0x244`..`0x268`. Наполняют этот блок:
+**Where the AE/AWB statistics lie.** `media_get_aestat` (isp.ko 0x0) copies
+9 words from the object from offset `0x244`..`0x268`. This block is filled by:
 
-| функция | смещения |
+| function | offsets |
 |---|---|
 | `vpu_open_ycmean`, `vpu_close_ycmean` | 0x248 |
 | `vpu_set_ycmean_mode` | 0x24c |
@@ -7324,224 +7328,224 @@ echo awblog_1            > /proc/driver/isp
 | `vpu_set_chn_attr` | 0x24c, 0x250 |
 | `vpu_get_ycmean_frame`, `vpu_hook_interrupt` | 0x244 |
 
-В `.rodata` драйвера есть строки `STAT AWB0:` и `STAT AWB1:` — статистика
-AWB существует отдельно от CMEAN.
+In the driver `.rodata` there are the strings `STAT AWB0:` and `STAT AWB1:` — the AWB
+statistics exist separately from CMEAN.
 
-**Чего трассировка НЕ дала.** Записи регистров ISP она не показывает (их
-делает приложение мимо драйвера), и причины потери цветности в ней нет.
-Прежний разбор `ycmean` подтверждается: это блок СТАТИСТИКИ, режим 4
-(`ycmean_4`) на цветность кадра не влияет, а `FH_VPSS_SetYCmeanMode` сток
-не зовёт ни разу.
+**What tracing did NOT give.** It does not show ISP register writes (the
+application does them bypassing the driver), and the cause of the colour loss is not in it.
+The earlier analysis of `ycmean` is confirmed: it is a STATISTICS block, mode 4
+(`ycmean_4`) does not affect the frame chroma, and stock does not call
+`FH_VPSS_SetYCmeanMode` a single time.
 
-### Срезы в точках запуска: порядок восстановлен, метод безопасен
+### Snapshots at startup points: the order is reconstructed, the method is safe
 
-Вместо непрерывного опроса — одиночные проходы `ispdump --all` в точках
-запуска стока (скрипт поднимает сток и снимает срезы на 1,2,3,4,5,6,8,10,
-15,25 с, плюс точку «до запуска»). Камера выдержала полностью: короткий
-проход поверх живого стока безопасен, в отличие от опроса.
+Instead of continuous polling — single `ispdump --all` passes at points of the
+stock startup (a script brings stock up and takes snapshots at 1,2,3,4,5,6,8,10,
+15,25 s, plus a "before start" point). The camera took it completely: a short
+pass on top of a live stock is safe, unlike polling.
 
-**Порядок настройки у стока.**
+**The order of configuration in stock.**
 
-| переход | изменилось регистров |
+| transition | registers changed |
 |---|---|
-| до запуска -> 1 с | 0 |
-| 1 -> 2 -> 3 с | 0 |
-| **3 -> 4 с** | **498** |
-| 4 -> 5 -> 6 -> 8 с | 45, 44, 40 |
-| 8 -> 10 -> 15 с | 180, 174 |
-| 15 -> 25 с | 40 |
+| before start -> 1 s | 0 |
+| 1 -> 2 -> 3 s | 0 |
+| **3 -> 4 s** | **498** |
+| 4 -> 5 -> 6 -> 8 s | 45, 44, 40 |
+| 8 -> 10 -> 15 s | 180, 174 |
+| 15 -> 25 s | 40 |
 
-То есть первые три секунды сток не трогает ISP вовсе, затем кладёт всю
-настройку ОДНИМ залпом в 498 регистров, а дальше идут только живые
-поправки (AE/AWB) и счётчики. Залп по блокам: 0x00xx 23, 0x02xx 44,
+That is, for the first three seconds stock does not touch the ISP at all, then puts in the whole
+configuration in ONE burst of 498 registers, and after that only live
+corrections (AE/AWB) and counters follow. The burst by blocks: 0x00xx 23, 0x02xx 44,
 0x05xx 43, 0x06xx 46, 0x07xx 64, 0x08xx 37, 0x0axx 25, 0x0bxx 63,
 0x0cxx 26, 0x0exx 14, 0x0fxx 24, 0x12xx 40, 0x14xx 17.
 
-**Сверка с нашим пуском: 492 против 498.** Записей, которые делаем мы, а
-сток нет, — НОЛЬ. Записей, которые делает сток, а мы нет, — шесть:
-`0x12b4`, `0x12b8`, `0x12c4`, `0x12c8`, `0x12d4`, `0x12d8`. Все шесть
-прослежены по всем точкам и скачут непрерывно (в t05 часть падает обратно
-в 0), то есть это накопители статистики, которые наполняет железо. Прежняя
-оценка «следствие, не причина» подтвердилась.
+**Comparison with our startup: 492 against 498.** Writes that we do and
+stock does not: ZERO. Writes that stock does and we do not: six —
+`0x12b4`, `0x12b8`, `0x12c4`, `0x12c8`, `0x12d4`, `0x12d8`. All six
+were followed across all points and jump continuously (at t05 some fall back
+to 0), that is, they are statistics accumulators filled by the hardware. The earlier
+assessment "a consequence, not a cause" was confirmed.
 
-### `0x0f2c..0x0f38` — шаг масштабирования, у нас верный
+### `0x0f2c..0x0f38` — scaling step, correct in our case
 
-Среди 79 расхождений ЗНАЧЕНИЙ (при том, что пишут оба) почти всё —
-накопители (`0x1258..0x1274`, `0x12a4..0x12ac`, `0x14xx`). Выделялись
-четыре стабильных во всех семи точках регистра:
+Among 79 differences of VALUES (where both write) almost all are
+accumulators (`0x1258..0x1274`, `0x12a4..0x12ac`, `0x14xx`). Four registers
+stable at all seven points stood out:
 
-| регистр | сток | наш |
+| register | stock | ours |
 |---|---|---|
 | 0x0f2c, 0x0f30 | 0x000c0000 | 0x00100000 |
 | 0x0f34, 0x0f38 | 0x000c0000 | 0x000fe1e2 |
 
-Это `vpu_set_scale_step` (isp.ko 0x14240) — шаг масштабирования, с выбором
-по каналу: канал 0 -> `0x0f2c`, канал 1 -> `0x0f64`, канал 2 -> `0x0f9c`,
-по четыре записи (две X, две Y) из `r6`/`r5`, посчитанных делением
-`__aeabi_uidiv` и упакованных `bfi` в 26 бит.
+This is `vpu_set_scale_step` (isp.ko 0x14240) — the scaling step, chosen
+by channel: channel 0 -> `0x0f2c`, channel 1 -> `0x0f64`, channel 2 -> `0x0f9c`,
+four writes each (two X, two Y) from `r6`/`r5`, computed by
+`__aeabi_uidiv` division and packed with `bfi` into 26 bits.
 
-Арифметика сходится точно, дробная часть 20-битная:
+The arithmetic adds up exactly, the fractional part is 20 bits:
 
-- сток: 1920->2560 даёт 0.75 -> `0x000c0000`; 1080->1440 то же;
-- наш: 1920->1920 даёт 1.0 -> `0x00100000`; 1080->1088 -> `0x000fe1e2`.
+- stock: 1920->2560 gives 0.75 -> `0x000c0000`; 1080->1440 likewise;
+- ours: 1920->1920 gives 1.0 -> `0x00100000`; 1080->1088 -> `0x000fe1e2`.
 
-**Значит оба значения верны**, и расхождение — честное следствие разной
-геометрии (сток апскейлит до 2560x1440, мы идём 1920x1088). Не дефект и к
-потере цветности отношения не имеет.
+**So both values are correct**, and the difference is an honest consequence of different
+geometry (stock upscales to 2560x1440, we run 1920x1088). Not a defect and has
+nothing to do with the loss of chroma.
 
-**Итог по порядку запуска.** Залп из 498 записей воспроизведён нами на 492,
-недостающие шесть — статистика железа, расхождения значений — геометрия и
-накопители. Порядок записей причиной потери цветности НЕ является.
+**Summary on the startup order.** The burst of 498 writes is reproduced by us in 492,
+the missing six are hardware statistics, the value differences are geometry and
+accumulators. The write order is NOT the cause of the loss of chroma.
 
-### Трасса записей в регистры ISP: инструмент `isptrace`
+### Trace of ISP register writes: the `isptrace` tool
 
-Сверка состояний исчерпана (см. ниже), нужен порядок записей, а не снимок.
+State comparison is exhausted (see below), the order of writes is needed, not a snapshot.
 
-**Перехват ioctl тут не работает в принципе.** Сток пишет регистры ISP
-обычными записями в `mmap(/dev/mem)`, без системного вызова на каждую
-запись — трапить нечего. (Попутно выяснилось, что `ipcam` вопреки прежней
-записи НЕ статический, а динамический под uClibc, так что `LD_PRELOAD` на
-него действует; для регистров это всё равно не помогает.)
+**ioctl interception does not work here in principle.** Stock writes ISP registers
+by ordinary stores into `mmap(/dev/mem)`, without a system call for each
+write — there is nothing to trap. (It also turned out that `ipcam`, contrary to the earlier
+entry, is NOT static but dynamic against uClibc, so `LD_PRELOAD` does work on
+it; this does not help with registers anyway.)
 
-**Метод.** Отобразить ту же физическую область вторым процессом и часто
-опрашивать, записывая каждое изменение с меткой времени. Восстанавливает
-последовательность: что за чем и через сколько миллисекунд от начала.
+**Method.** Map the same physical area in a second process and poll it
+frequently, recording every change with a timestamp. This reconstructs the
+sequence: what comes after what and how many milliseconds from the start.
 
-Чего метод НЕ видит честно:
+What the method honestly does NOT see:
 
-- записи того же значения (регистр не изменился — события нет);
-- две записи в один регистр между соседними опросами (видна последняя);
-- точный момент: разрешение равно периоду опроса.
+- writes of the same value (the register did not change — no event);
+- two writes to one register between neighbouring polls (the last one is seen);
+- the exact moment: the resolution equals the polling period.
 
-Годится для ответа «в каком порядке настраивают» и «что записано такого,
-чего у нас нет». Непригоден для подсчёта числа записей.
+It is good for answering "in what order is it configured" and "what has been written that
+we do not have". Unsuitable for counting the number of writes.
 
-**ОПАСНОСТЬ, проверено ценой снятия питания.** Первая версия опрашивала
-3216 регистров в цикле без паузы и подвесила камеру насмерть через ~70 с
-работы поверх стока: SSH молчит, `ping` проходит частично и с искажёнными
-пакетами (сетевой стек жив, система нет). Опрос соревнуется за шину с
-живым конвейером ISP. Лечится только снятием питания.
+**DANGER, verified at the cost of a power cycle.** The first version polled
+3216 registers in a loop without a pause and hung the camera hard after ~70 s
+of work on top of stock: SSH is silent, `ping` gets through partially and with
+corrupted packets (the network stack is alive, the system is not). Polling competes for the bus with
+the live ISP pipeline. Only a power cycle cures it.
 
-Добавлена пауза (период опроса — третий аргумент, по умолчанию 2000 мкс)
-и фильтр двух свободно бегущих счётчиков железа (`0x0114`, `0x1420`): они
-меняются на каждом опросе и топят трассу — 14954 изменения за 20 с на
-простое, и все эти два. С фильтром на простое ровно ноль событий.
+A pause was added (the polling period is the third argument, 2000 us by default)
+and a filter for two free-running hardware counters (`0x0114`, `0x1420`): they
+change on every poll and drown the trace — 14954 changes in 20 s at
+idle, and all of them these two. With the filter there are exactly zero events at idle.
 
 ```
-isptrace <секунд> [файл] [период_мкс] [--all-regs]
+isptrace <seconds> [file] [period_us] [--all-regs]
 ```
 
-**И это всё равно не помогло.** С паузой 2 мс и фильтром камера на простое
-держится уверенно (20 с, 7477 опросов), но поверх ЖИВОГО стока виснет с тем
-же признаком. Значит дело не в частоте опроса, а в самом втором отображении
-`0xe8400000` одновременно с работающим конвейером: на простое соперника за
-шину нет, под стоком есть. Два снятия питания подряд.
+**And this still did not help.** With a 2 ms pause and the filter the camera holds up
+confidently at idle (20 s, 7477 polls), but on top of a LIVE stock it hangs with the
+same symptom. So the issue is not the polling frequency but the second mapping of
+`0xe8400000` itself simultaneously with a working pipeline: at idle there is no rival for
+the bus, under stock there is. Two power cycles in a row.
 
-**Правило, которое из этого следует.** Читать регистры ISP вторым процессом
-безопасно, только когда конвейер стоит. `ispdump` поверх стока отрабатывает
-потому, что это один короткий проход; непрерывный опрос — нет, при любой
-проверенной паузе.
+**The rule that follows from this.** Reading ISP registers from a second process
+is safe only when the pipeline is stopped. `ispdump` on top of stock works
+because it is one short pass; continuous polling does not, at any
+pause tried.
 
-Куда идти вместо непрерывного опроса:
+Where to go instead of continuous polling:
 
-- трассировка на стороне ядра (признак в `isp.ko`, которая и так пишет в
-  `/proc/driver`), а не из пользовательского процесса;
-- либо срезы `ispdump` в нескольких точках запуска стока, а не поток
-  изменений: порядок крупными шагами это покажет, а камеру не положит.
+- tracing on the kernel side (the flag in `isp.ko`, which already writes to
+  `/proc/driver`), not from a user process;
+- or `ispdump` snapshots at several points of the stock startup rather than a stream of
+  changes: it will show the order in large steps and will not bring the camera down.
 
-### Порядок запуска стока: что проверено и исключено
+### Stock startup order: what has been checked and ruled out
 
-Разбор велся от вопроса «в какой момент у стока оживает цветность».
+The analysis started from the question "at what moment does chroma come alive in stock".
 
-**CMEAN у стока жива с первого замера.** Снимал её каждые 2 с с момента
-пуска: на 4-й секунде уже 73 различных значения, дальше 69..73 всё время.
-Мёртвой фазы нет вовсе. Значит цветность не включается поздним шагом
-запуска — она живёт сразу, как только идёт поток.
+**CMEAN in stock is alive from the first measurement.** I captured it every 2 s from the moment
+of start: at the 4th second there are already 73 distinct values, after that 69..73 all the time.
+There is no dead phase at all. So chroma is not enabled by a late step of
+the startup — it lives as soon as the stream is running.
 
-**Сток во время потока не пишет в ISP ничего.** Два среза `ispdump --all`
-с промежутком 4 с: 0 изменившихся регистров. Это согласуется с прежней
-записью «822 кадра без единой записи». Цветность не поддерживается
-непрерывным регулятором, значит вся разница — в состоянии до кадров.
+**Stock writes nothing into the ISP during streaming.** Two `ispdump --all` snapshots
+4 s apart: 0 registers changed. This agrees with the earlier
+entry "822 frames without a single write". Chroma is not maintained by
+a continuous controller, so the whole difference is in the state before the frames.
 
-**Регистры сенсора: 4 расхождения из 2304.** Снял полную карту
-(0x3000..0x38ff, 9 страниц по 256) у стока и у нас, обе при живом потоке:
+**Sensor registers: 4 differences out of 2304.** I took the full map
+(0x3000..0x38ff, 9 pages of 256) from stock and from ours, both on a live stream:
 
-| регистр | сток | наш | что это |
+| register | stock | ours | what it is |
 |---|---|---|---|
-| 0x3048 | 0x0a | 0x14 | выдержка, ставит AE |
-| 0x3154 | 0x00 | 0x3c | индекс аналогового усиления, ставит AE |
-| 0x321c | 0x1e | 0x2e | сопутствующий усилению |
-| 0x3028 | 0x03 | 0x00 | в нашей таблице отсутствует |
+| 0x3048 | 0x0a | 0x14 | exposure time, set by AE |
+| 0x3154 | 0x00 | 0x3c | analogue gain index, set by AE |
+| 0x321c | 0x1e | 0x2e | accompanies gain |
+| 0x3028 | 0x03 | 0x00 | absent from our table |
 
-Три первых — ожидаемая работа AE. `0x3028` проверен прямым опытом на
-живом потоке: записал 3, прочитал назад 3, конвейер не упал, CMEAN
-осталась одним значением. **Не причина**, значение возвращено в 0.
+The first three are the expected work of AE. `0x3028` was checked by a direct experiment on a
+live stream: wrote 3, read back 3, the pipeline did not fall over, CMEAN
+remained a single value. **Not the cause**, the value was returned to 0.
 
-**Отчёт драйвера совпадает структурно.** `diff` отчётов `/proc/driver/vpu`
-стока и нашего (с обезличенными числами) расходится только числом
-буферов DATA. Совпадают: `Ycmean Enable[1]`, `PKG[0]:0x0 SIZE:0x0` (пуст у
-обоих, не признак неисправности), режимы каналов — канал 2 `RGB888`
-512x288 у обоих, каналы 0 и 1 `SCAN`.
+**The driver report matches structurally.** A `diff` of the `/proc/driver/vpu` reports
+of stock and ours (with numbers anonymised) differs only in the number of
+DATA buffers. These match: `Ycmean Enable[1]`, `PKG[0]:0x0 SIZE:0x0` (empty in
+both, not a sign of a fault), channel modes — channel 2 `RGB888`
+512x288 in both, channels 0 and 1 `SCAN`.
 
-**Сброс происходит один раз и до кадров.** `RESET_BY_ISP_DRV` = 1 у нас
-против 0 у стока, и была версия, что сброс стирает цветность: `vpu_hw_reset`
-восстанавливает ~364 регистра из теневой копии, и неполная копия объяснила
-бы потерю. Опровергнуто: счётчик равен 1 уже на 14-й секунде и дальше не
-растёт, а CMEAN мертва с первого же измеримого момента. Стирать было нечего.
+**The reset happens once and before the frames.** `RESET_BY_ISP_DRV` = 1 for us
+against 0 in stock, and there was a theory that the reset wipes the chroma: `vpu_hw_reset`
+restores ~364 registers from a shadow copy, and an incomplete copy would explain
+the loss. Refuted: the counter is already 1 at the 14th second and does not grow
+after that, while CMEAN is dead from the very first measurable moment. There was nothing to wipe.
 
-**Итог сверки.** Совпадает всё, что поддаётся сравнению: 3216 регистров ISP
-(вся цветовая часть байт в байт), 2304 регистра сенсора (кроме экспозиции),
-отчёт драйвера, режимы каналов. Расходится только результат. Значит дело не
-в значении регистров, а в чём-то, что сравнением состояний не видно:
-порядок записей, момент записи относительно пуска, либо шаг, которого в
-наших таблицах нет вовсе.
+**Summary of the comparison.** Everything that can be compared matches: 3216 ISP registers
+(the whole colour part byte for byte), 2304 sensor registers (apart from exposure),
+the driver report, channel modes. Only the result differs. So the issue is not
+the value of the registers but something not visible in a comparison of states:
+the order of writes, the moment of a write relative to the start, or a step that is
+not in our tables at all.
 
-### Отозванный вывод: «у сенсора нет цветных фильтров»
+### Retracted conclusion: "the sensor has no colour filters"
 
-Здесь раньше стоял обратный вывод, сделанный по негодному основанию.
-Опыт был такой: перекосить усиления четырёх байеровских позиций
-(`0x0570`/`0x0574`) и посмотреть на кадр канала 2.
+The opposite conclusion used to stand here, drawn on worthless grounds.
+The experiment was this: skew the gains of the four Bayer positions
+(`0x0570`/`0x0574`) and look at a channel 2 frame.
 
-| усиления позиций | B | G | R | насыщенность |
+| position gains | B | G | R | saturation |
 |---|---|---|---|---|
-| штатные (860/512/512/740) | 239.4 | 238.4 | 240.4 | 2.00 |
-| B x4.0, R x0.25 (размах 16x) | 227.7 | 226.7 | 228.7 | 2.00 |
-| поз0 = 0xfff, три другие = 0 | 142.0 | 141.0 | 143.0 | 2.00 |
+| normal (860/512/512/740) | 239.4 | 238.4 | 240.4 | 2.00 |
+| B x4.0, R x0.25 (16x spread) | 227.7 | 226.7 | 228.7 | 2.00 |
+| pos0 = 0xfff, other three = 0 | 142.0 | 141.0 | 143.0 | 2.00 |
 
-Насыщенность 2.00 во всех трёх случаях я принял за отсутствие CFA. На
-самом деле этот опыт мерил не CFA, а ту самую подпись YUV->RGB при
-фиксированной цветности: при U=V=128 насыщенность равна 2 независимо от
-того, что происходит с байеровскими усилениями. Вдобавок все прогоны шли
-без `--ae` (`use_ae` по умолчанию 0), на пересвеченном кадре с яркостью
-217..254, где каналы в насыщении и цвет пропал бы и у цветного сенсора.
+I took saturation 2.00 in all three cases as the absence of a CFA. In
+fact this experiment measured not the CFA but that very signature of YUV->RGB with
+fixed chroma: with U=V=128 the saturation equals 2 regardless of
+what happens to the Bayer gains. On top of that all the runs went
+without `--ae` (`use_ae` is 0 by default), on an overexposed frame with brightness
+217..254, where the channels are saturated and colour would be lost with a colour sensor too.
 
-Два урока на будущее:
+Two lessons for the future:
 
-- Мерить цвет только там, где его считает железо (`CMEAN`), а не там, где
-  он уже прошёл преобразование.
-- Проверять экспозицию перед любым замером цвета. Канал 2 не наследует
-  экспозицию канала 0: при сошедшейся AE (яркость 108 на канале 0) кадр
-  канала 2 всё равно был 239.
+- Measure colour only where the hardware computes it (`CMEAN`), not where
+  it has already gone through conversion.
+- Check the exposure before any colour measurement. Channel 2 does not inherit
+  the channel 0 exposure: with AE converged (brightness 108 on channel 0) the
+  channel 2 frame was still 239.
 
-Осторожно и с выборкой: сравнивать B, G и R надо внутри одной точки, с
-учётом шага строки. Выборка «каждый N-й байт плоскости» при шаге 2048
-сопоставляет разные точки и показывает «цвет есть» там, где его нет.
+Be careful with sampling too: B, G and R must be compared within one point,
+taking the line stride into account. Sampling "every Nth byte of the plane" with a stride of 2048
+matches different points and shows "there is colour" where there is none.
 
-**Что из «цветных» признаков значит что.** `BayerType 0` (= `BAYER_RGGB`)
-во всех четырёх стоковых режимах и шаблон BGGR в `0x28` — настоящие
-признаки цветного сенсора. А вот неравные коэффициенты AWB
-(`isp_core.c`, `REG_WB_GAIN_LO`/`HI`) мы пишем САМИ, копией из стока: это
-таблица инициализации, а не измерение сцены, и доказательством она не
-является ни в ту, ни в другую сторону.
+**Which of the "colour" signs means what.** `BayerType 0` (= `BAYER_RGGB`)
+in all four stock modes and the BGGR pattern in `0x28` are real
+signs of a colour sensor. But the unequal AWB coefficients
+(`isp_core.c`, `REG_WB_GAIN_LO`/`HI`) we write OURSELVES, as a copy from stock: this is
+an initialisation table, not a measurement of the scene, and it is not proof
+either one way or the other.
 
 ---
 
-## Сверка последовательности ioctl со стоком
+## Comparing the ioctl sequence with stock
 
-Трассировка своей стороны: `VPSS_TRACE=1` печатает каждый вызов в
-`vpss_ioctl`, `probe_run.sh` пробрасывает переменную.
+Tracing our own side: `VPSS_TRACE=1` prints every call in
+`vpss_ioctl`, `probe_run.sh` passes the variable through.
 
-Наш порядок инициализации:
+Our initialisation order:
 
 ```
 query_sys_mem, sys_init_mem, query_use_cache,
@@ -7549,329 +7553,329 @@ query_sys_mem, sys_init_mem, query_use_cache,
 set_vi_attr, enable, set_ldc_cfg, set_chn_attr, open_chn,
 set_vo_mode, set_frm_ctrl, get_frm_ctrl,
 get_vi_attr, open_ycmean, get_vi_attr,
-далее (get_chn_frame, unlock_frame) по кругу
+then (get_chn_frame, unlock_frame) in a loop
 ```
 
-Различных команд у нас 17, у стока 42. **Но «есть в API» ≠ «вызывается».**
-Посчитаны `bl` на каждую из 27 недостающих:
+We have 17 distinct commands, stock has 42. **But "present in the API" ≠ "called".**
+The `bl` instructions were counted for each of the 27 missing ones:
 
-| команда | вызовов у стока |
+| command | calls in stock |
 |---|---|
 | `FH_VPSS_SetYCmeanMode` | 0 |
 | `FH_VPSS_SetRGBPreAttr` | 0 |
 | `FH_VPSS_SetDefaultScalerSize` | 0 |
-| `FH_VPSS_SetScalerCoeff` | только через таблицу `SET_API` |
-| `FH_VPSS_GetYCmean` | 4 — но это чтение статистики |
+| `FH_VPSS_SetScalerCoeff` | only through the `SET_API` table |
+| `FH_VPSS_GetYCmean` | 4 — but this is reading statistics |
 
-Остальное: графы `GraphV2`, регистрация буферов кадра, поворот,
-`SendUserPic` и геттеры.
+The rest: `GraphV2` graphs, frame buffer registration, rotation,
+`SendUserPic` and getters.
 
-### Привязка VPU к кодеру — единственное содержательное отличие
+### Binding the VPU to the encoder is the only substantial difference
 
-`FH_SYS_BindVpu2Enc` (0x3335b8) шлёт `ioctl 0xc0104d00` на
-`/dev/media_process` со структурой `{2, src, id_a, id_b}`. Мы этого не
-делаем. Обработчик — `media_ioctl` → `media_object_bind` (0x7c1c).
+`FH_SYS_BindVpu2Enc` (0x3335b8) sends `ioctl 0xc0104d00` to
+`/dev/media_process` with the structure `{2, src, id_a, id_b}`. We do not
+do this. The handler is `media_ioctl` → `media_object_bind` (0x7c1c).
 
-Но: `media_object_bind` **только ведёт учёт**, внутри одни
-`fhk_trace`/`fhk_mtrace` и никаких перемещений данных, а экспортируемый
-`media_object_get_bind` не импортируют ни `isp.ko`, ни `enc.ko`. То есть
-это учёт для пользовательского кода, а не тракт данных в ядре
-(**неверно**, см. «Поток H.264» в конце файла). `StartRecvPic`
-и `Submit_ENC` сток не зовёт вовсе.
+But: `media_object_bind` **only does bookkeeping**, inside there are only
+`fhk_trace`/`fhk_mtrace` and no data movement, and the exported
+`media_object_get_bind` is imported by neither `isp.ko` nor `enc.ko`. That is,
+this is bookkeeping for user code, not a data path in the kernel
+(**wrong**, see "H.264 stream" at the end of the file). Stock does not call `StartRecvPic`
+and `Submit_ENC` at all.
 
-## Белёсый кадр и цвет: уровень чёрного, баланс, DRC
+## Washed-out frame and colour: black level, balance, DRC
 
-Проверено 2026-12-26 записью `ispoke` на живом потоке, без стока.
+Verified 2026-12-26 by `ispoke` writes on a live stream, without stock.
 
-**Совпадение со срезами стока ничего не доказывает.** Срезы сняты с `ipcam`,
-запущенного вручную, а он сам давал серый белёсый кадр. Несколько выводов выше
-держались только на этом совпадении и отменены.
+**Agreement with stock snapshots proves nothing.** The snapshots were taken from `ipcam`
+started by hand, and it itself was giving a grey washed-out frame. Several conclusions above
+rested only on this agreement and have been withdrawn.
 
-**Цвет.** Бит 0 регистра `0x0e0c` включает ч/б режим (U и V ровно 128).
-Таблица пишет `0x00010101`; с `0x00010100` цветность появляется. Биты 8 и 16
-не влияют. Одного этого мало: без вычитания чёрного получается фиолетовая
-засветка, где 74–94% разброса U/V объясняет одна яркость.
+**Colour.** Bit 0 of register `0x0e0c` enables black-and-white mode (U and V exactly 128).
+The table writes `0x00010101`; with `0x00010100` chroma appears. Bits 8 and 16
+have no effect. This alone is not enough: without black subtraction you get a purple
+cast, where 74–94% of the U/V variance is explained by brightness alone.
 
-**Уровень чёрного** — `0x13c` и `0x140`, одно значение в обоих полусловах.
-Выдержка 60, DRC и обе гаммы в обходе:
+**Black level** — `0x13c` and `0x140`, one value in both half-words.
+Exposure 60, DRC and both gammas bypassed:
 
-| значение | Y чёрного (p1) | U/V в тенях |
+| value | black Y (p1) | U/V in shadows |
 |---|---|---|
 | 0 | 15 | 135/132 |
 | `0x10` | 10 | 132/130 |
 | `0x30` | 1 | 128/127 |
-| `0x40` | 0, тени срезаны | 127/127 |
+| `0x40` | 0, shadows clipped | 127/127 |
 
-**Баланс белого.** После вычитания чёрного светлое зеленит. Красный — младшее
-слово `0x0570`, синий — старшее `0x0574`; оба подняты в 1.215 раза:
-`0x0570 = 0x02000415`, `0x0574 = 0x03830200`. U/V становятся 128/128 на всех
-яркостях. Подобрано по стене при одной лампе, автоматического баланса нет.
+**White balance.** After black subtraction the light areas turn greenish. Red is the low
+word of `0x0570`, blue the high word of `0x0574`; both raised 1.215 times:
+`0x0570 = 0x02000415`, `0x0574 = 0x03830200`. U/V become 128/128 at all
+brightness levels. Tuned on a wall under one lamp, there is no automatic balance.
 
-**DRC и гаммы.** Обход модуля — единица в бите: `0x28` бит 22 DRC; `0x2c`
-бит 2 CGAMMA, бит 8 YGAMMA, бит 11 CIE. С исправленными чёрным и балансом,
-Y p1/медиана: с DRC 101/172, без DRC 20/52, без DRC и обеих гамм 1/3.
-DRC выключен, гаммы оставлены.
+**DRC and gammas.** Bypassing a module is a one in its bit: `0x28` bit 22 DRC; `0x2c`
+bit 2 CGAMMA, bit 8 YGAMMA, bit 11 CIE. With black and balance fixed,
+Y p1/median: with DRC 101/172, without DRC 20/52, without DRC and both gammas 1/3.
+DRC is off, the gammas are kept.
 
-**Гамма действует**, прежний замер 234.3/234.5 сравнивал одинаковые кривые:
-`--no-gamma` только пропускает запись, а таблица `0x0694` переживает и новый
-запуск, и `reboot`. Значения, уменьшенные вдвое, опускают среднюю Y с 233 до
-211. Третья кривая нулями яркость не меняет (233).
+**Gamma does act**, the earlier measurement 234.3/234.5 was comparing identical curves:
+`--no-gamma` only skips the write, and the table `0x0694` survives both a new
+start and a `reboot`. Values halved lower the mean Y from 233 to
+211. Zeroing the third curve does not change brightness (233).
 
-**LTM (`0x1a40..0x1f3c`) ни при чём:** нули и у нас, и у стока.
+**LTM (`0x1a40..0x1f3c`) has nothing to do with it:** zeros both for us and for stock.
 
-В коде — `isp_apply_picture()` в `isp_core.c`, перед пуском конвейера.
-Ключи `ispown`: `--mono` возвращает ч/б, `--drc` включает DRC.
+In the code it is `isp_apply_picture()` in `isp_core.c`, before the pipeline start.
+`ispown` options: `--mono` brings back black and white, `--drc` enables DRC.
 
-## Автоэкспозиция: полная сетка и ступени 10 мс
+## Auto exposure: the full grid and 10 ms steps
 
-Проверено 2026-12-26 на живом потоке.
+Verified 2026-12-26 on a live stream.
 
-**Где сетка.** Три записи по кольцу с шагом `0x60c8`, `0x0524` указывает на
-текущую. По `+0x2030` от него лежат 1024 блока по 4 слова (сумма, число
-пикселей 480, минимум, максимум): четыре таблицы 16x16 подряд, каждая на весь
-кадр, — каналы байера. Вторая и третья зелёные: ранговая корреляция с кадром
-0.99. Первая красная, четвёртая синяя (проверено по предметам). Для автобаланса
-белого это готовый источник.
+**Where the grid is.** Three records in a ring with a step of `0x60c8`, `0x0524` points to
+the current one. At `+0x2030` from it lie 1024 blocks of 4 words each (sum, number
+of pixels 480, minimum, maximum): four 16x16 tables in a row, each covering the whole
+frame — the Bayer channels. The second and third are green: rank correlation with the frame
+0.99. The first is red, the fourth blue (checked against objects). For auto white
+balance this is a ready-made source.
 
-**Замер линейный** (среднеквадратичное по всем блокам):
+**The measurement is linear** (root mean square over all blocks):
 
-| выдержка | замер | средняя Y кадра | p99 |
+| exposure | measurement | mean frame Y | p99 |
 |---|---|---|---|
 | 170 | 17.7 | 74 | 158 |
 | 337 | 33.5 | 105 | 196 |
 | 675 | 65.4 | 141 | 225 |
 
-Шкала другая, чем у прежней цели 108. Новая цель — 40, средняя Y около 113.
+The scale differs from that of the earlier target 108. The new target is 40, mean Y about 113.
 
-**Ступени.** Лампы мерцают с частотой 100 Гц, 10 мс — это 337.5 строки.
-Выдержка: 337, 675, 1012, 1340; между ступенями добирает усиление. Короче 337
-только если на 337 кадр ярче цели больше чем на 15%; полосы тогда неизбежны.
+**Steps.** Lamps flicker at 100 Hz, 10 ms is 337.5 lines.
+Exposure: 337, 675, 1012, 1340; between steps gain makes up the rest. Shorter than 337
+only if at 337 the frame is more than 15% brighter than the target; bands are then unavoidable.
 
-| режим | вмешательств | итог |
+| mode | interventions | result |
 |---|---|---|
-| `--ae` | 2 | 39 из 40, выдержка 337, усиление 79/64 |
-| `--ae 130` (имитация темноты) | 3 | 125 из 130, выдержка 1340, усиление 65/64 |
-| `--ae 10` (имитация яркого света) | 4 | 10 из 10, выдержка 101, усиление 64/64 |
+| `--ae` | 2 | 39 of 40, exposure 337, gain 79/64 |
+| `--ae 130` (simulated darkness) | 3 | 125 of 130, exposure 1340, gain 65/64 |
+| `--ae 10` (simulated bright light) | 4 | 10 of 10, exposure 101, gain 64/64 |
 
-Прежний регулятор делал 27-28 вмешательств и не успокаивался. Проверка шла при
-свете без мерцания: подавление полос под лампой этой сборкой ещё не снято.
+The previous controller made 27-28 interventions and never settled. The check was done under
+flicker-free light: band suppression under a lamp has not yet been verified with this build.
 
-## Байеровский шаблон: верен 0, а не 2
+## Bayer pattern: 0 is correct, not 2
 
-Проверено 2026-12-26. Пользователь сверил кадр с предметами: красный выглядел
-синим, жёлтый голубым, зелёный желтоватым, то есть красный и синий переставлены.
+Verified 2026-12-26. The user compared the frame with the objects: red looked
+blue, yellow looked cyan, green yellowish, that is, red and blue were swapped.
 
-Шаблон — биты 3..4 регистра `0x28`. Гаммы и DRC в обходе, каждый блок кадра
-подогнан линейно по четырём таблицам статистики (R, G, G, B):
+The pattern is bits 3..4 of register `0x28`. Gammas and DRC bypassed, each block of the frame
+was fitted linearly against the four statistics tables (R, G, G, B):
 
-| шаблон | вес R / G / B в яркости | первый байт цветности |
+| pattern | weight R / G / B in brightness | first chroma byte |
 |---|---|---|
-| 2 (таблица) | 0.12 / 0.61 / 0.28 | растёт от красного |
-| 0 | 0.30 / 0.49 / 0.22 | растёт от синего |
-| 1, 3 | 0.31..0.34 / 0.84 / -0.16 | каналы смешаны, R² 0.5..0.8 |
+| 2 (table) | 0.12 / 0.61 / 0.28 | grows with red |
+| 0 | 0.30 / 0.49 / 0.22 | grows with blue |
+| 1, 3 | 0.31..0.34 / 0.84 / -0.16 | channels mixed, R² 0.5..0.8 |
 
-При шаблоне 0 получается обычный NV12 (Cb, затем Cr). Драйвер сенсора тоже
-называет 0 (`enBayerType`).
+With pattern 0 the result is ordinary NV12 (Cb, then Cr). The sensor driver also
+names 0 (`enBayerType`).
 
-**Дополнено 2026-12-26:** 0 верен только без отражения. Таблица стока (0x5b8ff8) — {обычный, flip, mirror, оба} =
-{0, 3, 1, 2}. Сток всегда включает оба отражения, поэтому в его регистрах стоит 2: ошибки там не было. Статистика ISP и
-усиления баланса разложены по положению в шаблоне, при 2 красный и синий в них меняются местами
+**Addendum 2026-12-26:** 0 is correct only without flipping. The stock table (0x5b8ff8) — {normal, flip, mirror, both} =
+{0, 3, 1, 2}. Stock always enables both flips, so its registers hold 2: there was no error there. The ISP statistics and
+the balance gains are laid out by position in the pattern, with 2 red and blue swap places in them
 (`isp_core_blue_first`).
-Ставит `isp_apply_picture()`.
+It is set by `isp_apply_picture()`.
 
-## Автоматический баланс белого
+## Automatic white balance
 
-`isp_awb.c`, ключ `ispown --awb`; чтение статистики общее с автоэкспозицией,
-`isp_stat.c`. Проверено 2026-12-26 под тёплой лампой без мерцания.
+`isp_awb.c`, the `ispown --awb` option; statistics reading is shared with auto exposure,
+`isp_stat.c`. Verified 2026-12-26 under a warm flicker-free lamp.
 
-**Статистика снимается до баланса:** при усилениях `0x200` вместо рабочих
-медианы R/G и B/G не изменились (0.70 и 0.46 против 0.70 и 0.45). Усиления
-считаются прямо из замера.
+**The statistics are taken before balance:** with gains of `0x200` instead of the working ones
+the R/G and B/G medians did not change (0.70 and 0.46 against 0.70 and 0.45). The gains
+are computed directly from the measurement.
 
-Серыми считаются ячейки сетки 16x16, где R/G и B/G лежат в коридоре, а их
-произведение — в 0.20..0.42: с температурой света отношения идут навстречу, а
-произведение почти постоянно (измерено 0.28 и 0.32 под двумя лампами). Берётся
-медиана; если серых ячеек меньше 24, усиления не меняются.
+Grey cells of the 16x16 grid are those where R/G and B/G lie within a corridor and their
+product is within 0.20..0.42: with light temperature the ratios move in opposite directions, while
+the product is almost constant (measured 0.28 and 0.32 under two lamps). The
+median is taken; if there are fewer than 24 grey cells, the gains do not change.
 
-| | R / B, 512 = x1 | стена, RGB |
+| | R / B, 512 = x1 | wall, RGB |
 |---|---|---|
-| постоянный баланс | 1045 / 899 | 151 / 120 / 100 |
+| fixed balance | 1045 / 899 | 151 / 120 / 100 |
 | `--ae --awb` | 741 / 1147 | 131 / 130 / 125 |
 | `--ae 10 --awb` | 706 / 1010 | 59 / 59 / 58 |
 
-Сходится за 12-13 шагов, около 4-5 с. Не проверено: дневной свет, смена света
-на ходу. Сдвиг насыщенных цветов
-исправляет матрица, см. ниже.
+Converges in 12-13 steps, about 4-5 s. Not verified: daylight, a change of light
+on the fly. The shift of saturated colours
+is corrected by the matrix, see below.
 
-## Матрица цветокоррекции (CCM)
+## Colour correction matrix (CCM)
 
-Регистры `0x0a30..0x0a40`, девять знаковых 13-битных чисел по два в слове,
-512 = 1.0 (упаковка — `isp_core_set_ccm_cfg`, 0x360424). Порядок построчный:
-второй коэффициент добавляет в красный от зелёного, проверено на живом потоке.
-В стоковой таблице матрица единичная, то есть коррекции не было.
+Registers `0x0a30..0x0a40`, nine signed 13-bit numbers, two per word,
+512 = 1.0 (packing — `isp_core_set_ccm_cfg`, 0x360424). The order is row by row:
+the second coefficient adds green into red, verified on a live stream.
+In the stock table the matrix is identity, that is, there was no correction.
 
-Подобрана 2026-12-26 по фото тех же предметов: линейные цвета сняты с гаммами
-и DRC в обходе, сумма строк 1, затем вручную ослаблено вычитание зелёного из
-красного, иначе жёлтый уходил в оранжевый.
+Tuned 2026-12-26 from a photo of the same objects: linear colours were captured with gammas
+and DRC bypassed, row sums 1, then the subtraction of green from
+red was weakened by hand, otherwise yellow drifted into orange.
 
     R |  1.80 -0.20 -0.60 |
     G | -0.55  1.95 -0.40 |
     B | -0.10 -0.80  1.90 |
 
-| предмет | без матрицы | с матрицей | фото |
+| object | without matrix | with matrix | photo |
 |---|---|---|---|
-| красный | 149 / 90 / 75 | 165 / 70 / 67 | 197 / 31 / 36 |
-| зелёный | 61 / 78 / 84 | 42 / 81 / 92 | 0 / 116 / 110 |
-| жёлтый | 166 / 155 / 112 | 190 / 159 / 77 | 169 / 155 / 22 |
-| стена | 137 / 136 / 128 | 141 / 136 / 123 | 153 / 148 / 139 |
+| red | 149 / 90 / 75 | 165 / 70 / 67 | 197 / 31 / 36 |
+| green | 61 / 78 / 84 | 42 / 81 / 92 | 0 / 116 / 110 |
+| yellow | 166 / 155 / 112 | 190 / 159 / 77 | 169 / 155 / 22 |
+| wall | 137 / 136 / 128 | 141 / 136 / 123 | 153 / 148 / 139 |
 
-Насыщенность ниже, чем на фото: телефон её сам поднимает, а у нас ещё и гаммы
-сжимают разницу каналов. Матрица одна, подобрана под тёплый свет.
+Saturation is lower than in the photo: the phone boosts it itself, and we also have gammas
+compressing the difference between channels. There is one matrix, tuned for warm light.
 
-## Поток H.264: привязка и выборка кадров
+## H.264 stream: binding and frame retrieval
 
-Проверено 2026-12-26 на камере, код — `src/plat/venc_core.c`.
+Verified 2026-12-26 on the camera, the code is in `src/plat/venc_core.c`.
 
-**Привязка — это тракт данных.** `isp.ko` отдаёт готовый кадр через `media_object_send`, тот обходит
-список привязанных приёмников и зовёт у каждого `hhe_handle_data`. Объекты: VPU = 2 (3 канала),
-ENC = 4 (8 каналов, регистрируется в `SET_CHN_CONFIG`).
+**A binding is a data pipeline.** `isp.ko` hands off a finished frame via `media_object_send`, which walks
+the list of bound sinks and calls `hhe_handle_data` on each. Objects: VPU = 2 (3 channels),
+ENC = 4 (8 channels, registered in `SET_CHN_CONFIG`).
 
-**`/dev/media_process` открыть до первого открытия `/dev/isp`.** Первое открытие зовёт
-`media_object_init`, а та обнуляет всю таблицу объектов. Открыли позже — каналов VPSS в ней нет, кадры
-идут, а привязка отвечает `0x81014102`.
+**Open `/dev/media_process` before the first open of `/dev/isp`.** The first open calls
+`media_object_init`, which zeroes the whole object table. Open it later and the VPSS channels are not in it: frames
+keep coming, but the bind answers `0x81014102`.
 
-| команда | номер | аргумент |
+| command | number | argument |
 |---|---|---|
-| BIND | `0xc0104d00` | `{2, канал VPSS, 4, канал кодера}` |
-| UNBIND_DST | `0xc0084d01` | `{4, канал кодера}` |
-| GET_STREAM_BLOCK | `0xc1a04d06` | 416 байт, ждёт до 100 тиков; таймаут — `0x8101400a`, пусто — `0x81014084` |
-| STOP_RECV | `0xc0045408` | `&chan`, до закрытия канала VPSS |
+| BIND | `0xc0104d00` | `{2, VPSS channel, 4, encoder channel}` |
+| UNBIND_DST | `0xc0084d01` | `{4, encoder channel}` |
+| GET_STREAM_BLOCK | `0xc1a04d06` | 416 bytes, waits up to 100 ticks; timeout is `0x8101400a`, empty is `0x81014084` |
+| STOP_RECV | `0xc0045408` | `&chan`, before the VPSS channel is closed |
 | RELEASE_STREAM | `0xc004540a` | `&chan` |
 | REQUEST_IDR | `0xc004540b` | `&chan` |
-| CHANGE_RC | `0xc02c540e` | 44 байта, битрейт на ходу |
+| CHANGE_RC | `0xc02c540e` | 44 bytes, bitrate on the fly |
 
-BIND и GET_STREAM идут на `/dev/media_process`, остальные — на `/dev/enc`.
+BIND and GET_STREAM go to `/dev/media_process`, the rest to `/dev/enc`.
 
-Ответ GET_STREAM по словам: 3 — канал, 4 — число NAL, 5 — тип кадра (2 — IDR), 6 — физический адрес,
-7 — адрес в процессе, 8 — длина, 10–11 — PTS в мкс, с 12-го по четыре слова на NAL
-`{тип, физический, адрес, длина}`. Вызов только показывает голову очереди: до RELEASE он вернёт тот же
-кадр. IDR приходит тремя NAL (SPS, PPS, слайс), **между NAL есть зазоры** — писать по записям, а не одним
-куском. Адреса годны, если вторым словом SET_SYS_ADDR передан адрес пула в процессе, а не 0.
+The GET_STREAM reply by words: 3 is the channel, 4 the NAL count, 5 the frame type (2 is IDR), 6 the physical address,
+7 the address in the process, 8 the length, 10–11 the PTS in µs, and from the 12th on four words per NAL
+`{type, physical, address, length}`. The call only shows the head of the queue: until RELEASE it returns the same
+frame. An IDR arrives as three NALs (SPS, PPS, slice), **there are gaps between the NALs**: write record by record, not as one
+piece. The addresses are valid if the second word of SET_SYS_ADDR passed the pool address in the process rather than 0.
 
-Часы PTS свои: относительно `CLOCK_MONOTONIC` сдвиг около −2.9 с и медленно меняется, задержку по ним не
-посчитать.
+The PTS clock is its own: relative to `CLOCK_MONOTONIC` it is offset by about −2.9 s and drifts slowly, so latency cannot
+be computed from it.
 
-### `SET_RC_ATTR`: верная раскладка
+### `SET_RC_ATTR`: the correct layout
 
-Слова: 0 — канал; 1 — тип (0 CBR, 1 VBR, 2 фиксированный QP); 2 — уровень 0..3; 3, 4 — QP I и P для типа 2;
-5 — начальный QP; 6, 7 — мин. и макс. QP для I; 8, 9 — для P; 10 — `max_delay` 1..60; 12 — частота
-`fps | время << 16`; 13 — битрейт, бит/с; 14, 15 — доли I и P; 17 — предел битрейта, 110..800 %.
-Остальные — как в `venc_up`.
+Words: 0 is the channel; 1 the type (0 CBR, 1 VBR, 2 fixed QP); 2 the level 0..3; 3, 4 the I and P QP for type 2;
+5 the initial QP; 6, 7 the min. and max. QP for I; 8, 9 for P; 10 is `max_delay` 1..60; 12 the rate
+`fps | time << 16`; 13 the bitrate, bit/s; 14, 15 the I and P shares; 17 the bitrate limit, 110..800 %.
+The rest is as in `venc_up`.
 
-CBR в `vrec` держит цель: 2045 кбит/с при заданных 2048. В пробнике на той же камере при цели 2048 вышло
-230–280; почему, не выяснено.
+CBR in `vrec` holds the target: 2045 kbit/s with 2048 requested. In the probe on the same camera, with a target of 2048, the result was
+230–280; why has not been established.
 
-## Снимки JPEG (`plat/jpeg_core.c`)
+## JPEG snapshots (`plat/jpeg_core.c`)
 
-Проверено на камере 2026-12-26. Канал типа 1 («снимки») в `/dev/jpeg`, для связей — объект media 5, канал 0.
+Verified on the camera on 2026-12-26. A type 1 channel ("snapshots") in `/dev/jpeg`; for bindings it is media object 5, channel 0.
 
-| ioctl | Устройство | Аргумент |
+| ioctl | Device | Argument |
 |---|---|---|
-| `0xc0104a02` QUERY | jpeg | {тип, w, h, out}; для 1080p — 0xff000 байт |
-| `0xc0184a00` CREATE | jpeg | {тип, phys, virt, size, w, h} |
-| `0xc0104a03` SET_CFG | jpeg | {QP, 1, 112, поворот} |
-| `0xc0044a10` RELEASE | jpeg | {тип} |
+| `0xc0104a02` QUERY | jpeg | {type, w, h, out}; for 1080p it is 0xff000 bytes |
+| `0xc0184a00` CREATE | jpeg | {type, phys, virt, size, w, h} |
+| `0xc0104a03` SET_CFG | jpeg | {QP, 1, 112, rotation} |
+| `0xc0044a10` RELEASE | jpeg | {type} |
 | `0xc0184a01` DESTROY | jpeg | |
-| `0xc0104d00` BIND | media_process | канал VPSS → JPEG |
-| `0xc0084d02` | media_process | отвязать приёмник от источника |
-| `0xc0084d01` | media_process | снять **всех** приёмников источника, вместе с H.264 |
-| `0xc1a04d06` GET_STREAM_BLOCK | media_process | маска 1; [3] w, [4] h, [5] phys, [6] virt, [7] длина |
+| `0xc0104d00` BIND | media_process | VPSS channel → JPEG |
+| `0xc0084d02` | media_process | unbind a sink from its source |
+| `0xc0084d01` | media_process | remove **all** sinks of a source, H.264 included |
+| `0xc1a04d06` GET_STREAM_BLOCK | media_process | mask 1; [3] w, [4] h, [5] phys, [6] virt, [7] length |
 
-- Одна привязка даёт ровно один кадр: снимок — это BIND, GET_STREAM_BLOCK, RELEASE. H.264 на том же канале
-  VPSS не прерывается.
-- QP — процент стандартной таблицы квантования: 1 лучшее, 98 худшее, у стока 50. Перевод из привычного
-  качества: `qp = 200 - 2 * quality`, не больше 98. Сверено по DQT готовых файлов.
-- Высота в ответе округлена до 16 (1088, 368), в самом JPEG верная (1080, 360).
-- Не поместившийся в буфер кадр приходит с нулевой длиной.
-- Источники: канал VPSS 0 (1920x1080) и канал 1 (640x360, 10 к/с) для миниатюр. Снимок занимает 34–112 мс.
+- One binding yields exactly one frame: a snapshot is BIND, GET_STREAM_BLOCK, RELEASE. H.264 on the same VPSS
+  channel is not interrupted.
+- QP is a percentage of the standard quantization table: 1 is best, 98 worst, stock uses 50. Conversion from the usual
+  quality value: `qp = 200 - 2 * quality`, no more than 98. Checked against the DQT of the resulting files.
+- The height in the reply is rounded to 16 (1088, 368); in the JPEG itself it is correct (1080, 360).
+- A frame that did not fit in the buffer comes with zero length.
+- Sources: VPSS channel 0 (1920x1080) and channel 1 (640x360, 10 fps) for thumbnails. A snapshot takes 34–112 ms.
 
-## Наложение на кадр: графический слой VPU (`hal/hal_overlay.c`)
+## Overlay on the frame: the VPU graphics layer (`hal/hal_overlay.c`)
 
-**Ложный след.** Имена `FH_VPSS_OpenOsdtext` / `SetOsd` / `SetOsdAddr` есть в таблице символов, но
-за ними пустышки: и в `libdsp.so`, и в стоковом `ipcam` они возвращают `0xa0094007` («не
-поддерживается»). Надписи сток кладёт через `FH_VPSS_SetChnGraphV2` — графический слой VPU, у
-вендора «logo» / GOSD.
+**A false lead.** The names `FH_VPSS_OpenOsdtext` / `SetOsd` / `SetOsdAddr` are in the symbol table, but
+there are only stubs behind them: both in `libdsp.so` and in the stock `ipcam` they return `0xa0094007` ("not
+supported"). Stock puts its text overlays on via `FH_VPSS_SetChnGraphV2`, the VPU graphics layer, which the
+vendor calls "logo" / GOSD.
 
-**Как устроено.** VPU сам подмешивает картинку из физической памяти в выходной кадр канала VPSS,
-до кодера. Поэтому надпись попадает во всё, что берут из канала: H.264 и полный JPEG у нас сидят на
-канале 0 и получают её оба; канал миниатюр — без надписи. Слоёв четыре на весь VPU, занят один.
+**How it works.** The VPU itself blends a picture from physical memory into the output frame of a VPSS channel,
+before the encoder. So the text overlay ends up in everything taken from the channel: our H.264 and full JPEG sit on
+channel 0 and both get it; the thumbnail channel has no overlay. There are four layers for the whole VPU, one is in use.
 
-Команда — `0xc04869af` (`_IOWR('i', 175, 72)`) на `/dev/isp`, 18 слов; раскладка — в шапке
-`vpss_set_chn_gosd` (`plat/vpss_core.c`), регистры слоя — в `doc/disasm/c/gosd_isp_ko.c`, сторона
-стока — `osd_stock.c`.
+The command is `0xc04869af` (`_IOWR('i', 175, 72)`) on `/dev/isp`, 18 words; the layout is in the header of
+`vpss_set_chn_gosd` (`plat/vpss_core.c`), the layer registers are in `doc/disasm/c/gosd_isp_ko.c`, the stock
+side is `osd_stock.c`.
 
-**Проверено на камере (2026-12-27):**
+**Verified on the camera (2026-12-27):**
 
-- 16 бит на точку с типом RGB16 = 2 — это ARGB1555: бит 15 = 0 даёт прозрачную точку, белый и
-  чёрный выходят верно. Прозрачный цвет и общая альфа не нужны и выключены. Совпадает с форматом
-  общего `osd.c` без преобразования.
-- Шаг строки — `ширина * 2` байт (формула стока `((ширина * бит + 63) >> 3) & ~7`).
-- Память — `buffer_malloc_withname(..., "osd")`, 68 КиБ на регион 352x48 с двойным буфером.
-  Освобождать блок нечем (сток тоже не освобождает); он уходит вместе с процессом.
-- Смена картинки — запись в невидимый буфер и перестановка адреса той же командой. Драйвер при
-  этом ждёт конца кадра; раз в секунду это не стоит ничего: 25 к/с и 2045 кбит/с как без надписи.
-- Смена состава и положения на ходу (`/tmp/vrec.osd`), две строки, кириллица, остановка и
-  перезапуск `vrec` дважды — без отказов драйвера и без падений ядра.
+- 16 bits per pixel with type RGB16 = 2 is ARGB1555: bit 15 = 0 gives a transparent pixel, white and
+  black come out correctly. A transparent color and global alpha are not needed and are off. It matches the format
+  of the common `osd.c` without conversion.
+- The line stride is `width * 2` bytes (stock formula `((width * bits + 63) >> 3) & ~7`).
+- Memory: `buffer_malloc_withname(..., "osd")`, 68 KiB for a 352x48 region with a double buffer.
+  There is nothing to free the block with (stock does not free it either); it goes away with the process.
+- Changing the picture means writing into the invisible buffer and swapping the address with the same command. The driver
+  waits for the end of the frame while doing so; once a second this costs nothing: 25 fps and 2045 kbit/s, same as without the overlay.
+- Changing the content and position on the fly (`/tmp/vrec.osd`), two lines, Cyrillic, stopping and
+  restarting `vrec` twice: no driver errors and no kernel crashes.
 
-**Рамки объектов (2026-12-28)** — слой 1, на весь кадр, 1 бит на точку: индекс 0 прозрачный, 1 — цвет, старший
-бит байта — левая точка. Палитра — `0xc20c69b3`, цвет ARGB8888 (`0xff00ff00` — зелёный).
+**Object boxes (2026-12-28)** are layer 1, over the whole frame, 1 bit per pixel: index 0 is transparent, 1 is the color, the high
+bit of a byte is the leftmost pixel. The palette is `0xc20c69b3`, ARGB8888 color (`0xff00ff00` is green).
 
-Ловушка: палитру железо берёт не из регистров, а каждый кадр из таблицы в памяти: заголовок `0x4000041c` (64 слова с
-адреса `0x41c * 4 = 0x1070` в VPU, сразу за регистрами слоёв) и по 16 цветов на слой. Адрес таблицы — регистр ISP `0xf8`,
-поле `0x3c` команды `0x40016920`, 512 байт в начале пула ISP. Пока туда шёл адрес буфера статистики (`+0x200`),
-статистика затирала палитру: команды проходили без отказов, а слой был невидим.
+A trap: the hardware takes the palette not from registers but, every frame, from a table in memory: header `0x4000041c` (64 words from
+address `0x41c * 4 = 0x1070` in the VPU, right after the layer registers) and 16 colors per layer. The table address is ISP register `0xf8`,
+field `0x3c` of command `0x40016920`, 512 bytes at the start of the ISP pool. While the statistics buffer address (`+0x200`) went there,
+the statistics overwrote the palette: the commands succeeded without errors, but the layer was invisible.
 
-**Не проверено:** слои 2 и 3, общий слой (`0xc04869b1`), глубины 2, 4 и 8 бит.
+**Not verified:** layers 2 and 3, the global layer (`0xc04869b1`), depths of 2, 4 and 8 bits.
 
-**Маски.** `hal_mask_set` отвечает -1. Команда в драйвере есть (`vpu_set_chn_mask`, 8
-прямоугольников, 0xac байт), но сток её не зовёт (`FH_VPSS_SetMask` у него пустышка), её номер из
-диспетчера не снят, на камере она не вызывалась.
+**Masks.** `hal_mask_set` returns -1. The driver has a command (`vpu_set_chn_mask`, 8
+rectangles, 0xac bytes), but stock does not call it (its `FH_VPSS_SetMask` is a stub), its number has not been
+taken from the dispatcher, and it has never been called on the camera.
 
-## Движение: сравнение кадров на `bgm.ko` (`plat/bgm_core.c`, `hal/hal_motion.c`)
+## Motion: comparing frames with `bgm.ko` (`plat/bgm_core.c`, `hal/hal_motion.c`)
 
-Моделирования фона, вопреки имени модуля, в FH8852V201 нет: регистр версии блока отвечает 2, и
-`bgm_get_func_def_by_workmode` при ней выключает гауссовы смеси во всех режимах. Работает одно: карта
-точек, которые отличаются от опорного кадра.
+Despite the module name, there is no background modelling in the FH8852V201: the block's version register answers 2, and
+with that version `bgm_get_func_def_by_workmode` turns off the Gaussian mixtures in all modes. One thing works: a map of
+pixels that differ from the reference frame.
 
-- **Вход** — яркость канала 0, уменьшенная VPU в 8 раз (240x136): команда `0xc02069a0` на `/dev/isp`, ждёт
-  следующий кадр. Надписи в неё попадают.
-- **Порог** — разница строго больше 15 единиц. Одиночная точка отсеивается, пятно расширяется на точку во все
-  стороны (2x2 даёт 4 бита, 3x3 — 13).
-- **Карта** — бит на точку, строка `ширина / 8` байт (30), младший бит — левая точка.
-- **Опорный кадр** — не предыдущий: драйвер хранит копию и сам меняет её раз в ~380 кадров. `REINIT`
-  (`0xc004420e`) делает опорным следующий отданный кадр, этим выбирается интервал сравнения.
-- **Ловушка ожидания**: `HW_STAT` с ненулевым сроком теряет уже готовый результат и отвечает `0x800e400a`.
-  Поэтому опрос со сроком 0 и сверка метки времени.
-- **Библиотека не подходит**: `SetCapality` в `libdsp` — 12 байт против 8 у модуля, `GetHWStatus` — 232 против 160.
-- **Канал один.** `bgmprobe` рядом с `vrec`, где включено движение, снесёт его канал.
+- **Input** is the luma of channel 0 downscaled 8x by the VPU (240x136): command `0xc02069a0` on `/dev/isp`, waits for
+  the next frame. Text overlays end up in it.
+- **Threshold**: a difference strictly greater than 15 units. A single pixel is filtered out, a blob is dilated by one pixel in all
+  directions (2x2 gives 4 bits, 3x3 gives 13).
+- **Map**: a bit per pixel, a row is `width / 8` bytes (30), the least significant bit is the leftmost pixel.
+- **The reference frame** is not the previous one: the driver keeps a copy and replaces it itself about every 380 frames. `REINIT`
+  (`0xc004420e`) makes the next submitted frame the reference; this is how the comparison interval is chosen.
+- **Waiting trap**: `HW_STAT` with a non-zero timeout loses an already finished result and answers `0x800e400a`.
+  Hence polling with timeout 0 and checking the timestamp.
+- **The library does not fit**: `SetCapality` in `libdsp` is 12 bytes against the module's 8, `GetHWStatus` is 232 against 160.
+- **There is one channel.** `bgmprobe` run next to `vrec` with motion enabled will tear down its channel.
 
-**Проверено на камере (2026-12-28):** сравнение со сменой опоры занимает 6.3 мс (худшее 9.9), 100 сравнений без
-сбоев; карта совпала с программной моделью точка в точку. Свободной видеопамяти при работе `vrec` стало 0.480 МБ
-вместо 0.652. Видео осталось 25 к/с.
+**Verified on the camera (2026-12-28):** a comparison with reference replacement takes 6.3 ms (worst 9.9), 100 comparisons without
+failures; the map matched the software model pixel for pixel. Free video memory while `vrec` runs became 0.480 MB
+instead of 0.652. Video stayed at 25 fps.
 
-`hal_motion.c` сравнивает кадры через 200 мс: на записях с камеры это в 2–9 раз чувствительнее соседних кадров. Уровень
-ячейки — доля изменившихся точек (2, 4, 8, 16, 30 %), и только если рядом было движение на прошлой карте: так
-гасятся вспышки и часы в надписи.
+`hal_motion.c` compares frames 200 ms apart: on recordings from the camera this is 2–9 times more sensitive than adjacent frames. A cell's
+level is the share of changed pixels (2, 4, 8, 16, 30 %), and only if there was motion nearby on the previous map: this
+suppresses flashes and the clock in the text overlay.
 
-Человек в комнате: карта идёт за ним по кадру (22–59 ячеек, уровни до 5), после ухода сразу пустая. Резкая смена
-яркости, когда он закрывал кадр и отходил, дала 108 ячеек. Поворот камеры моторами даёт 116–139 ячеек,
-зоны на ходу и 3 с после заглушены.
+A person in the room: the map follows them across the frame (22–59 cells, levels up to 5), and is empty right after they leave. The sharp change
+in brightness when they covered the view and stepped back gave 108 cells. Turning the camera with the motors gives 116–139 cells;
+zones are muted while it moves and for 3 s afterwards.
 
-Ночь с ИК (2026-12-29): неподвижная сцена 145 с пустая. Переключение день/ночь даёт до 114 ячеек, но попадает в окно
-глушения зон.
+Night with IR (2026-12-29): a static scene stayed empty for 145 s. Day/night switching gives up to 114 cells, but falls within the zone
+muting window.
 
-Человек ночью с ИК: карта идёт за ним (обычно 7–55 ячеек, уровни до 5), после ухода пустая. Вплотную к камере
-он засвечен ИК, выдержка проседает, и меняется почти весь кадр (108–142 ячейки): зона вдали от человека в этот
-момент тоже может сработать.
+A person at night with IR: the map follows them (usually 7–55 cells, levels up to 5), and is empty after they leave. Right up to the camera
+they are blown out by the IR, the exposure time drops, and almost the whole frame changes (108–142 cells): a zone far from the person
+may also trigger at that moment.
 
-**Не проверено:** человек вдали, долгая работа.
+**Not verified:** a person far away, long-term operation.

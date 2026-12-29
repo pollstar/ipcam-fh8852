@@ -1,12 +1,12 @@
 /*
- * ptzprobe.c — проверка hal_ptz.c на живой камере. Собирается вместе с самим hal_ptz.c; vrec должен быть с ptz=0.
+ * ptzprobe.c — test of hal_ptz.c on a live camera. Built together with hal_ptz.c itself; vrec must run with ptz=0.
  *
  *   custom/tools/build.sh ptzprobe
  *   ssh st426 'cat > /tmp/ptzprobe && chmod +x /tmp/ptzprobe' < custom/app/out/build/ptzprobe
- *   ptzprobe pan|tilt <шаги> [период]    ход со знаком; период — единицы hal_ptz.c (0.1 мс), по умолчанию 20
+ *   ptzprobe pan|tilt <steps> [period]    signed move; period is in hal_ptz.c units (0.1 ms), default 20
  *
- * Счётчик перед ходом ставится в середину запаса, поэтому пределы хода не мешают: упор ловить самому.
- * Ctrl-C останавливает мотор.
+ * The counter is set to the middle of the margin before a move, so travel limits do not interfere: watch for the end stop yourself.
+ * Ctrl-C stops the motor.
  */
 #include <signal.h>
 #include <stdarg.h>

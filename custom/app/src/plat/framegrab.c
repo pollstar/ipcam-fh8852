@@ -1,21 +1,21 @@
 /*
- * framegrab.c — снять кадр из буфера канала VPU в файл.
+ * framegrab.c — dump a frame from a VPU channel buffer into a file.
  *
- * Зачем. Счётчики драйвера говорят, что ISP кадр обработал, а чтение
- * отдельных слов через devmem показывает в буфере данные, похожие на
- * картинку. Чтобы убедиться окончательно, кадр надо увидеть целиком:
- * шум от изображения отличается глазом сразу, а по четырём словам —
- * никак.
+ * Why. The driver counters say the ISP has processed a frame, and reading
+ * individual words via devmem shows data in the buffer that looks like
+ * a picture. To be sure for good, the frame has to be seen whole:
+ * the eye tells noise from an image at once, while four words
+ * can't.
  *
- * Адрес буфера берём не на глаз: его печатает сам пробник
- * (vpu-ch-0 paddr), а ISP хранит в регистре VPU 0x1350 — там же, куда
- * его кладёт vpu_set_chn_addr (isp.ko 0x145e4).
+ * We don't guess the buffer address: the probe itself prints it
+ * (vpu-ch-0 paddr), and the ISP keeps it in VPU register 0x1350 — where
+ * vpu_set_chn_addr puts it (isp.ko 0x145e4).
  *
- * Формат: NV12 (плоскость яркости, затем чередующаяся цветность) —
- * так его складывает железо, судя по паре адресов 0x1350/0x1354 и
- * общему шагу строки 0x1358.
+ * Format: NV12 (luma plane, then interleaved chroma) —
+ * this is how the hardware lays it out, judging by the address pair 0x1350/0x1354 and
+ * the common line stride 0x1358.
  *
- *   framegrab <физадрес> <ширина> <высота> <файл>
+ *   framegrab <physaddr> <width> <height> <file>
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,9 +39,9 @@ int main(int argc, char **argv)
 	unsigned long h = strtoul(argv[3], NULL, 0);
 	const char *out = argv[4];
 
-	/* Высоту буфера железо выравнивает вверх (у нас канал объявлен как
-	 * 1920x1088), и цветность лежит за ней, а не за видимой частью.
-	 * Поэтому отображаем с запасом: полторы высоты с выравниванием. */
+	/* The hardware aligns the buffer height upwards (our channel is declared as
+	 * 1920x1088), and the chroma lies after it, not after the visible part.
+	 * So we map with a margin: one and a half heights with alignment. */
 	unsigned long aligned_h = (h + 15) & ~15UL;
 	size_t len = (size_t)w * aligned_h * 3 / 2;
 
@@ -51,8 +51,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* mmap требует выравнивания на страницу; адрес буфера выровнен на
-	 * 64 КиБ (его так выделяет libvmm), так что смещения не нужно. */
+	/* mmap requires page alignment; the buffer address is aligned to
+	 * 64 KiB (libvmm allocates it that way), so no offset is needed. */
 	void *p = mmap(NULL, len, PROT_READ, MAP_SHARED, fd, phys);
 	if (p == MAP_FAILED) {
 		perror("mmap");
@@ -68,8 +68,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Пишем ровно видимую часть: строки по w байт, h штук — из буфера,
-	 * где строка занимает w (шаг 0x1358 равен ширине, без добивки). */
+	/* We write exactly the visible part: lines of w bytes, h of them — from the buffer,
+	 * where a line takes w (stride 0x1358 equals the width, no padding). */
 	const uint8_t *y = p;
 	for (unsigned long i = 0; i < h; i++)
 		fwrite(y + i * w, 1, w, f);
@@ -79,8 +79,8 @@ int main(int argc, char **argv)
 
 	fclose(f);
 
-	/* Заодно короткая сводка: по ней видно, кадр это или пустота, даже
-	 * не открывая файл. */
+	/* A short summary as well: it shows whether this is a frame or emptiness without
+	 * even opening the file. */
 	unsigned long sum = 0, mn = 255, mx = 0;
 	for (size_t i = 0; i < (size_t)w * h; i += 97) {
 		uint8_t v = y[i];

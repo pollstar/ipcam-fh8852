@@ -1,60 +1,62 @@
-# Автозагрузка «карта → своё, нет карты → сток»
+**English** | [Русский](README.ru.md)
 
-Механизм, при котором камера с подготовленной картой грузит наше окружение (без стокового
-ipcam и вендорских дыр), а без карты — чистый сток. Работает сам, без UART. Полное описание и
-обоснование — [doc/stock-firmware.md](../../doc/stock-firmware.md), раздел «Загрузка». Пошаговая установка —
+# Autoboot "card → own system, no card → stock"
+
+A mechanism by which a camera with a prepared card boots our environment (without the stock
+ipcam and vendor holes), and without the card — pure stock. Works by itself, without UART. Full description and
+rationale — [doc/stock-firmware.md](../../doc/stock-firmware.md), section "Boot". Step-by-step installation —
 [BUILD.md](../../BUILD.md).
 
-## Как это устроено
+## How it works
 
-1. **U-Boot env (`bootcmd`)** указывает пробовать `boot.scr` с карты, иначе — сток:
+1. **U-Boot env (`bootcmd`)** says to try `boot.scr` from the card, otherwise stock:
    `fatload mmc 0:1 0xa1000000 boot.scr; source 0xa1000000; bootupdate 3; sf probe 0; sf read 0xa1000000 0x40000 0x240000; bootm 0xa1000000`
-2. **`boot.scr`** (из `boot.cmd`): грузит стоковое ядро из NOR + наш `uRamdisk_prod` с карты.
-3. **`uRamdisk_prod`**: стоковый rootfs + наш `rcS` (вместо стокового запускает `custom/start.sh`,
-   не трогает `ipcam`). `/init` остаётся стоковым busybox (login на ttyS0 жив).
+2. **`boot.scr`** (from `boot.cmd`): loads the stock kernel from NOR + our `uRamdisk_prod` from the card.
+3. **`uRamdisk_prod`**: stock rootfs + our `rcS` (instead of the stock one it runs `custom/start.sh`,
+   does not touch `ipcam`). `/init` remains the stock busybox (login on ttyS0 is alive).
 
-## Файлы
+## Files
 
-- `boot.cmd` — исходник `boot.scr`. БЕЗ `#`-комментариев (U-Boot их не понимает) и без `&&`.
-- `rcS` — наш `/etc/init.d/rcS`, кладётся в initramfs вместо стокового.
-- `get_rootfs.py <дамп> <каталог>` — достаёт стоковый rootfs из дампа флеша.
-- `build.sh <rootfs> [out]` — собирает `boot.scr` и `uRamdisk_prod` в `out/`.
-- `write_env.py` / `write_env.sh` — запись `bootcmd` в env флеша из Linux (НЕ `saveenv`).
+- `boot.cmd` — source of `boot.scr`. WITHOUT `#` comments (U-Boot does not understand them) and without `&&`.
+- `rcS` — our `/etc/init.d/rcS`, put into the initramfs instead of the stock one.
+- `get_rootfs.py <dump> <directory>` — extracts the stock rootfs from the flash dump.
+- `build.sh <rootfs> [out]` — builds `boot.scr` and `uRamdisk_prod` in `out/`.
+- `write_env.py` / `write_env.sh` — writing `bootcmd` into the flash env from Linux (NOT `saveenv`).
 
-## Сборка и установка
+## Build and installation
 
 ```sh
-# 1. достать стоковый rootfs из дампа флеша (один раз)
+# 1. extract the stock rootfs from the flash dump (once)
 python3 custom/boot/get_rootfs.py dump/full.bin rootfs
 
-# 2. собрать образы
+# 2. build the images
 custom/boot/build.sh rootfs custom/boot/out
 
-# 3. положить на КОРЕНЬ карты (mmc 0:1, рядом с custom/)
-cp custom/boot/out/boot.scr custom/boot/out/uRamdisk_prod <карта>/
+# 3. put them in the ROOT of the card (mmc 0:1, next to custom/)
+cp custom/boot/out/boot.scr custom/boot/out/uRamdisk_prod <card>/
 
-# 4. записать bootcmd в env (один раз; mtd0 = раздел U-Boot, есть дамп-страховка)
-#    см. write_env.sh
+# 4. write bootcmd into env (once; mtd0 = U-Boot partition, there is a backup dump)
+#    see write_env.sh
 ```
 
-## Драйверы
+## Drivers
 
-`appfs` в этой ветке не монтируется, `/usr/app` пуст, поэтому стоковые `.ko` и
-`rtthread_arc.bin` лежат на карте в `custom/driver/`. Грузит их `load_drivers` из
-`custom/sd/start.local.sh` (`local_early`) в порядке стокового `load_driver.sh`, последним —
-`bgm.ko`. Положить на карту:
+`appfs` is not mounted in this branch, `/usr/app` is empty, so the stock `.ko` files and
+`rtthread_arc.bin` lie on the card in `custom/driver/`. They are loaded by `load_drivers` from
+`custom/sd/start.local.sh` (`local_early`) in the order of the stock `load_driver.sh`, last —
+`bgm.ko`. To put them on the card:
 
 ```sh
-custom/tools/get_drivers.sh              # из dump/appfs, со сверкой sha256
-custom/tools/deploy.sh admin@st426       # или --local на вынутую карту
+custom/tools/get_drivers.sh              # from dump/appfs, with sha256 verification
+custom/tools/deploy.sh admin@st426       # or --local to a removed card
 ```
 
-Wi-Fi — в `custom/wifi/`: `atbm603x_comb_wifi.ko` (прошивка чипа внутри модуля, отдельного файла нет) и стоковые
-`wpa_supplicant`, `wpa_cli`, `hostapd`. Модуль грузит тот же `load_drivers`, последним. Библиотеки uClibc для
-программ есть в самом initramfs.
+Wi-Fi is in `custom/wifi/`: `atbm603x_comb_wifi.ko` (the chip firmware is inside the module, there is no separate file) and the stock
+`wpa_supplicant`, `wpa_cli`, `hostapd`. The module is loaded by the same `load_drivers`, last. The uClibc libraries for
+the programs are in the initramfs itself.
 
-## Откат
+## Rollback
 
-- Вынуть карту → камера грузится в сток (bootcmd пробует boot.scr, не находит → сток).
-- Вернуть стоковый bootcmd: `flashcp` обратно `dump/mtd_uboot.bin`.
-- Полный откат флеша: программатор и полный дамп этой камеры.
+- Remove the card → the camera boots stock (bootcmd tries boot.scr, does not find it → stock).
+- Restore the stock bootcmd: `flashcp` `dump/mtd_uboot.bin` back.
+- Full flash rollback: a programmer and the full dump of this camera.

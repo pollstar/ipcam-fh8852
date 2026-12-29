@@ -1,131 +1,133 @@
-# Камеры ST426 и ST515
+**English** | [Русский](README.ru.md)
 
-Две поворотные уличные камеры SHIWOJIA с AliExpress. Корпуса разные, внутри одна платформа:
-`product=WS03T`, SoC Fullhan FH8852V201, стоковая прошивка Tuya. Загрузчик, ядро и appfs у обеих
-совпадают байт в байт.
+# ST426 and ST515 cameras
 
-| | Камера 1: с боковыми прожекторами | Камера 2: купольная |
+Two SHIWOJIA outdoor PTZ cameras from AliExpress. The housings differ, inside is one platform:
+`product=WS03T`, Fullhan FH8852V201 SoC, stock Tuya firmware. Bootloader, kernel and appfs of both
+match byte for byte.
+
+| | Camera 1: with side floodlights | Camera 2: dome |
 |---|---|---|
-| Фото | <img src="img/cam1-floodlight.jpg" width="260" alt="Камера 1"> | <img src="img/cam2-dome.jpg" width="300" alt="Камера 2"> |
-| Модель | 426-5M-TY-AG | ST-515-5M-TY-AG |
-| Имя в проекте | `st426` | `st515` |
-| Магазин | [1005009733837347](https://www.aliexpress.com/item/1005009733837347.html) | [1005009514618988](https://www.aliexpress.com/item/1005009514618988.html) |
-| Заявлено | «8MP» | «5MP» |
-| **На деле** | **2 Мп (1920×1080)** | **2 Мп (1920×1080)** |
+| Photo | <img src="img/cam1-floodlight.jpg" width="260" alt="Camera 1"> | <img src="img/cam2-dome.jpg" width="300" alt="Camera 2"> |
+| Model | 426-5M-TY-AG | ST-515-5M-TY-AG |
+| Name in the project | `st426` | `st515` |
+| Store | [1005009733837347](https://www.aliexpress.com/item/1005009733837347.html) | [1005009514618988](https://www.aliexpress.com/item/1005009514618988.html) |
+| Claimed | "8MP" | "5MP" |
+| **Actually** | **2 MP (1920×1080)** | **2 MP (1920×1080)** |
 
-## Реальные характеристики
+## Actual specifications
 
-Получено с самих камер: консоль U-Boot, дампы флеша, регистры, работа нашего приложения.
+Obtained from the cameras themselves: U-Boot console, flash dumps, registers, the operation of our application.
 
-| Что | Значение | Откуда |
+| What | Value | Source |
 |---|---|---|
-| SoC | Fullhan FH8852V201, Cortex-A7 | `chipinfo` в U-Boot |
-| RAM | 64 МБ, ядру отдано 38400 КБ | `chipinfo`, bootargs |
-| Флеш | SPI NOR BY25Q64AS, 8 МБ | U-Boot, дамп |
-| Сенсор | cv2003, MIPI 1 линия, **1920×1080** | ID `0x2004` прочитан по I2C на одной камере; на другой — по её настройкам |
-| Видео в стоке | 2560×1440 + 640×480; 1440p — **апскейл** из 1080p | `ipcam.conf`, регистры ISP, спектр кадра |
-| Видео в нашем приложении | H.264, 1920×1080, 25 к/с | `ffprobe` |
-| Кодер | H.264 и H.265 | драйвер `enc.ko` |
-| Нейросеть | ускоритель Fullhan, один класс «человек», вход 512×288 | разбор модели, запуск на камере |
-| Wi-Fi | AltoBeam atbm603x (USB), 2,4 и 5 ГГц | скан видит 2412 и 5180 МГц |
-| Bluetooth | BLE 5.0 (тот же чип) | ответ HCI |
-| Проводная сеть | есть, `eth0` | работа на камере |
-| Поворот | шаговые моторы без датчика положения | `motor.ko`, `ptzprobe` |
-| Свет | ИК и белый, IR-cut, фоторезистор | проверено на камере, кроме датчика в темноте |
-| Звук | микрофон и динамик | проверено в `vrec` |
-| Карта памяти | microSD, проверена на 125 ГБ, для загрузки FAT32 | U-Boot |
+| SoC | Fullhan FH8852V201, Cortex-A7 | `chipinfo` in U-Boot |
+| RAM | 64 MB, 38400 KB given to the kernel | `chipinfo`, bootargs |
+| Flash | SPI NOR BY25Q64AS, 8 MB | U-Boot, dump |
+| Sensor | cv2003, MIPI 1 lane, **1920×1080** | ID `0x2004` read over I2C on one camera; on the other — from its settings |
+| Video in stock | 2560×1440 + 640×480; 1440p is an **upscale** from 1080p | `ipcam.conf`, ISP registers, frame spectrum |
+| Video in our application | H.264, 1920×1080, 25 fps | `ffprobe` |
+| Encoder | H.264 and H.265 | `enc.ko` driver |
+| Neural network | Fullhan accelerator, one class "person", input 512×288 | model analysis, run on the camera |
+| Wi-Fi | AltoBeam atbm603x (USB), 2.4 and 5 GHz | a scan sees 2412 and 5180 MHz |
+| Bluetooth | BLE 5.0 (same chip) | HCI response |
+| Wired network | present, `eth0` | operation on the camera |
+| Pan/tilt | stepper motors without a position sensor | `motor.ko`, `ptzprobe` |
+| Light | IR and white, IR-cut, photoresistor | verified on the camera, except the sensor in darkness |
+| Audio | microphone and speaker | verified in `vrec` |
+| Memory card | microSD, verified with 125 GB, FAT32 for booting | U-Boot |
 
-### Чем отличаются камеры
+### How the cameras differ
 
-Ход и направления записаны в заводском `hw.conf`; `start.local.sh` сам берёт оттуда ход при запуске.
+Travel and directions are recorded in the factory `hw.conf`; `start.local.sh` itself takes the travel from there at startup.
 
-| Ключ `hw.conf` | `st426` (с прожекторами) | `st515` (купольная) |
+| `hw.conf` key | `st426` (with floodlights) | `st515` (dome) |
 |---|---|---|
 | `max_ptz_horizontal_step` | 8000 | 2770 |
 | `max_ptz_vertical_step` | 1200 | 1200 |
 | `ptz_vertical_convert` | 0 | 1 |
 | `hardware_change_lamp_mode` | 0 | 1 |
 
-## Заявлено и на деле
+## Claimed and actual
 
-| Заявлено в магазине | На деле |
+| Claimed in the store | Actually |
 |---|---|
-| 8 Мп / 5 Мп | Сенсор 2 Мп. Режима крупнее 1080p у него нет, а кадр 8 Мп не поместился бы в память с буферами |
-| Wi-Fi только 2,4 ГГц | Чип видит и сети 5 ГГц |
-| Обнаружение людей | Подтверждено: сеть работает на самой камере |
-| Двусторонняя связь, цветная и ИК ночная съёмка | Микрофон, динамик, белый свет и ИК есть |
-| Цифровой зум 4X | Только цифровой, оптического нет. В нашем приложении зума нет |
-| Карта до 128 ГБ | Карта на 125 ГБ (по данным U-Boot) работает |
-| Поворот 355°, наклон 90° | В градусах не измерялось, известен ход в шагах |
-| IP65 / IP66, объектив 3,6 мм, по 6 ламп | Не проверялось. Степень защиты продавец сам указывает по-разному |
+| 8 MP / 5 MP | 2 MP sensor. It has no mode larger than 1080p, and an 8 MP frame would not fit into memory with the buffers |
+| Wi-Fi 2.4 GHz only | The chip sees 5 GHz networks too |
+| Human detection | Confirmed: the network runs on the camera itself |
+| Two-way talk, colour and IR night shooting | Microphone, speaker, white light and IR are present |
+| 4X digital zoom | Digital only, there is no optical one. Our application has no zoom |
+| Card up to 128 GB | A 125 GB card (according to U-Boot) works |
+| Pan 355°, tilt 90° | Not measured in degrees, the travel in steps is known |
+| IP65 / IP66, 3.6 mm lens, 6 lamps each | Not checked. The seller themselves states the protection rating inconsistently |
 
-## Описание из магазина
+## Store description
 
-Это слова продавца, а не проверенные данные.
+These are the seller's words, not verified data.
 
-### Камера 1: 1005009733837347
+### Camera 1: 1005009733837347
 
-**SHIWOJIA 8MP Tuya Smart Life: камера с прожектором, обнаружение движения с ИИ, цветная ночная
-съёмка, двусторонний звук, IP65.** Продавец SecTec Official Store. Варианты: 3, 5 и 8 Мп, вилка
-EU/UK/US/AU. Перевод с немецкой версии страницы, сокращённо:
+**SHIWOJIA 8MP Tuya Smart Life: camera with a floodlight, AI motion detection, colour night
+shooting, two-way audio, IP65.** Seller SecTec Official Store. Options: 3, 5 and 8 MP,
+EU/UK/US/AU plug. Translated from the German version of the page, abridged:
 
-- **Обнаружение движения, свет и звук.** Камера замечает и ведёт движущийся объект, в темноте сама
-  включает прожекторы и звуковой сигнал и присылает уведомление на телефон.
-- **Три режима ночной съёмки:** ИК, цветной и «умный» (при появлении человека включаются сирена и
-  прожектор). 6 прожекторных и 6 ИК-ламп скрыты за чёрным стеклом и в боковых выступах.
-- **Двусторонний звук:** встроенные микрофон и динамик, разговор через приложение.
-- **IP66:** защита от воды и пыли, для двери, прохода, гаража.
-- **Хранение:** карта до 128 ГБ (в комплект не входит) с непрерывной записью или облако по подписке.
-- **Сеть:** продавец просит не менее 4 Мбит/с, для облака ещё 2 Мбит/с на отдачу.
+- **Motion detection, light and sound.** The camera notices and follows a moving object, in the dark it
+  switches on the floodlights and the sound alarm by itself and sends a notification to the phone.
+- **Three night shooting modes:** IR, colour and "smart" (when a person appears the siren and the
+  floodlight switch on). 6 floodlight and 6 IR lamps are hidden behind black glass and in the side projections.
+- **Two-way audio:** built-in microphone and speaker, talk through the app.
+- **IP66:** protection from water and dust, for a door, a passage, a garage.
+- **Storage:** card up to 128 GB (not included) with continuous recording, or a cloud subscription.
+- **Network:** the seller asks for at least 4 Mbit/s, for the cloud another 2 Mbit/s upload.
 
-| Характеристика | Значение в карточке |
+| Specification | Value in the listing |
 |---|---|
-| Модель | 426-5M-TY-AG |
-| Марка | SecTec |
-| Разрешение | 5 Мп (в названии 8MP) |
-| Сжатие | H.264 |
-| Объектив | один, 3,6 мм |
-| Зум | цифровой, 4X |
-| Связь | Wi-Fi 2,4 ГГц |
-| Защита | IP66 (в названии IP65) |
-| Карта памяти | 128 ГБ |
-| Питание | от сети |
-| Корпус, установка | пластик, на стену, для улицы |
-| Приложение | Tuya / Smart Life, Alexa, Google Home |
-| Функции | обнаружение людей и движения, цветная ночная съёмка, прожектор |
+| Model | 426-5M-TY-AG |
+| Brand | SecTec |
+| Resolution | 5 MP (8MP in the title) |
+| Compression | H.264 |
+| Lens | one, 3.6 mm |
+| Zoom | digital, 4X |
+| Connectivity | Wi-Fi 2.4 GHz |
+| Protection | IP66 (IP65 in the title) |
+| Memory card | 128 GB |
+| Power | mains |
+| Housing, mounting | plastic, wall-mounted, outdoor |
+| App | Tuya / Smart Life, Alexa, Google Home |
+| Features | human and motion detection, colour night shooting, floodlight |
 
-<img src="img/cam1-ptz.jpg" width="380" alt="Камера 1: поворот"> <img src="img/cam1-night.jpg" width="380" alt="Камера 1: ночная съёмка">
+<img src="img/cam1-ptz.jpg" width="380" alt="Camera 1: pan/tilt"> <img src="img/cam1-night.jpg" width="380" alt="Camera 1: night shooting">
 
-### Камера 2: 1005009514618988
+### Camera 2: 1005009514618988
 
-**SHIWOJIA Tuya Smart Life: уличная камера Wi-Fi 5 Мп, обнаружение движения, двусторонний звук,
-цветная ночная съёмка, работает с Alexa, IP65.** Продавец SecTec Official Store. Варианты: только камера
-или с картой 32/64/128 ГБ, вилка EU/UK/US/AU. Перевод с английской версии страницы, сокращённо:
+**SHIWOJIA Tuya Smart Life: 5 MP outdoor Wi-Fi camera, motion detection, two-way audio,
+colour night shooting, works with Alexa, IP65.** Seller SecTec Official Store. Options: camera only
+or with a 32/64/128 GB card, EU/UK/US/AU plug. Translated from the English version of the page, abridged:
 
-- **Картинка и ночная съёмка:** «2K» и 5 Мп, режимы чёрно-белый (6 ИК-ламп) и цветной (включается
-  прожектор). Ночью видит до 5 м.
-- **Обнаружение движения:** при движении человека приложение Tuya сразу присылает уведомление.
-- **Звук и тревога:** двусторонняя связь через приложение, световая и звуковая сигнализация.
-- **Поворот:** 355° по горизонтали и 90° по вертикали, управление из приложения.
-- **IP66:** защита от воды и пыли. Несколько способов установки.
-- **Хранение:** карта до 128 ГБ с круглосуточной записью или облако.
-- **Сеть:** только Wi-Fi 2,4 ГГц, 5 ГГц не поддерживается.
+- **Picture and night shooting:** "2K" and 5 MP, black-and-white mode (6 IR lamps) and colour mode (the
+  floodlight switches on). Sees up to 5 m at night.
+- **Motion detection:** when a person moves the Tuya app immediately sends a notification.
+- **Audio and alarm:** two-way talk through the app, light and sound signalling.
+- **Pan/tilt:** 355° horizontally and 90° vertically, controlled from the app.
+- **IP66:** protection from water and dust. Several mounting methods.
+- **Storage:** card up to 128 GB with round-the-clock recording, or cloud.
+- **Network:** Wi-Fi 2.4 GHz only, 5 GHz is not supported.
 
-| Характеристика | Значение в карточке |
+| Specification | Value in the listing |
 |---|---|
-| Модель | ST-515-5M-TY-AG |
-| Разрешение | 5 Мп, «2K» |
-| Объектив | один, 3,6 мм |
-| Зум | цифровой, 4X |
-| Функции ИИ | обнаружение движения |
-| Связь | Wi-Fi 2,4 ГГц |
-| Защита | IP66 (в названии IP65) |
-| Карта памяти | до 128 ГБ |
-| Приложение | Tuya / Smart Life, Alexa, Google Home |
+| Model | ST-515-5M-TY-AG |
+| Resolution | 5 MP, "2K" |
+| Lens | one, 3.6 mm |
+| Zoom | digital, 4X |
+| AI features | motion detection |
+| Connectivity | Wi-Fi 2.4 GHz |
+| Protection | IP66 (IP65 in the title) |
+| Memory card | up to 128 GB |
+| App | Tuya / Smart Life, Alexa, Google Home |
 
-Таблица собрана из характеристик, вариантов и описания: в сохранённой странице список характеристик
-раскрыт не полностью.
+The table is assembled from the specifications, options and description: in the saved page the specification list
+is not fully expanded.
 
-<img src="img/cam2-ptz.jpg" width="380" alt="Камера 2: поворот"> <img src="img/cam2-night.jpg" width="380" alt="Камера 2: ночная съёмка">
+<img src="img/cam2-ptz.jpg" width="380" alt="Camera 2: pan/tilt"> <img src="img/cam2-night.jpg" width="380" alt="Camera 2: night shooting">
 
-Фотографии принадлежат продавцу. Два верхних снимка обрезаны, рекламные надписи с них убраны.
+The photos belong to the seller. The top two pictures are cropped, the advertising captions are removed from them.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Собирает mtd0 с новым bootcmd в env-блоке (@0x3f000, 4K). Остальное mtd0 не трогает.
-#   python3 write_env.py <mtd0.bin> "<новый bootcmd БЕЗ префикса bootcmd=>" <выход.bin>
-# env-формат: [crc32 LE zlib по телу][key=value\0...\0\0][0xff до 4K].
+# Assembles mtd0 with a new bootcmd in the env block (@0x3f000, 4K). The rest of mtd0 is not touched.
+#   python3 write_env.py <mtd0.bin> "<new bootcmd WITHOUT the bootcmd= prefix>" <output.bin>
+# env format: [crc32 LE zlib over the body][key=value\0...\0\0][0xff up to 4K].
 import sys, struct, binascii
 src, newcmd, dst = sys.argv[1], sys.argv[2], sys.argv[3]
 ENV_OFF, ENV_SIZE = 0x3f000, 0x1000

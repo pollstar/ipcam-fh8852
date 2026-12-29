@@ -1,16 +1,16 @@
 /*
- * hal_motion.c — движение на ST426-8M: сравнение кадров блоком bgm.ko.
+ * hal_motion.c — motion on ST426-8M: frame comparison by the bgm.ko block.
  *
- * Вход — яркость кадра канала 0, уменьшенная в 8 раз (240x136 при 1080p), её пишет сам VPU. Моделирования фона в
- * этом чипе нет, хотя модуль так и называется: блок отмечает точки, которые отличаются от опорного кадра больше
- * чем на 15 единиц (bgm_core.c). Опорный здесь — кадр 200 мс назад. Соседние кадры (40 мс) для этого слишком близки:
- * на записях с этой камеры интервал 200 мс даёт в 2–9 раз больше точек, а неподвижная сцена молчит при обоих.
+ * The input is the luma of a channel 0 frame downscaled 8 times (240x136 at 1080p), written by the VPU itself. This chip
+ * has no background modelling, although the module is called that: the block marks pixels that differ from the reference
+ * frame by more than 15 units (bgm_core.c). The reference here is the frame 200 ms ago. Adjacent frames (40 ms) are too close for this:
+ * on recordings from this camera a 200 ms interval gives 2–9 times more pixels, and a static scene is silent with both.
  *
- * Ячейка сетки 16x9 — 15x15 точек. Уровень — по доле изменившихся точек и только если движение рядом было и на прошлой
- * карте: так не срабатывают вспышки, разовый шум и часы в надписи (их цифра меняется раз в секунду, около 2 % ячейки).
+ * A cell of the 16x9 grid is 15x15 pixels. The level is by the share of changed pixels and only if there was motion nearby on the previous
+ * map too: this way flashes, one-off noise and the clock in the text overlay do not trigger (its digit changes once a second, about 2 % of a cell).
  *
- * Работает свой поток: ждать кадр и железо в потоке кодера нельзя. hal_motion_poll отдаёт последнюю карту каждому
- * кадру видео, поэтому между обновлениями она повторяется.
+ * It runs its own thread: waiting for a frame and the hardware in the encoder thread is not allowed. hal_motion_poll gives the latest map to every
+ * video frame, so between updates it repeats.
  */
 #define LOG_TAG "motion"
 
@@ -31,25 +31,25 @@
 #define COLS 16
 #define ROWS 9
 #define CELLS (COLS * ROWS)
-#define STEP_US 160000                  /* плюс ожидание очередного кадра — 200 мс при 25 к/с */
-#define STALE_SEC 1.5                   /* карта старше — движение не известно (канал бывает и 5 к/с) */
+#define STEP_US 160000                  /* plus waiting for the next frame — 200 ms at 25 fps */
+#define STALE_SEC 1.5                   /* map is older — motion is unknown (the channel may also be at 5 fps) */
 #define MAX_ERRS 10
 
-/* Доля изменившихся точек ячейки, %, с которой начинается уровень 1..5. */
+/* Share of changed pixels in a cell, %, at which level 1..5 begins. */
 static const unsigned char LEVEL[HAL_MOTION_MAX_LEVEL] = { 2, 4, 8, 16, 30 };
 
 static struct {
     pthread_t th;
     int on;
     volatile int stop;
-    unsigned char prev[CELLS];          /* уровни прошлой карты до подтверждения; только поток */
+    unsigned char prev[CELLS];          /* levels of the previous map before confirmation; thread only */
 
-    pthread_mutex_t mtx;                /* ниже — под ним */
+    pthread_mutex_t mtx;                /* below — under it */
     unsigned char lv[CELLS];
-    double t;                           /* когда посчитана карта; 0 — ещё нет */
+    double t;                           /* when the map was computed; 0 — not yet */
     int failed;
 
-    unsigned char out[CELLS];           /* отдано наружу; только поток кодера */
+    unsigned char out[CELLS];           /* handed out; encoder thread only */
 } s = { .mtx = PTHREAD_MUTEX_INITIALIZER };
 
 static void mlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -62,7 +62,7 @@ static void mlog(const char *fmt, ...)
     va_end(ap);
 }
 
-/* Битовая карта → уровни ячеек. Отображение видеопамяти без кэша, поэтому строка сначала копируется. */
+/* Bitmap → cell levels. The video memory mapping is uncached, so a line is copied first. */
 static void levels(const struct bgm_map *m, unsigned char *lv)
 {
     unsigned set[CELLS] = { 0 }, all[CELLS] = { 0 };
@@ -84,7 +84,7 @@ static void levels(const struct bgm_map *m, unsigned char *lv)
             ;
 }
 
-/* Наибольший уровень в ячейке и вокруг неё. */
+/* The highest level in the cell and around it. */
 static int around(const unsigned char *lv, int c)
 {
     int cx = c % COLS, cy = c / COLS, max = 0;
@@ -105,7 +105,7 @@ static int step(void)
     if (vpss_get_bgm(&l) || bgm_diff(l.paddr, &m))
         return -1;
     levels(&m, now);
-    if (bgm_set_ref(l.paddr))           /* тот же кадр — опорный для следующего сравнения */
+    if (bgm_set_ref(l.paddr))           /* the same frame is the reference for the next comparison */
         return -1;
     for (int c = 0; c < CELLS; c++) {
         int near = now[c] ? around(s.prev, c) : 0;
@@ -139,7 +139,7 @@ static void *motion_thread(void *arg)
     return NULL;
 }
 
-/* Конвейер один. */
+/* There is one pipeline. */
 int hal_motion_enable(struct pipe *p)
 {
     struct vpss_luma l;
@@ -164,7 +164,7 @@ int hal_motion_enable(struct pipe *p)
     return 1;
 }
 
-/* Зовётся до остановки канала VPSS: поток ждёт его кадр. */
+/* Called before the VPSS channel is stopped: the thread waits for its frame. */
 void hal_motion_disable(struct pipe *p)
 {
     (void)p;
@@ -176,7 +176,7 @@ void hal_motion_disable(struct pipe *p)
     bgm_down();
 }
 
-/* Связные области (по стороне и по диагонали). */
+/* Connected regions (by side and by diagonal). */
 static int regions(const unsigned char *lv)
 {
     unsigned char seen[CELLS] = { 0 };

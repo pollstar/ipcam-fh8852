@@ -1,14 +1,14 @@
 /*
- * bleprobe.c — живой ли BLE в atbm603x: команды HCI и пассивный поиск соседних устройств на 5 с.
+ * bleprobe.c — is BLE in atbm603x alive: HCI commands and a 5 s passive scan for nearby devices.
  *
  *   custom/tools/build.sh bleprobe
  *   ssh st426 'cat > /tmp/bleprobe; chmod +x /tmp/bleprobe' < custom/app/out/build/bleprobe
  *
- * Нужен модуль atbm603x_comb_wifi с wifi_bt_comb=1. BlueZ и hci0 здесь нет: драйвер отдаёт HCI через
- * /dev/atbm_ioctl. Номера ioctl — из ieee8021_ble_operations_default_ioctl в модуле. Буфер у всех трёх
- * обязан быть 2048 байт: драйвер копирует его целиком.
- *   TX:   u16 длина, затем пакет HCI (01 = команда, код, длина, данные)
- *   read: 7 байт заголовка драйвера, затем пакет HCI (04 = событие); отдаёт 515 байт, хвост — мусор
+ * Needs the atbm603x_comb_wifi module with wifi_bt_comb=1. There is no BlueZ or hci0 here: the driver exposes HCI via
+ * /dev/atbm_ioctl. The ioctl numbers are from ieee8021_ble_operations_default_ioctl in the module. The buffer of all three
+ * must be 2048 bytes: the driver copies it in full.
+ *   TX:   u16 length, then an HCI packet (01 = command, opcode, length, data)
+ *   read: 7 bytes of driver header, then an HCI packet (04 = event); returns 515 bytes, the tail is garbage
  */
 #include <stdio.h>
 #include <string.h>

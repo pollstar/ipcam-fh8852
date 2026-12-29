@@ -1,20 +1,20 @@
-# start.local.sh — платформенные шаги этой камеры (ST426-8M, Fullhan FH8852V201).
-# Лежит рядом со start.sh на карте: <CUSTOM>/start.local.sh. Общий start.sh подключает
-# этот файл через "." один раз в начале и зовёт функции local_early (до сети) и
-# local_late (перед приложением), если они определены. Контракт — ipcam-core/doc/runtime.md.
+# start.local.sh — platform-specific steps of this camera (ST426-8M, Fullhan FH8852V201).
+# Lives next to start.sh on the SD card: <CUSTOM>/start.local.sh. The common start.sh sources
+# this file via "." once at the beginning and calls the functions local_early (before the network) and
+# local_late (before the application), if they are defined. The contract — ipcam-core/doc/runtime.md.
 #
-# Сюда идёт всё, чего нет у другой камеры: модули ядра, разделы носителя, диагностика,
-# обходы вендорских особенностей. Общего кода здесь быть не должно.
+# Everything another camera does not have goes here: kernel modules, media partitions, diagnostics,
+# workarounds for vendor quirks. There must be no common code here.
 #
-# Хук, которому важен свой код возврата, обязан кончиться явным return: иначе код достанется
-# от последней команды, а log почти всегда успешен.
+# A hook that cares about its return code must end with an explicit return: otherwise the code comes
+# from the last command, and log almost always succeeds.
 
-# ---------- модули ядра ----------
-# Повторяет стоковый driver/load_driver.sh, но с карты: при загрузке «карта → своё» appfs не
-# монтируется, /usr/app пуст и модули никто не грузит. Файлы кладёт custom/tools/get_drivers.sh.
-# При стоковой загрузке с хуком config/init модули к этому моменту уже загружены: такие
-# пропускаем, а GPIO не трогаем, чтобы не сбросить работающий сенсор и Wi-Fi.
-# Только builtin'ы, insmod и cat: функция обязана работать и на стоковом busybox.
+# ---------- kernel modules ----------
+# Repeats the stock driver/load_driver.sh, but from the SD card: with the "SD card → own" boot appfs is not
+# mounted, /usr/app is empty and nobody loads the modules. The files are put there by custom/tools/get_drivers.sh.
+# With a stock boot with the config/init hook the modules are already loaded by this point: those
+# we skip, and we do not touch GPIO, so as not to reset the running sensor and Wi-Fi.
+# Only builtins, insmod and cat: the function must work on the stock busybox too.
 DRV=$CUSTOM/driver
 
 mod_loaded() {
@@ -24,7 +24,7 @@ mod_loaded() {
     return 1
 }
 
-# mod_load <модуль> [параметры] — из текущего каталога; уже загруженный пропускает.
+# mod_load <module> [parameters] — from the current directory; skips an already loaded one.
 mod_load() {
     _mod=$1; shift
     mod_loaded "$_mod" && return 0
@@ -36,7 +36,7 @@ mod_load() {
     return 1
 }
 
-# У ядра Fullhan каталоги называются GPIO13, а не gpio13.
+# On the Fullhan kernel the directories are called GPIO13, not gpio13.
 set_gpio() {
     if [ ! -d /sys/class/gpio/GPIO$1 ]; then
         echo $1 > /sys/class/gpio/export
@@ -51,14 +51,14 @@ load_drivers() {
         return 1
     fi
     _loaded= _rc=0 _pwd=$PWD
-    # xbus_rpc открывает прошивку ARC по имени из fn= относительно текущего каталога.
+    # xbus_rpc opens the ARC firmware by the name from fn= relative to the current directory.
     cd $DRV || return 1
 
-    # Первые три — основа: без любого из них остальные не загрузятся, дальше не идём.
-    # Адрес mmz — граница mem=38400K из bootargs: при смене mem= пересчитать.
+    # The first three are the base: without any of them the rest will not load, we go no further.
+    # The mmz address is the mem=38400K boundary from bootargs: recalculate when changing mem=.
     mod_load vmm mmz=anonymous,0,0xA2580000,26624K anony=1 || { cd "$_pwd"; return 1; }
     if ! mod_loaded xbus_rpc; then
-        # Сенсор и Wi-Fi держим в сбросе, пока поднимается ARC. У Wi-Fi полярность обратная.
+        # Sensor and Wi-Fi are held in reset while ARC comes up. Wi-Fi has the opposite polarity.
         set_gpio 13 0
         set_gpio 47 1
         mod_load xbus_rpc fn=rtthread_arc.bin fa=0xbff80000 || _rc=1
@@ -68,13 +68,13 @@ load_drivers() {
     fi
     mod_load media_process || { cd "$_pwd"; return 1; }
 
-    # bgm — аппаратная модель фона для детекции движения (board.mk: FEAT_MOTION=1). Сток его не
-    # грузит. Зависит только от media_process; стоит последним, чтобы не менять стоковый порядок.
+    # bgm is a hardware background model for motion detection (board.mk: FEAT_MOTION=1). Stock does not
+    # load it. Depends only on media_process; put last so as not to change the stock order.
     for _name in isp enc jpeg nna motor bgm; do
         mod_load $_name || _rc=1
     done
-    # Wi-Fi+BLE: прошивка чипа и весь стек внутри модуля, wifi_bt_comb=1 — как у стока. Последним: без него
-    # видео и кабель работают.
+    # Wi-Fi+BLE: chip firmware and the whole stack are inside the module, wifi_bt_comb=1 as on stock. Last: without it
+    # video and cable work.
     if cd $CUSTOM/wifi 2>/dev/null; then
         mod_load atbm603x_comb_wifi wifi_bt_comb=1 || _rc=1
     else
@@ -85,19 +85,19 @@ load_drivers() {
     return $_rc
 }
 
-# ---------- энтропия ----------
-# Аппаратного ГСЧ в стоковом ядре нет, прерываний мало: само оно набирает энтропию к ~118-й
-# секунде (dmesg: "crng init done"), и до тех пор getrandom() блокируется — dropbear принимает
-# соединение, но не отдаёт баннер. Поэтому храним на карте seed от прошлой работы: seedrng
-# (applet своего busybox) отдаёт его ядру с зачётом энтропии и тут же пишет на его место новый,
-# так что один seed дважды не используется.
-# Засчитывается только seed.credit — записанный, когда генератор уже был готов. На новой карте
-# его нет: первая загрузка ждёт по-старому, а фоновый цикл запишет seed для следующей.
-# Файл секретный, как и ключ хоста рядом: в git и на другую камеру не копировать.
+# ---------- entropy ----------
+# The stock kernel has no hardware RNG and there are few interrupts: by itself it gathers entropy by about the 118th
+# second (dmesg: "crng init done"), and until then getrandom() blocks — dropbear accepts
+# the connection but does not send the banner. So we keep a seed from the previous run on the SD card: seedrng
+# (an applet of our busybox) hands it to the kernel with entropy credit and immediately writes a new one in its place,
+# so one seed is never used twice.
+# Only seed.credit is credited — written when the generator was already ready. On a new card
+# there is none: the first boot waits as before, and the background loop writes a seed for the next one.
+# The file is secret, like the host key next to it: do not copy into git or to another camera.
 SEED_DIR=$CUSTOM/etc/seedrng
 
 seed_random() {
-    [ -n "$BB" ] || return 0            # в стоковом busybox seedrng нет
+    [ -n "$BB" ] || return 0            # the stock busybox has no seedrng
     mkdir -p $SEED_DIR
     _err=$($BB seedrng -d $SEED_DIR 2>&1) || log "seedrng: $_err"
     if [ -f $SEED_DIR/seed.credit ]; then
@@ -116,14 +116,14 @@ seed_random() {
     return 0
 }
 
-# ---------- сторожевой таймер ----------
-# bin/wdog (src/plat/wdog.c) взводит /dev/watchdog: зависшая камера сбрасывается сама через ~35 с. Он же перезагружает её,
-# если приложение должно работать (/tmp/app.want, ставит run.sh), а кадров нет 5 минут.
-# Не взводить — файл etc/wdog.off. Снять на ходу — kill -INT, с -9 камера сбросится.
+# ---------- watchdog ----------
+# bin/wdog (src/plat/wdog.c) arms /dev/watchdog: a hung camera resets itself after ~35 s. It also reboots it
+# if the application must be running (/tmp/app.want, set by run.sh) and there are no frames for 5 minutes.
+# Not to arm it — the etc/wdog.off file. Disarm on the fly — kill -INT; with -9 the camera will reset.
 start_wdog() {
     [ -x $CUSTOM/bin/wdog ] || { log "wdog: нет $CUSTOM/bin/wdog — зависшая камера сама не перезагрузится"; return 0; }
     [ -f $CUSTOM/etc/wdog.off ] && { log "wdog: выключен (etc/wdog.off)"; return 0; }
-    for _p in /proc/[0-9]*/comm; do     # повторный запуск start.sh; pidof в стоковом busybox нет
+    for _p in /proc/[0-9]*/comm; do     # repeated run of start.sh; the stock busybox has no pidof
         read -r _c 2>/dev/null < $_p && [ "$_c" = wdog ] && return 0
     done
     $CUSTOM/bin/wdog -t 16 -a 300 -n 3 -c $CUSTOM/etc/wdog.count \
@@ -131,40 +131,40 @@ start_wdog() {
     log "wdog: запущен, pid $! (взведён ли — dmesg | grep wdog)"
 }
 
-# ---------- до сети ----------
+# ---------- before the network ----------
 local_early() {
-    # Паника ядра — перезагрузка через 5 с, а не зависание до снятия питания. Вендорские драйверы видео роняют
-    # ядро, если разбирать их под идущими кадрами. От смерти vrec защищает сторож (plat/video_guard.c),
-    # это страховка на остальные случаи. Oops тоже считаем паникой: после него видео без перезагрузки всё равно не поднять.
+    # Kernel panic — reboot after 5 s instead of hanging until a power cycle. The vendor video drivers crash
+    # the kernel if torn down with frames coming. The guard (plat/video_guard.c) protects against the death of vrec,
+    # this is insurance for the other cases. We treat an oops as a panic too: after it video cannot be brought up without a reboot anyway.
     echo 5 > /proc/sys/kernel/panic
     echo 1 > /proc/sys/kernel/panic_on_oops
 
-    start_wdog              # до модулей ядра: зависание при их загрузке тоже накрыть
+    start_wdog              # before the kernel modules: cover a hang during their loading too
 
     seed_random
 
-    # debugfs: счётчики и буферы медиа-подсистемы (/sys/kernel/debug/...) — пригодится
-    # при отладке видеотракта (этап 4.3). Стоковый /bin/mount умеет debugfs.
+    # debugfs: counters and buffers of the media subsystem (/sys/kernel/debug/...) — will come in handy
+    # when debugging the video pipeline (stage 4.3). The stock /bin/mount can do debugfs.
     grep -q " /sys/kernel/debug " /proc/mounts \
         || mount -t debugfs none /sys/kernel/debug 2>/dev/null \
         || log "debugfs mount FAILED"
 
     load_drivers
 
-    # Убить процесс по имени исполняемого файла. killall в стоковом busybox может
-    # отсутствовать, поэтому идём по /proc сами.
-    # Сравнивается ИМЕННО имя процесса, а не вся командная строка: подстрока по cmdline
-    # убивает любой процесс, который это имя лишь упоминает, — в том числе сам хук (имя
-    # скрипта попадает в его argv) и свой telnetd, запущенный start.sh позже.
-    # Проверено на прогоне: на подстроке скрипт убивал собственный шелл.
-    # Себя и своего родителя не трогаем ни при каком совпадении.
+    # Kill a process by executable file name. killall may be absent in the stock
+    # busybox, so we walk /proc ourselves.
+    # It is the process NAME that is compared, not the whole command line: a substring match on cmdline
+    # kills any process that merely mentions the name — including the hook itself (the script
+    # name gets into its argv) and our telnetd started by start.sh later.
+    # Verified on a run: with a substring match the script killed its own shell.
+    # We do not touch ourselves or our parent on any match.
     #
-    # Имя берём из /proc/N/comm. Это единственный надёжный источник здесь: local_early
-    # работает ДО того, как start.sh поставит свой busybox, то есть в стоковом окружении,
-    # а в нём (проверено на живой камере) НЕТ ни readlink, ни tr, ни head, ни killall —
-    # /proc/N/exe читается только через `ls -l`, а не readlink. `cat /proc/N/comm` работает.
-    # Ограничение comm: имя обрезано до 15 символов (TASK_COMM_LEN). Нам хватает:
-    # "system_wapper" — 13, "telnetd" — 7. Имя длиннее 15 символов сюда передавать нельзя.
+    # The name is taken from /proc/N/comm. It is the only reliable source here: local_early
+    # runs BEFORE start.sh installs its busybox, that is, in the stock environment,
+    # and it has (checked on a live camera) NO readlink, tr, head or killall —
+    # /proc/N/exe can be read only via `ls -l`, not readlink. `cat /proc/N/comm` works.
+    # Limitation of comm: the name is truncated to 15 characters (TASK_COMM_LEN). Enough for us:
+    # "system_wapper" is 13, "telnetd" 7. A name longer than 15 characters must not be passed here.
     kill_by_name() {
         _n=$1 _found=0
         for _p in /proc/[0-9]*; do
@@ -180,28 +180,28 @@ local_early() {
         return 0
     }
 
-    # ВРЕМЕННАЯ МЕРА (до этапа 4.4): вендорский system_wapper — RCE от root без
-    # аутентификации на UDP 6789, сокет на 0.0.0.0 (doc/stock-firmware.md → «system_wapper»). Стоковый
-    # run.sh запускает его ДО нашего хука, поэтому гасим здесь. Уйдёт вместе со стоковым
-    # run.sh, когда своя точка входа заменит вендорскую целиком.
+    # TEMPORARY MEASURE (until stage 4.4): the vendor system_wapper is a root RCE without
+    # authentication on UDP 6789, socket on 0.0.0.0 (doc/stock-firmware.md → "system_wapper"). The stock
+    # run.sh starts it BEFORE our hook, so we stop it here. This goes away together with the stock
+    # run.sh when our own entry point replaces the vendor one entirely.
     kill_by_name system_wapper
 
-    # ВРЕМЕННАЯ МЕРА (до этапа 4.4): вендорский telnetd -p 2360 защищён только паролем root
-    # и стартует до хука. Свой telnetd start.sh поднимает только по файлу-флагу etc/telnet,
-    # а штатный доступ — dropbear:22. Чтобы два telnetd не делили порт и чтобы вендорский не
-    # остался торчать с паролем, который мы не меняем, гасим его здесь.
-    # Гасим ДО того, как start.sh поднимет свой telnetd/dropbear (local_early идёт раньше),
-    # поэтому своего этим не заденем.
+    # TEMPORARY MEASURE (until stage 4.4): the vendor telnetd -p 2360 is protected only by the root password
+    # and starts before the hook. start.sh brings up our telnetd only by the flag file etc/telnet,
+    # and the normal access is dropbear:22. So that two telnetd do not share the port and the vendor one does not
+    # stay exposed with a password we do not change, we stop it here.
+    # We stop it BEFORE start.sh brings up its telnetd/dropbear (local_early runs earlier),
+    # so our own is not affected by this.
     #
-    # НО: гасить можно, только если есть ЧЕМ зайти взамен. Одного bin/dropbear мало —
-    # dropbear пускает по /etc/passwd+/etc/shadow, а своих пользователей туда добавляет
-    # start.sh из etc/passwd.add и etc/shadow.add. Нет этих файлов — dropbear поднимется,
-    # но пустит разве что под стоковым root, чей пароль мы больше не подменяем (эта подмена
-    # убрана из точки входа в 3.2). Поэтому условие — наличие именно учётных данных:
-    #   etc/passwd.add (+ shadow.add или authorized_keys) при собранном dropbear,
-    #   либо файл-флаг etc/telnet (свой telnetd, отладка).
-    # Иначе оставляем вендорский telnetd: он сейчас единственный вход, и отрезать его,
-    # не заведя замену, значит остаться без доступа до перепрошивки appfs.
+    # BUT: it may be stopped only if there is SOMETHING to log in with instead. bin/dropbear alone is not enough —
+    # dropbear authenticates by /etc/passwd+/etc/shadow, and our own users are added there by
+    # start.sh from etc/passwd.add and etc/shadow.add. Without these files dropbear will come up,
+    # but will let in only the stock root, whose password we no longer replace (that replacement
+    # was removed from the entry point in 3.2). So the condition is the presence of credentials specifically:
+    #   etc/passwd.add (+ shadow.add or authorized_keys) with dropbear built,
+    #   or the flag file etc/telnet (our telnetd, debugging).
+    # Otherwise we leave the vendor telnetd: it is currently the only way in, and cutting it off
+    # without setting up a replacement, means being left without access until appfs is reflashed.
     _have_ssh=0
     [ -x $CUSTOM/bin/dropbear ] && [ -f $CUSTOM/etc/passwd.add ] \
         && { [ -f $CUSTOM/etc/shadow.add ] || [ -f $CUSTOM/etc/authorized_keys ]; } && _have_ssh=1
@@ -214,22 +214,22 @@ local_early() {
     return 0
 }
 
-# ---------- перед приложением ----------
-# ---------- определение типа камеры по заводскому config (mtd3) ----------
-# У экземпляров WS03T на одном SoC РАЗНОЕ железо (проверено: ход PTZ 2770 против 8000,
-# направления осей, схема ламп). Заводской config (jffs2, mtd3) хранит это в hw.conf и
-# присутствует на любой камере. Наше окружение его не монтирует штатно (берём свой net.conf
-# с карты), но для автоопределения монтируем ro на миг и читаем.
+# ---------- before the application ----------
+# ---------- camera type detection from the factory config (mtd3) ----------
+# WS03T units on the same SoC have DIFFERENT hardware (verified: PTZ travel 2770 versus 8000,
+# axis directions, lamp circuit). The factory config (jffs2, mtd3) keeps this in hw.conf and
+# is present on any camera. Our environment does not normally mount it (we take our own net.conf
+# from the SD card), but for autodetection we mount it ro for a moment and read it.
 #
-# ЧТО ДЕЛАЕМ:
-#  - все железные параметры hw.conf пишем в $CUSTOM/hw.detected и в лог как ПОДСКАЗКИ;
-#  - АВТОПРИМЕНЯЕМ только то, что маппится в наш конфиг один-к-одному и проверено:
+# WHAT WE DO:
+#  - all hardware parameters of hw.conf are written to $CUSTOM/hw.detected and to the log as HINTS;
+#  - we AUTO-APPLY only what maps one-to-one into our config and is verified:
 #    max_ptz_horizontal_step -> ptz_pan_steps, max_ptz_vertical_step -> ptz_tilt_steps.
-#    Прочее (ptz_*_convert, скорости, lamp_type, ircut) у нас устроено иначе (своя модель
-#    light, направление осей знаком шагов) — слепой перенос сломал бы поведение, поэтому
-#    только показываем, настраивается осознанно в vrec.conf.
-#  - автозначение дописываем в vrec.conf ТОЛЬКО если ключа там ещё нет: ручная правка и
-#    HTTP API (conf_write сохраняет чужие ключи) имеют приоритет навсегда.
+#    the rest (ptz_*_convert, speeds, lamp_type, ircut) is arranged differently here (own light
+#    model, axis direction by the sign of steps) — blind transfer would break behaviour, so
+#    we only show it, it is configured deliberately in vrec.conf.
+#  - an automatic value is appended to vrec.conf ONLY if the key is not there yet: manual edits and
+#    the HTTP API (conf_write keeps foreign keys) have priority forever.
 HW_MTD=/dev/mtdblock3
 hw_detect() {
     local mnt=/tmp/factory_cfg hw pan tilt
@@ -246,7 +246,7 @@ hw_detect() {
         umount $mnt 2>/dev/null; return 0
     fi
 
-    # Подсказки: все железные ключи на карту и в лог (значения — как есть у вендора).
+    # Hints: all hardware keys to the card and the log (values as the vendor has them).
     tr -d '\r' < $hw > $CUSTOM/hw.detected
     log "hw: заводской hw.conf -> $CUSTOM/hw.detected (подсказки по железу)"
     for k in max_ptz_horizontal_step max_ptz_vertical_step ptz_horizontal_convert \
@@ -256,14 +256,14 @@ hw_detect() {
         [ -n "$v" ] && log "hw:   $k=$v"
     done
 
-    # Автоприменение PTZ-хода (единственный точный маппинг).
+    # Auto-application of PTZ travel (the only exact mapping).
     pan=$(sed -n 's/^max_ptz_horizontal_step=\([0-9]*\).*/\1/p' $hw | tail -n1)
     tilt=$(sed -n 's/^max_ptz_vertical_step=\([0-9]*\).*/\1/p' $hw | tail -n1)
     umount $mnt 2>/dev/null
 
     local vc=$CUSTOM/app/vrec.conf
     [ -f $vc ] || : > $vc
-    hw_apply() {    # hw_apply <ключ> <значение> <мин> <макс>: дописать в vrec.conf, если ключа там ещё нет
+    hw_apply() {    # hw_apply <key> <value> <min> <max>: append to vrec.conf if the key is not there yet
         local key=$1 val=$2 lo=$3 hi=$4
         [ -n "$val" ] || return 0
         [ "$val" -ge "$lo" ] 2>/dev/null && [ "$val" -le "$hi" ] 2>/dev/null || {
@@ -275,21 +275,21 @@ hw_detect() {
         fi
     }
     hw_apply ptz_pan_steps  "$pan"  100 8000
-    # Заводские 1200 больше настоящего хода: упор на ~1115 (замер 2026-12-29), за ним счёт шагов сбивается.
+    # The factory 1200 exceeds the real travel: end stop at ~1115 (measured 2026-12-29), beyond it the step count drifts off.
     [ "$tilt" = 1200 ] && tilt=1100
     hw_apply ptz_tilt_steps "$tilt"  50 8000
     return 0
 }
 
 local_late() {
-    # Определение типа камеры (заводской hw.conf) — до запуска приложения в start.sh.
+    # Camera type detection (factory hw.conf) — before start.sh launches the application.
     hw_detect
 
-    # Диагностика на карту: шелла на камере может не быть, данные смотрим на ПК.
-    # Состав — под это железо (модули Fullhan, ARC-сопроцессор, сенсор cv2003, моторы).
+    # Diagnostics to the card: there may be no shell on the camera, the data is viewed on a PC.
+    # The contents are for this hardware (Fullhan modules, ARC coprocessor, cv2003 sensor, motors).
     {
-        # uptime — builtin read, а не cut: в стоковом busybox cut/tr/head нет (проверено на
-        # живой камере). Здесь свой busybox уже стоит, но diag должен писаться и без него.
+        # uptime — builtin read, not cut: the stock busybox has no cut/tr/head (checked on a
+        # live camera). Here our busybox is already installed, but diag must be written without it too.
         read _up _rest < /proc/uptime 2>/dev/null
         echo "== $(date) uptime $_up"
         echo "== /proc/cmdline";  cat /proc/cmdline
@@ -306,9 +306,9 @@ local_late() {
         echo "== dmesg arc";      dmesg | grep -iE "xbus|arc|rtthread"
         echo "== eth0";           echo "carrier: $(cat /sys/class/net/eth0/carrier 2>&1)"
                                   ifconfig eth0 2>&1; route -n 2>&1; cat /etc/resolv.conf 2>&1
-        # iwconfig, fuser, head и id в стоковом busybox отсутствуют — идут из своего
-        # bin/busybox; без него эти строки скажут "not found", а остальной diag останется.
-        # Проверено на живой камере: без своего busybox деградируют ровно 5 строк из 18 разделов.
+        # iwconfig, fuser, head and id are absent from the stock busybox — they come from our
+        # bin/busybox; without it these lines will say "not found", and the rest of diag remains.
+        # Verified on a live camera: without our busybox exactly 5 lines out of 18 sections degrade.
         echo "== wifi";           ifconfig wlan0 2>&1; iwconfig wlan0 2>&1
         echo "== listeners";      netstat -lnp 2>&1
         echo "== /etc users";     ls -la /etc/passwd /etc/shadow /etc/group; id
@@ -319,22 +319,22 @@ local_late() {
     } > $CUSTOM/diag.txt 2>&1
     log "diag written to $CUSTOM/diag.txt"
 
-    # ---------- раздел записей: mmcblk0p2 → /mnt/rec ----------
-    # Карта размечена custom/tools/mksd.sh на два раздела FAT32: p1 (CAMSYS, 1 ГиБ) —
-    # система, её смонтировала точка входа; p2 (CAMREC, остаток) — видео и фото.
-    # Почему раздельно: запись идёт постоянно и рвёт ФС при пропаже питания, а чинить
-    # 116 ГБ долго — системное хозяйство на p1 этим не рискует.
+    # ---------- recordings partition: mmcblk0p2 → /mnt/rec ----------
+    # The SD card is split by custom/tools/mksd.sh into two FAT32 partitions: p1 (CAMSYS, 1 GiB) is
+    # the system, mounted by the entry point; p2 (CAMREC, the rest) is video and photos.
+    # Why separate: recording goes on constantly and tears the filesystem on power loss, and repairing
+    # 116 GB takes long — the system files on p1 are not put at risk by this.
     #
-    # Монтируем в фоне: проверка ФС на такой карте идёт минутами, а держать из-за неё
-    # старт приложения незачем. Пока раздел не готов, /tmp/rec.ready нет — приложение
-    # (core.h: REC_READY) просто не пишет, а не пишет мимо, в корень rootfs.
-    # Без p2 (старая разметка одним разделом) — откат на каталог внутри p1, чтобы камера
-    # осталась рабочей; места там мало, поэтому об этом явно сказано в логе.
+    # Mounted in the background: a filesystem check on such a card takes minutes, and there is no reason to hold
+    # the application start for it. Until the partition is ready, there is no /tmp/rec.ready — the application
+    # (core.h: REC_READY) simply does not record, rather than recording past it, into the rootfs root.
+    # Without p2 (old single-partition layout) — fall back to a directory inside p1, so that the camera
+    # stays usable; there is little space there, so the log says so explicitly.
     REC_DEV=/dev/mmcblk0p2
     REC_DIR=/mnt/rec
 
-    # Страница берёт записи и миниатюры статикой /rec/... (www/index.html: recUrl): busybox httpd отдаёт
-    # файлы с Range. Для этого раздел виден и в корне сайта. Без этого архив пуст на вид, хотя файлы есть.
+    # The page takes recordings and thumbnails as static /rec/... (www/index.html: recUrl): busybox httpd serves
+    # files with Range. For this the partition is visible at the site root too. Without this the archive looks empty although the files exist.
     rec_www() {
         _www=$CUSTOM/app/www/rec
         [ -d $CUSTOM/app/www ] || return 0
@@ -344,11 +344,11 @@ local_late() {
 
     rec_mount() {
         rm -f /tmp/rec.ready
-        # fsck.fat в стоковом busybox нет, в своём он тоже не собран (сборка требует
-        # dosfstools, не applet). Поэтому ФС не чинится: монтируем как есть, а ядро
-        # при ошибках само перемонтирует в ro (errors=remount-ro). Если после аварийных
-        # отключений раздел начнёт уходить в ro — чинить на ПК (fsck.vfat -a) или
-        # добавить dosfstools в сборку.
+        # The stock busybox has no fsck.fat, and ours was not built with it either (it requires
+        # dosfstools, not an applet). So the filesystem is not repaired: we mount it as is, and on errors the
+        # kernel remounts it ro itself (errors=remount-ro). If after abnormal
+        # power-offs the partition starts going ro — repair on a PC (fsck.vfat -a) or
+        # add dosfstools to the build.
         mkdir -p $REC_DIR
         if mount -t vfat -o noatime,nodiratime,errors=remount-ro $REC_DEV $REC_DIR; then
             mkdir -p $REC_DIR/video $REC_DIR/photo
@@ -363,7 +363,7 @@ local_late() {
 
     if [ -b $REC_DEV ]; then
         if grep -q "^$REC_DEV " /proc/mounts; then
-            # Уже смонтирован (повторный запуск start.sh) — только отдать путь.
+            # Already mounted (repeated run of start.sh) — just give out the path.
             mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null
             echo $REC_DIR > /tmp/rec.ready
             rec_www
@@ -373,7 +373,7 @@ local_late() {
             log "rec: монтирую $REC_DEV на $REC_DIR в фоне"
         fi
     else
-        # Карта с одним разделом: держим совместимость со старой разметкой.
+        # Card with one partition: we keep compatibility with the old layout.
         REC_DIR=$CUSTOM/app/vrec
         if mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null; then
             echo $REC_DIR > /tmp/rec.ready

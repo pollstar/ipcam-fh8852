@@ -1,8 +1,8 @@
-// Декомпилирует функции по имени ИЛИ адресу (0x...), без полного автоанализа.
-// Для большого ipcam-stock.bin (автоанализ идёт больше 5 минут, так — 20 секунд):
-//   analyzeHeadless ПРОЕКТ p -import ipcam-stock.bin -processor ARM:LE:32:v7 -noanalysis \
-//       -scriptPath custom/tools -postScript DecompAt.java ВЫХОД.c имя 0xадрес ...
-// Повторно: -process ipcam-stock.bin вместо -import. Адреса совпадают с objdump.
+// Decompiles functions by name OR address (0x...), without full auto-analysis.
+// For the large ipcam-stock.bin (auto-analysis takes over 5 minutes, this way — 20 seconds):
+//   analyzeHeadless PROJECT p -import ipcam-stock.bin -processor ARM:LE:32:v7 -noanalysis \
+//       -scriptPath custom/tools -postScript DecompAt.java OUTPUT.c name 0xaddress ...
+// Again: -process ipcam-stock.bin instead of -import. Addresses match objdump.
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
 import ghidra.program.model.listing.*;

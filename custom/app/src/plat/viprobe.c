@@ -1,35 +1,35 @@
 /*
- * viprobe.c — пробник ЗАХВАТА: сенсор -> ISP -> VPSS.
+ * viprobe.c — CAPTURE probe: sensor -> ISP -> VPSS.
  *
- * Пробник firstframe довёл кодер до START_RECV_PIC, и тот ждёт картинку. Картинки нет,
- * потому что не запущен вход: сенсор и ISP. Этот пробник поднимает именно вход и
- * проверяет, пошли ли кадры — по счётчикам ISP в /proc/driver/isp.
+ * The firstframe probe got the encoder to START_RECV_PIC, and it waits for a picture. There is no picture
+ * because the input is not running: sensor and ISP. This probe brings up exactly the input and
+ * checks whether frames started — by the ISP counters in /proc/driver/isp.
  *
- * Почему отдельный файл, а не продолжение firstframe: тот уже работает и линкуется
- * только с libdsp/libvmm, а здесь нужны libisp/libispcore (и с ними обёртка над
- * __assert). Ломать рабочий пробник ради нового нет причины — у каждого свой main().
+ * Why a separate file rather than a continuation of firstframe: that one already works and links
+ * only with libdsp/libvmm, while here libisp/libispcore are needed (and with them a wrapper over
+ * __assert). There is no reason to break a working probe for a new one — each has its own main().
  *
- *   custom/tools/build.sh viprobe       собрать
- *   custom/tools/probe_run.sh viprobe   залить на камеру и запустить
+ *   custom/tools/build.sh viprobe       build
+ *   custom/tools/probe_run.sh viprobe   upload to the camera and run
  *
- * Порядок вызовов взят не из догадок, а из декомпиляции стокового _media_driver_config
- * (ipcam, функция по адресу 0x30d99c). Там он такой:
+ * The call order is not guesswork but taken from the decompilation of the stock _media_driver_config
+ * (ipcam, function at address 0x30d99c). There it is:
  *
  *   FH_SYS_Init
- *   FH_VPSS_SetViAttr(&{width, height})      <- ровно два слова, см. ниже
- *   FH_VPSS_SetChnAttr(chn, &{w, h}) + OpenChn + SetVOMode   по каналам
+ *   FH_VPSS_SetViAttr(&{width, height})      <- exactly two words, see below
+ *   FH_VPSS_SetChnAttr(chn, &{w, h}) + OpenChn + SetVOMode   per channel
  *   API_ISP_MemInit(width, height)
  *   API_ISP_SensorRegCb(0, sensor_if)
  *   API_ISP_SensorInit()
- *   [сброс сенсора по GPIO: 0 -> 10 мс -> 1]
+ *   [sensor reset via GPIO: 0 -> 10 ms -> 1]
  *   API_ISP_SetSensorFmt(0x203)
  *   API_ISP_Init()
  *   API_ISP_SensorKick()
  *
- * Важное, что дал тот же разбор: ISP и VPSS у стока работают на 1920x1080, а не на
- * 2560x1440. Константы 1920/1080 зашиты в ipcam для нашего sensor_id, а стоковые
- * venc_width0=2560x1440 — это апскейл на канале 2 VPSS. Сенсор cv2003 крупнее 1080p
- * не умеет: у него ровно четыре таблицы режимов, все 1080p.
+ * An important result of the same analysis: on stock the ISP and VPSS run at 1920x1080, not at
+ * 2560x1440. The constants 1920/1080 are hard-coded in ipcam for our sensor_id, and the stock
+ * venc_width0=2560x1440 is an upscale on VPSS channel 2. The cv2003 sensor cannot do more than
+ * 1080p: it has exactly four mode tables, all 1080p.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,21 +40,21 @@
 
 #include "isp/isp_sensor_if.h"
 
-/* ---------------------------------------------------------------- прототипы SDK */
+/* ---------------------------------------------------------------- SDK prototypes */
 
 extern int FH_SYS_Init_Pre(void);
 extern int FH_SYS_Init(void);
 
-/* FH_VPSS_SetViAttr берёт указатель на ДВА слова {width, height} — это не ISP_VI_ATTR_S.
- * Выяснено дважды: по коду libdsp (копирует только [r0] и [r0,#4] в буфер ioctl) и по
- * стоковому ipcam, который кладёт в стек ровно width и height из своей конфигурации
- * и передаёт адрес этой пары. */
+/* FH_VPSS_SetViAttr takes a pointer to TWO words {width, height} — this is not ISP_VI_ATTR_S.
+ * Established twice: from the libdsp code (it copies only [r0] and [r0,#4] into the ioctl buffer) and from
+ * the stock ipcam, which puts exactly width and height from its configuration on the stack
+ * and passes the address of this pair. */
 struct vpss_vi_attr { uint32_t width, height; };
 extern int FH_VPSS_SetViAttr(struct vpss_vi_attr *attr);
 extern int FH_VPSS_Enable(int chn);
 
-/* SetChnAttr: канал + пара {width, height}; libdsp складывает их в 12-байтовый буфер
- * _IORW('V',8,12) — подтверждено и разбором libdsp, и вызовом в ipcam. */
+/* SetChnAttr: channel + pair {width, height}; libdsp packs them into a 12-byte buffer
+ * _IORW('V',8,12) — confirmed both by the libdsp analysis and by the call in ipcam. */
 struct vpss_chn_attr { uint32_t width, height; };
 extern int FH_VPSS_SetChnAttr(int chn, struct vpss_chn_attr *attr);
 extern int FH_VPSS_OpenChn(int chn);
@@ -68,22 +68,22 @@ extern int API_ISP_Init(void);
 extern int API_ISP_SensorKick(void);
 extern int API_ISP_Exit(void);
 
-/* Наш драйвер сенсора (cv2003_sensor.c). */
+/* Our sensor driver (cv2003_sensor.c). */
 extern struct isp_sensor_if *Sensor_Create(void);
 
-/* ------------------------------------------------------------------- параметры */
+/* ------------------------------------------------------------------- parameters */
 
-/* Что отдаёт сенсор и на чём работает ISP. Это и есть настоящий кадр камеры. */
+/* What the sensor outputs and what the ISP runs on. This is the real camera frame. */
 #define VI_WIDTH   1920
 #define VI_HEIGHT  1080
 
-/* Канал 0 — в размер сенсора. Канал 2 у стока апскейлит до 2560x1440; трогаем его
- * только если попросили, чтобы было видно, что «4 МП» — интерполяция. */
+/* Channel 0 is at sensor size. On stock channel 2 upscales to 2560x1440; we touch it
+ * only when asked, to show that "4 MP" is interpolation. */
 #define UP_WIDTH   2560
 #define UP_HEIGHT  1440
 
-/* Сброс сенсора: GPIO 13 (из стокового config, см. doc/stock-firmware.md → «Параметры железа»).
- * Работаем через sysfs, как это делает ipcam (он тоже не лезет в /dev/mem). */
+/* Sensor reset: GPIO 13 (from the stock config, see doc/stock-firmware.md → "Hardware parameters").
+ * We work through sysfs, as ipcam does (it does not go into /dev/mem either). */
 #define SENSOR_RESET_GPIO  13
 
 static int fails;
@@ -98,12 +98,12 @@ static void step(const char *what, int rc)
     }
 }
 
-/* ------------------------------------------------------------- сброс по питанию */
+/* ------------------------------------------------------------- hardware reset */
 
 static int gpio_write(int gpio, int value)
 {
     char path[64];
-    /* Имя как у стокового ipcam: /sys/class/gpio/GPIO<N>/value (не gpio<N>, см. doc/stock-firmware.md). */
+    /* Name as in the stock ipcam: /sys/class/gpio/GPIO<N>/value (not gpio<N>, see doc/stock-firmware.md). */
     snprintf(path, sizeof path, "/sys/class/gpio/GPIO%d/value", gpio);
 
     int fd = open(path, O_WRONLY);
@@ -115,13 +115,13 @@ static int gpio_write(int gpio, int value)
 }
 
 /*
- * Аппаратный сброс сенсора перед заливкой режима.
+ * Hardware reset of the sensor before the mode is written.
  *
- * Стоковый ipcam делает это прямо перед API_ISP_SetSensorFmt: gpio 0, usleep(10000),
- * gpio 1. Если GPIO недоступен (не экспортирован), это не повод останавливаться:
- * сенсор обычно отвечает и без сброса — мы уже читали с него Chip ID. Поэтому
- * предупреждаем и идём дальше, но говорим об этом вслух: при странной картинке
- * первое, на что надо смотреть, — прошёл ли сброс.
+ * The stock ipcam does it right before API_ISP_SetSensorFmt: gpio 0, usleep(10000),
+ * gpio 1. If the GPIO is unavailable (not exported), that is no reason to stop:
+ * the sensor usually answers without a reset too — we have already read the Chip ID from it. So
+ * we warn and go on, but we say so out loud: with a strange picture
+ * the first thing to look at is whether the reset went through.
  */
 static void sensor_reset(void)
 {
@@ -133,7 +133,7 @@ static void sensor_reset(void)
                SENSOR_RESET_GPIO, SENSOR_RESET_GPIO);
         return;
     }
-    usleep(10000);                       /* те же 10 мс, что и у стока */
+    usleep(10000);                       /* the same 10 ms as on stock */
     if (gpio_write(SENSOR_RESET_GPIO, 1) != 0) {
         printf("  СБОЙ  сенсор остался в сбросе: GPIO %d не вернулся в 1\n",
                SENSOR_RESET_GPIO);
@@ -144,10 +144,10 @@ static void sensor_reset(void)
     printf("  ok    сброс выполнен (0 -> 10 мс -> 1)\n");
 }
 
-/* ----------------------------------------------------------------- состояние ISP */
+/* ----------------------------------------------------------------- ISP state */
 
-/* Печатает /proc/driver/isp — по нему видно, пошли ли кадры: там счётчики
- * PIC_START/PIC_END, частота кадров и версия сенсора. */
+/* Prints /proc/driver/isp — it shows whether frames started: it has the
+ * PIC_START/PIC_END counters, frame rate and sensor version. */
 static void show_isp_proc(const char *when)
 {
     printf("\n--- /proc/driver/isp (%s) ---\n", when);
@@ -163,7 +163,7 @@ static void show_isp_proc(const char *when)
     fclose(f);
 }
 
-/* Вытащить из /proc/driver/isp число по подписи. -1, если не нашлось. */
+/* Extract a number from /proc/driver/isp by its label. -1 if not found. */
 static long isp_counter(const char *key)
 {
     FILE *f = fopen("/proc/driver/isp", "r");
@@ -186,7 +186,7 @@ static long isp_counter(const char *key)
     return val;
 }
 
-/* ------------------------------------------------------------------ сам пробник */
+/* ------------------------------------------------------------------ the probe itself */
 
 int main(int argc, char **argv)
 {
@@ -195,7 +195,7 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--upscale") == 0)
             do_upscale = 1;
         else if (strcmp(argv[i], "--no-vpss") == 0)
-            skip_vpss = 1;          /* шаги 3-4 мимо: проверяем ISP отдельно (colorbar) */
+            skip_vpss = 1;          /* skip steps 3-4: check the ISP separately (colorbar) */
         else
             fprintf(stderr, "неизвестный аргумент: %s\n", argv[i]);
     }
@@ -209,8 +209,8 @@ int main(int argc, char **argv)
 
     show_isp_proc("до запуска");
 
-    /* 1. MPP. Init_Post здесь не зовём: он спотыкается на GET_SYS_SIZE (см. firstframe),
-     * а для захвата он и не нужен — системная память нужна кодеру, не входу. */
+    /* 1. MPP. We do not call Init_Post here: it stumbles on GET_SYS_SIZE (see firstframe),
+     * and capture does not need it anyway — system memory is needed by the encoder, not the input. */
     printf("\n== 1. Инициализация MPP\n");
     step("FH_SYS_Init_Pre", FH_SYS_Init_Pre());
     step("FH_SYS_Init",     FH_SYS_Init());
@@ -219,12 +219,12 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* 2. Сброс сенсора — до того, как ISP начнёт его настраивать. */
+    /* 2. Sensor reset — before the ISP starts configuring it. */
     sensor_reset();
 
-    /* 3. Вход VPSS: какой кадр придёт от ISP. */
-    /* Какие устройства MPP успела открыть libdsp: если VPSS-команды уходят в fd 0,
-     * значит своё устройство она не открывала, и правка номера команды бесполезна. */
+    /* 3. VPSS input: what frame will come from the ISP. */
+    /* Which MPP devices libdsp managed to open: if VPSS commands go to fd 0,
+     * then it did not open its own device, and fixing the command number is useless. */
     {
         printf("\n-- открытые устройства после FH_SYS_Init --\n");
         for (int fd = 0; fd < 24; fd++) {
@@ -247,9 +247,9 @@ int main(int argc, char **argv)
     step("FH_VPSS_SetViAttr", FH_VPSS_SetViAttr(&vi));
     step("FH_VPSS_Enable(0)", FH_VPSS_Enable(0));
 
-    /* 4. Каналы VPSS. Канал 0 — один в один с сенсором; канал 2 — апскейл, как у стока.
-     * SetVOMode у стока: 1 для обычных каналов, 5 для апскейл-канала. Что означают
-     * эти режимы, вендор не пишет — берём стоковые значения как есть. */
+    /* 4. VPSS channels. Channel 0 is one to one with the sensor; channel 2 is an upscale, as on stock.
+     * SetVOMode on stock: 1 for ordinary channels, 5 for the upscale channel. What these
+     * modes mean the vendor does not say — we take the stock values as they are. */
     printf("\n== 4. Каналы VPSS\n");
     struct vpss_chn_attr ch0 = { .width = VI_WIDTH, .height = VI_HEIGHT };
     step("SetChnAttr(0)", FH_VPSS_SetChnAttr(0, &ch0));
@@ -263,10 +263,10 @@ int main(int argc, char **argv)
         step("SetVOMode(2,5)",          FH_VPSS_SetVOMode(2, 5));
     }
 
-    }   /* конец блока VPSS (--no-vpss) */
+    }   /* end of the VPSS block (--no-vpss) */
 
-    /* 5. ISP и сенсор. Порядок строго стоковый: память -> драйвер -> предварительная
-     * инициализация -> формат -> запуск ISP -> пуск потока с сенсора. */
+    /* 5. ISP and sensor. The order is strictly stock: memory -> driver -> preliminary
+     * initialization -> format -> ISP run -> start of the sensor stream. */
     printf("\n== 5. ISP и сенсор\n");
     step("API_ISP_MemInit", API_ISP_MemInit(VI_WIDTH, VI_HEIGHT));
 
@@ -291,8 +291,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* 6. Пошли ли кадры. Это и есть ответ: до сих пор в /proc/driver/isp было
-     * «Sensor FPS: 0/1» и нулевой счётчик PIC_START. */
+    /* 6. Whether frames started. This is the answer: so far /proc/driver/isp had
+     * "Sensor FPS: 0/1" and a zero PIC_START counter. */
     printf("\n== 6. Идут ли кадры\n");
 
     const char *key = "ISPP PIC_START Count";
@@ -318,7 +318,7 @@ int main(int argc, char **argv)
 
     show_isp_proc("после запуска");
 
-    /* Прибираем за собой: ISP держит выделенную память и поток с сенсора. */
+    /* Clean up after ourselves: the ISP holds the allocated memory and the sensor stream. */
     printf("\n== 7. Остановка\n");
     step("API_ISP_Exit", API_ISP_Exit());
 

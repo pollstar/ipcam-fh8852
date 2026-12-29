@@ -1,5 +1,5 @@
 /*
- * Чтение статистики яркости ISP. Общее для автоэкспозиции и баланса белого.
+ * Reading the ISP brightness statistics. Shared by auto exposure and white balance.
  */
 
 #include <stdio.h>
@@ -10,33 +10,33 @@
 #include "isp_core.h"
 #include "isp_stat.h"
 
-/* Буфер статистики: регистр 0x0524 держит физический адрес записи, которую
- * железо заполняет сейчас. Записей три, по кольцу, шаг 0x60c8, поэтому
- * указатель надо перечитывать перед каждым замером.
+/* Statistics buffer: register 0x0524 holds the physical address of the record that
+ * the hardware is filling now. There are three records, in a ring, stride 0x60c8, so
+ * the pointer has to be re-read before every measurement.
  *
- * Сетка яркости лежит по смещению +0x2030 от него: 1024 блока, на каждый по
- * ЧЕТЫРЕ 32-битных слова:
- *     слово0  сумма яркости по блоку
- *     слово1  число пикселей в блоке (480)
- *     слово2  минимум по блоку
- *     слово3  максимум по блоку
+ * The brightness grid lies at offset +0x2030 from it: 1024 blocks, FOUR
+ * 32-bit words each:
+ *     word0  sum of brightness over the block
+ *     word1  number of pixels in the block (480)
+ *     word2  minimum over the block
+ *     word3  maximum over the block
  *
- * Это четыре таблицы 16x16 подряд, каждая на весь кадр, — каналы байера;
- * по порядку красный, два зелёных, синий (проверено по предметам), а в
- * повёрнутом на 180° кадре — синий, два зелёных, красный.
+ * These are four 16x16 tables in a row, each covering the whole frame — the Bayer channels;
+ * in order red, two green, blue (checked against objects), and in a
+ * frame rotated by 180° — blue, two green, red.
  *
- * Прежде здесь читалась страница указателя и бралось первое, что похоже на
- * начало записи. По +0x0000 сетки нет, поэтому находился хвост СОСЕДНЕЙ
- * записи: несколько десятков последних блоков кадра и мусор за ними. Замер
- * из-за этого расходился в разы между запусками в одной и той же сцене. */
+ * Previously the pointer's page was read here and the first thing that looked like the
+ * start of a record was taken. There is no grid at +0x0000, so the tail of the NEIGHBOURING
+ * record was found: a few dozen last blocks of the frame and garbage after them. Because
+ * of this the measurement differed severalfold between runs on the same scene. */
 #define REG_STAT_PTR	0x0524u
 #define STAT_GRID_OFF	0x2030u
 #define STAT_BYTES	(STAT_PLANES * STAT_CELLS * 16u)
 
-/* Больше разрядности сенсора — значит, в слове не сумма, а мусор. */
+/* More than the sensor bit depth — so the word holds not a sum but garbage. */
 #define STAT_SUM_MAX	(4095u * STAT_CELL_PX)
 
-/* Предупредить один раз: читаем несколько раз в секунду. */
+/* Warn once: we read several times a second. */
 static int fail(const char *what, uint32_t addr)
 {
 	static int said;
@@ -89,6 +89,6 @@ int isp_stat_read(struct isp_stat *st)
 	}
 	munmap(m, len);
 
-	/* Неполная сетка описывает не весь кадр — такой замер пропускаем. */
+	/* An incomplete grid does not describe the whole frame — such a measurement is skipped. */
 	return bad ? fail("сетка не готова", addr) : 0;
 }

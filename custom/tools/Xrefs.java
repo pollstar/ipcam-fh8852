@@ -1,5 +1,5 @@
-// Ищет функции, которые ссылаются на заданные строки.
-// Запуск: -postScript Xrefs.java "подстрока" ["подстрока"...]
+// Finds functions that reference the given strings.
+// Run: -postScript Xrefs.java "substring" ["substring"...]
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.*;

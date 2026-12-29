@@ -1,6 +1,6 @@
-# Разбор чужих бинарников: в репозиторий не кладём.
-# Файлы вендорские (стоковая прошивка, библиотеки MPP), лицензии на них нет,
-# да и объём неуместен для git — 55 МБ.
+# Analysis of third-party binaries: not put into the repository.
+# The files are the vendor's (stock firmware, MPP libraries), there is no licence for them,
+# and the size is inappropriate for git anyway — 55 MB.
 *
 !.gitignore
 !README.md

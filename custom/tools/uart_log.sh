@@ -1,10 +1,10 @@
 #!/bin/sh
-# Непрерывная запись консоли камеры в файл.
-# Нужен, когда ядро падает: паника идёт только в UART, по сети её не видно.
+# Continuous recording of the camera console into a file.
+# Needed when the kernel crashes: the panic goes only to the UART, it is not visible over the network.
 #
-#   custom/tools/uart_log.sh start [файл]  — начать запись в фоне
-#   custom/tools/uart_log.sh stop          — остановить
-#   custom/tools/uart_log.sh tail [строк]  — показать хвост записи
+#   custom/tools/uart_log.sh start [file]  — start recording in the background
+#   custom/tools/uart_log.sh stop          — stop
+#   custom/tools/uart_log.sh tail [lines]  — show the tail of the recording
 set -eu
 
 PORT=${UART_PORT:-/dev/ttyUSB0}
@@ -19,13 +19,13 @@ start)
 		exit 0
 	fi
 	stty -F "$PORT" "$BAUD" raw -echo
-	# Журнал НЕ затираем: в нём может лежать трассировка прошлого падения,
-	# а снять её заново стоит ещё одного снятия питания. Начало сеанса
-	# помечаем, чтобы было видно, где кончается прошлая запись.
+	# The log is NOT overwritten: it may hold the trace of a past crash,
+	# and capturing it again costs one more power cycle. The start of a session
+	# is marked, so that it is visible where the previous recording ends.
 	printf '\n===== запись начата %s =====\n' "$(date '+%F %T')" >> "$LOG"
 	setsid sh -c "cat '$PORT' >> '$LOG'" < /dev/null > /dev/null 2>&1 &
 	echo $! > "$PIDFILE"
-	# отвязались полностью: иначе вызывающий shell ждёт закрытия потоков
+	# fully detached: otherwise the calling shell waits for the streams to close
 	echo "пишу $PORT -> $LOG (pid $(cat "$PIDFILE"))"
 	;;
 stop)

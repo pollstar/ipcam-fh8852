@@ -1,18 +1,18 @@
 #!/bin/sh
-# Скачивает и настраивает кросс-тулчейн для этой платы.
+# Downloads and sets up the cross toolchain for this board.
 #
-#   custom/tools/get_toolchain.sh          скачать и распаковать в toolchain/ (если ещё нет)
-#   custom/tools/get_toolchain.sh --check  только проверить, что уже готово
+#   custom/tools/get_toolchain.sh          download and unpack into toolchain/ (if not there yet)
+#   custom/tools/get_toolchain.sh --check  only check what is already prepared
 #
-# Тулчейн — готовый у OpenIPC, ровно под FH8852: gcc 13.3.0 + musl, soft-float
-# (префикс arm-openipc-linux-musleabi-). Почему soft-float и почему не вендорский
-# uClibc-компилятор — doc/stock-firmware.md → «Тулчейны и ABI».
+# The toolchain is a ready one from OpenIPC, exactly for FH8852: gcc 13.3.0 + musl, soft-float
+# (prefix arm-openipc-linux-musleabi-). Why soft-float and why not the vendor
+# uClibc compiler — doc/stock-firmware.md → "Toolchains and ABI".
 #
-# Распакованный SDK — buildroot-овский: после распаковки обязателен relocate-sdk.sh,
-# иначе внутри остаются пути сборочной машины (/home/runner/work/...).
+# The unpacked SDK is a buildroot one: relocate-sdk.sh is mandatory after unpacking,
+# otherwise build machine paths (/home/runner/work/...) remain inside.
 #
-# Запускать сам компилятор можно ТОЛЬКО в контейнере openipc-build:24.04: ему нужен
-# GLIBC 2.38, а на хосте 2.31. Для сборки есть обёртка custom/tools/build.sh.
+# The compiler itself can be run ONLY in the openipc-build:24.04 container: it needs
+# GLIBC 2.38, and the host has 2.31. For building there is the custom/tools/build.sh wrapper.
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
@@ -45,7 +45,7 @@ if [ ! -d "$SDK" ]; then
     tar -xzf "$TGZ" -C "$DIR"
 fi
 
-# Пути сборочной машины внутри SDK → наши. Без этого gcc не найдёт свой sysroot.
+# Build machine paths inside the SDK → ours. Without this gcc will not find its sysroot.
 echo "== relocate-sdk.sh"
 (cd "$SDK" && sh relocate-sdk.sh > /dev/null)
 

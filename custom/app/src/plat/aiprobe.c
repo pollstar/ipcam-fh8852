@@ -1,17 +1,17 @@
 /*
- * aiprobe.c — проверка микрофона (захват в hal_audio.c) на живой камере, без vrec. hal_audio.c включён сюда
- * целиком: пробнику нужны и его внутренние команды — усиление и параметры алгоритмов ARC.
+ * aiprobe.c — microphone check (capture in hal_audio.c) on a live camera, without vrec. hal_audio.c is included here
+ * as a whole: the probe also needs its internal commands — gain and ARC algorithm parameters.
  *
  *   custom/tools/build.sh aiprobe
  *   ssh st426 'cat > /tmp/aiprobe && chmod +x /tmp/aiprobe' < custom/app/out/build/aiprobe
  *
- *   aiprobe [ключ=значение ...]
- *     rate=16000  sec=3  vol=18 (0..31)  micin=2  out=ФАЙЛ (сырой S16LE)
- *     tone=0      Гц: играть тон в динамик во время записи (эхо)   spk=80 его громкость
- *     talk=0|1    1 — записать стоковые параметры алгоритмов (g_ses_talk_param)
- *     w<N>=<V>    слово N таблицы параметров = V (после talk)
- *     show=1      напечатать таблицу, которую запишет пробник (без talk и w — та, что держит ARC)
- * По каждой секунде: уровень RMS и пик, dBFS, постоянная составляющая; в конце — темп и метки времени.
+ *   aiprobe [key=value ...]
+ *     rate=16000  sec=3  vol=18 (0..31)  micin=2  out=FILE (raw S16LE)
+ *     tone=0      Hz: play a tone through the speaker while recording (echo)   spk=80 its volume
+ *     talk=0|1    1 — write the stock algorithm parameters (g_ses_talk_param)
+ *     w<N>=<V>    word N of the parameter table = V (after talk)
+ *     show=1      print the table the probe will write (without talk and w — the one the ARC holds)
+ * For every second: RMS level and peak, dBFS, DC component; at the end — pace and timestamps.
  */
 #include <math.h>
 #include <stdlib.h>
@@ -121,7 +121,7 @@ int main(int argc, char **argv)
 
         if (hal_ai_start(&c))
             return 1;
-        set = talk || now_n;            /* hal_ai_start пишет таблицу сам: своя — после него */
+        set = talk || now_n;            /* hal_ai_start writes the table itself: ours goes after it */
         if ((set && algo(w, ALGO_SET)) || rpc1("AI_MICIN_SetVol", AC_AI_MICIN, (uint32_t)micin))
             return 1;
     }

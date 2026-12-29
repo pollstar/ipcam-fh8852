@@ -148,7 +148,7 @@ void board_defaults(struct vrec_cfg *c)
 #endif
 
 #if FEAT_SPEAKER
-    /* The volume is digital (speaker.c), the hardware one in hal_audio.c is constant. 70 as on V851SE; only
+    /* The volume is digital (speaker.c), the hardware one in hal_audio.c is constant. Only
      * the hardware 80 via aoprobe has been checked by ear. */
     c->spk = 1;
     c->spk_volume = 70;

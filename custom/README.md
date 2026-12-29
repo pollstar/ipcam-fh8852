@@ -18,13 +18,14 @@ custom/
     app/app.conf          what ipcam-core/runtime/app/run.sh launches
   app/                  own application (video pipeline), see app/board.mk
   tools/                build and deployment
-    get_toolchain.sh      application toolchain (soft-float musl, FH8852)
+    get_toolchain.sh      toolchain (soft-float musl, FH8852)
     get_sources.sh        source archives for build_*.sh
+    docker_image.sh       Docker image for the builds (docker/Dockerfile), called automatically
     build.sh              application build in a container
     build_live555.sh      live555 for RTSP: once, before build.sh
     build_webrtc.sh       mbedTLS and libsrtp for WebRTC: once, before build.sh
     build_aacenc.sh       vo-aacenc, AAC encoder for the microphone: once, before build.sh
-    build_static.sh       static busybox and dropbear (hard-float musl, V851SE)
+    build_static.sh       static busybox and dropbear
     build_jsonfilter.sh   jsonfilter (needed by the HTTP API)
     get_drivers.sh        stock .ko files and ARC firmware from dump/appfs → to the card, into driver/
     deploy.sh             deployment to the card: over SSH, or --local to a removed card

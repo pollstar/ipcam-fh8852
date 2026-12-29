@@ -407,7 +407,7 @@ from `p_ptz_init` and neighbouring functions.
 - There is also a text `write()`, but it alone is not enough: the limit cannot be set through it. Its format is
   `22,g1,g2,g3,g4` (pins; 22 here is the command code, not a GPIO) and `0,enable,reverse,steps,period`.
 - **While a motor is running, up to 40 % of frames are lost** (gaps of up to 0.17 s), after it stops it is 25 fps again at once.
-  Looks like interference from the motors on MIPI, as on V851SE; the cause is not proven.
+  Looks like interference from the motors on MIPI; the cause is not proven.
 
 Implementation: [`hal_ptz.c`](../custom/app/src/hal/hal_ptz.c), probe without `vrec` — `ptzprobe`
 ([`ptzprobe.c`](../custom/app/src/plat/ptzprobe.c)). Commands and presets — `ptz` in the HTTP API and the arrows on the web page.
@@ -587,12 +587,12 @@ runs into NAT if the host is not in its subnet. The working way is to pull out t
 
 ## Toolchains and ABI
 
-- **Toolchain.** Two are needed, for different tasks:
+- **Toolchain.** One builds both the application and the utilities, the vendor one is needed only for kernel modules:
 
   | Task | What to build with |
   |---|---|
   | Application (video pipeline, Fullhan SDK) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3.0 + musl — [ready OpenIPC toolchain](https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz), 97 MB |
-  | Own utilities (busybox, dropbear, jsonfilter) | any static one; the already built `arm-openipc-linux-musleabihf-` from `openipc_v851se/firmware/output/host/bin` will do |
+  | Own utilities (busybox, dropbear, jsonfilter) | the same one, statically |
   | Kernel modules (if needed) | only the vendor `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — vermagic must match |
 
   Stock environment: rootfs on **uClibc 0.9.33.2** (classic, not uClibc-ng)
@@ -612,8 +612,8 @@ runs into NAT if the host is not in its subnet. The working way is to pull out t
   Mixing will not work: the linker answers `uses VFP register arguments, <obj> does not`, and the toolchain has
   no multilib (`-print-multi-lib` → `.;`). Therefore the application is built **entirely
   soft-float**, with musl from the OpenIPC toolchain, and does not depend on the stock rootfs.
-  The OpenIPC toolchains require GLIBC 2.38 — run them in the `openipc-build:24.04` container
-  (the host has 2.31, run directly they fail: `GLIBC_2.34 not found`).
+  The OpenIPC toolchain requires GLIBC 2.38 — run it in the `ipcam-build:24.04` container
+  (the host has 2.31, run directly it fails: `GLIBC_2.34 not found`).
 
   Downloading and building — [BUILD.md](../BUILD.md).
 

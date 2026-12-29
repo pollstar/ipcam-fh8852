@@ -24,3 +24,6 @@ __pycache__/
 
 # root FS extracted from the dump (custom/boot/get_rootfs.py)
 rootfs/
+
+# source archives — downloaded by custom/tools/get_sources.sh
+/dl/

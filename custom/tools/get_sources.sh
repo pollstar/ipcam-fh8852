@@ -1,12 +1,12 @@
 #!/bin/sh
-# Downloads the source archives for build_live555.sh, build_webrtc.sh, build_aacenc.sh and
-# build_jsonfilter.sh and verifies checksums. Does not touch what is already downloaded.
+# Downloads the source archives for all custom/tools/build_*.sh (libraries and utilities)
+# and verifies checksums. Does not touch what is already downloaded.
 #
-#   custom/tools/get_sources.sh [directory]     default ../openipc_v851se/sdk/dl
+#   custom/tools/get_sources.sh [directory]     default dl/ in the repository root
 set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
-DL=${1:-$PROJ/../openipc_v851se/sdk/dl}
+DL=${1:-$PROJ/dl}
 mkdir -p "$DL"
 
 while read -r sha name url; do
@@ -24,5 +24,8 @@ ae38610405f862237f6c70360c406297cc4222abf82e86722c505ba74b53a97d vo-aacenc-0.1.3
 b66682e8d66cd86cabe209aba6f395936817656c9a3078df7f33ee6922d5eb38 jsonpath-b903421.tar.gz https://github.com/openwrt/jsonpath/archive/b9034210bd331749673416c6bf389cccd4e23610.tar.gz
 024d302a3aadcbf9f78735320a6d5aedf8b77876c8ac8bbb95081ca55054c7eb json-c-0.17.tar.gz https://github.com/json-c/json-c/archive/refs/tags/json-c-0.17-20230812.tar.gz
 ba9c06eecb95aac050140719635073bd997d10d9c111df12f1e787b2940419dd libubox-a396f38.tar.gz https://github.com/openwrt/libubox/archive/a396f38a8568a1d670c240465cd8d24fdfdf6463.tar.gz
+b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314 busybox-1.36.1.tar.bz2 https://busybox.net/downloads/busybox-1.36.1.tar.bz2
+3a038d2bbc02bf28bbdd20c012091f741a3ec5cbe460691811d714876aad75d1 dropbear-2022.82.tar.bz2 https://matt.ucc.asn.au/dropbear/releases/dropbear-2022.82.tar.bz2
+8f65b60c4e050f251db069bdde63c2eebcad7303f7a4638ef1a7cb423b8fb4c8 mdnsd-1.2.tar.gz https://github.com/troglobit/mdnsd/releases/download/v1.2/mdnsd-1.2.tar.gz
 LIST
 echo "done: $DL"

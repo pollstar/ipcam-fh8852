@@ -10,9 +10,8 @@
 # because this file lives in flash and is the hardest to edit.
 # The boundary — ipcam-core/doc/runtime.md → "Entry point".
 #
-# ROLLBACK PATH WITHOUT A SOLDERING IRON. On the V851SE the rollback is to remove the SD card (without it stock boots).
-# Here the hook is cut into appfs and always runs, so there is no "remove the card" rollback
-# in the same sense: without the card start.sh simply will not be found. Three ways to back out are provided,
+# ROLLBACK PATH WITHOUT A SOLDERING IRON. The hook is cut into appfs and always runs, so there is no simple
+# "remove the card" rollback: without the card start.sh simply will not be found. Three ways to back out are provided,
 # from soft to hard:
 #   1) <card>/custom/disable — flag file: the card is in place, the own environment does not start;
 #   2) no card / does not mount / no start.sh — exit silently, the camera reaches

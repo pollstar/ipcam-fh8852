@@ -2,19 +2,17 @@
 # jsonfilter for this camera — ROADMAP stage 3.1. Wrapper over the common
 # ipcam-core/tools/build_jsonfilter.sh: sets the toolchain, archive directory and output.
 #
-#   custom/tools/build_jsonfilter.sh            build in the openipc-build:24.04 container
+#   custom/tools/build_jsonfilter.sh            build in the ipcam-build:24.04 container
 #   custom/tools/build_jsonfilter.sh --inner    the same without a container (called inside it)
 #
 # Why: without jsonfilter `cgi-bin/api` answers 500, that is, the whole control page
 # (stage 4.7) does not work. What this utility is, what patches it has and why — in the header of
 # the common script and in ipcam-core/doc/runtime.md.
 #
-# The toolchain is hard-float musl from V851SE, the same as for build_static.sh, and for the same reason:
-# json-c is linked statically, libc is taken from the toolchain, the utility is not linked with stock .so
-# or SDK libraries — the application ABI (stage 4.2, soft-float) does not concern it.
+# The toolchain is the same as for the application. The utility is linked statically (libc and json-c inside).
 #
-# Sources are the archives in ../openipc_v851se/sdk/dl (not in git, already downloaded there;
-# sha256 is checked by the common script itself). If the directory is missing — download links are in its header.
+# The source archives are in dl/, custom/tools/get_sources.sh puts them there (DL=<directory> — take from elsewhere);
+# the common script checks their sha256.
 #
 # Result: custom/app/out/sd/custom/bin/jsonfilter. The `compact-2` build mark is checked by
 # custom/tools/deploy.sh during upload.
@@ -22,35 +20,32 @@ set -eu
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
-IMAGE=${IMAGE:-openipc-build:24.04}
-V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
+IMAGE=${IMAGE:-ipcam-build:24.04}
+SDK=$PROJ/toolchain/arm-openipc-linux-musleabi_sdk-buildroot
+DL=${DL:-$PROJ/dl}
 CORE=${CORE:-$PROJ/core}
 
 if [ "${1:-}" != "--inner" ]; then
     [ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
-    [ -n "$V851" ] || { echo "openipc_v851se not found (toolchain and archives): set V851=<path>" >&2; exit 1; }
-    docker image inspect "$IMAGE" > /dev/null 2>&1 \
-        || { echo "no image $IMAGE: build it with $V851/firmware/build.sh" >&2; exit 1; }
+    sh "$PROJ/custom/tools/get_toolchain.sh" --check
+    IMAGE="$IMAGE" sh "$PROJ/custom/tools/docker_image.sh"
     exec docker run --rm --network host \
-        --user "$(id -u):$(id -g)" -e HOME="$HOME" \
+        --user "$(id -u):$(id -g)" -e HOME="$HOME" -e CORE="$CORE" -e DL="$DL" \
         -v "$HOME:$HOME" -w "$APP" \
         "$IMAGE" sh "$PROJ/custom/tools/build_jsonfilter.sh" --inner
 fi
 
 [ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
-[ -n "$V851" ] || { echo "openipc_v851se not found: set V851=<path>" >&2; exit 1; }
-export PATH="$V851/firmware/output/host/bin:$PATH"
+export PATH="$SDK/bin:$PATH"
 
-# OPT is the common script's default (armv7-a + neon-vfpv4, hard-float, tune for Cortex-A7:
-# FH8852V201 is precisely an A7, like V851SE) PLUS -static, which is mandatory here.
-# On V851SE the same utility is built dynamic: there the rootfs is from OpenIPC, that is, musl, and
-# its ld-musl-armhf.so.1 is in place. Here the rootfs is stock, on uClibc 0.9.33.2 (doc/stock-firmware.md →
+# OPT: the flags of the application (ARCHFLAGS in custom/app/Makefile) plus -mthumb (smaller) and -static, which is mandatory here.
+# The rootfs is stock, on uClibc 0.9.33.2 (doc/stock-firmware.md →
 # "Toolchains and ABI"), and there is no musl loader in it at all — a dynamic binary
 # will not start ("not found"). So we link statically, like busybox and dropbear.
 # The common script substitutes OPT both into compilation and linking — no separate switch needed.
-CROSS=arm-openipc-linux-musleabihf- \
-OPT="-Os -pipe -march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffunction-sections -fdata-sections -static" \
-DL=$V851/sdk/dl \
+CROSS=arm-openipc-linux-musleabi- \
+OPT="-Os -pipe -march=armv7-a -mtune=cortex-a7 -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -static" \
+DL=$DL \
 DEST=$APP/out/sd/custom/bin \
 BUILD=$APP/out/build/jsonfilter \
     exec sh "$CORE/tools/build_jsonfilter.sh"

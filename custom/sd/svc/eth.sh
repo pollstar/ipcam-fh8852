@@ -12,7 +12,7 @@
 #
 # The kernel gives eth0 a random MAC on every boot, so the MAC is set explicitly, otherwise the router
 # would see a new device each time and hand out a new address.
-# Source on ST426 (differs from V851SE): first the MAC from etc/net.conf, otherwise the factory one from
+# Source: first the MAC from etc/net.conf, otherwise the factory one from
 # the stock config/mac.conf (line "mac=AA:BB:..."), the jffs2 partition is mounted at /tmp/etc/config.
 # `fw_printenv ethaddr` does NOT work here: on this board the MAC is not in the U-Boot env, and there is no
 # fw_printenv utility on the card — so the common fallback to it is replaced by reading mac.conf.
@@ -21,7 +21,7 @@
 # repeats requests itself. The stock run.sh starts its udhcpc with -q (got an address and exited),
 # that is, nobody renews the lease; our udhcpc stays in the background and renews it itself.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# CUSTOM is not hard-coded: every board has its own (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
+# CUSTOM is not hard-coded: every board has its own (here /mnt/sdcard/custom).
 # Taken from the environment (start.sh exports it), otherwise from the script path: svc/ is inside CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in

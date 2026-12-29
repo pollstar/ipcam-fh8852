@@ -32,7 +32,7 @@ FEAT_PTZ   := 1
 # Without zones (zones.conf) the map is needed only by the white light on motion and records nothing.
 FEAT_MOTION := 1
 # nna.ko: Fullhan's own neural accelerator, model model/persondet.nbg (one class — person).
-# The model format is its own, not compatible with VeriSilicon NBG (V851SE).
+# The model format is its own, not compatible with VeriSilicon NBG.
 # The model is the vendor's, custom/tools/get_model.sh puts it on the card.
 FEAT_NPU   := 1
 

@@ -10,8 +10,7 @@
 #                             within APPLY_WAIT s — restore the old file and restart (state in /tmp/wifi/apply)
 #   wifi.sh watch             background loop of backup mode (launched by start)
 #
-# The module is NOT unloaded here — unlike V851SE, where radio_off did rmmod 8188fu and cut power
-# via GPIO139. Reasons: the atbm603x_comb_wifi driver is combined (Wi-Fi+BLE, it is loaded by load_drivers
+# The module is NOT unloaded here. Reasons: the atbm603x_comb_wifi driver is combined (Wi-Fi+BLE, it is loaded by load_drivers
 # from start.local.sh, and on stock boot by run.sh), the power GPIO of this board is unknown, and reloading the
 # module can only be tested on a live camera — on failure Wi-Fi would be gone until reboot. So
 # radio_on/radio_off bring the interface up and down, and ~0.65 MB of driver memory stays occupied always.
@@ -32,10 +31,10 @@
 # tries the network again: the router may simply have been rebooting. WIFI_MODE=off with saved networks — Wi-Fi was turned off
 # deliberately, there will be no access point. The password is WIFI_AP_PASS; empty — a random one is created and written to net.conf. Name, password and
 # page address are in WIFI-SETUP.txt in the card root.
-# The second interface of the same chip is called p2p0 here (V851SE had wlan1, checked: both on phy0):
+# The second interface of the same chip is called p2p0 here (checked: both on phy0):
 # we search for networks on it when wlan0 is taken by the access point.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# CUSTOM is not hard-coded: every board has its own (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
+# CUSTOM is not hard-coded: every board has its own (here /mnt/sdcard/custom).
 # Taken from the environment (start.sh exports it), otherwise from the script path: svc/ is inside CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in

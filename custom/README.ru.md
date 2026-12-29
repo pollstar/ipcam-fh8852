@@ -18,13 +18,14 @@ custom/
     app/app.conf          что запускает ipcam-core/runtime/app/run.sh
   app/                  своё приложение (видеотракт), см. app/board.mk
   tools/                сборка и заливка
-    get_toolchain.sh      тулчейн приложения (soft-float musl, FH8852)
+    get_toolchain.sh      тулчейн (soft-float musl, FH8852)
     get_sources.sh        архивы исходников для build_*.sh
+    docker_image.sh       Docker-образ для сборок (docker/Dockerfile), вызывается сам
     build.sh              сборка приложения в контейнере
     build_live555.sh      live555 для RTSP: один раз, до build.sh
     build_webrtc.sh       mbedTLS и libsrtp для WebRTC: один раз, до build.sh
     build_aacenc.sh       vo-aacenc, кодер AAC для микрофона: один раз, до build.sh
-    build_static.sh       статические busybox и dropbear (hard-float musl, V851SE)
+    build_static.sh       статические busybox и dropbear
     build_jsonfilter.sh   jsonfilter (нужен HTTP API)
     get_drivers.sh        стоковые .ko и прошивка ARC из dump/appfs → на карту, в driver/
     deploy.sh             заливка на карту: по SSH или --local на вынутую карту

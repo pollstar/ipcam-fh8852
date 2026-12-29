@@ -81,8 +81,7 @@ Result: see doc/stock-firmware.md → "Flash layout", BUILD.md → "Flash dump".
 
 ## Stage 3 — Our own runtime (access, network) ◑ — 3.1 and 3.2 ✅, network services remain in 3.3
 
-The common part of the environment has already been moved to `ipcam-core/runtime` and `ipcam-core/tools` (split out of
-`openipc_v851se`, where it works): startup order, application supervisor, upload over SSH,
+The common part of the environment has already been moved to `ipcam-core/runtime` and `ipcam-core/tools`: startup order, application supervisor, upload over SSH,
 building `jsonfilter`. What stays here is what cannot be common: the entry point, platform steps and
 building the utilities for this toolchain. The boundary and the order for moving out the rest are
 [`ipcam-core/doc/runtime.md`](https://github.com/pollstar/ipcam-core/blob/master/doc/runtime.md).
@@ -97,21 +96,19 @@ building the utilities for this toolchain. The boundary and the order for moving
 ### 3.1 Utilities ✅ — built and verified on the camera
 
 Static utilities link against neither the stock `.so` files nor the SDK libraries, so the application's ABI
-(4.2) does not concern them. The toolchain already built for the V851SE will do:
-`openipc_v851se/firmware/output/host/bin/arm-openipc-linux-musleabihf-gcc` (13.3.0, ARMv7,
-hard-float). Run it **only in the container** `openipc-build:24.04` (the image exists): the toolchain
+(4.2) does not concern them. They are built with the same toolchain as the application:
+`arm-openipc-linux-musleabi-gcc` (13.3.0, soft-float). Run it **only in the container** `ipcam-build:24.04`: the toolchain
 needs GLIBC 2.38, the host has 2.31 — run directly it fails. Verified in the container: it works.
 
-- [x] Build static **busybox** and **dropbear** — [`custom/tools/build_static.sh`](custom/tools/build_static.sh),
-  modelled on `app/tools/build_static.sh` of the V851SE. Sources come from its `dl` cache, nothing to download.
-  Result: `busybox` 644,572 B, `dropbear` 223,404 B (multi: dropbear, dropbearkey, scp) —
-  both static, ARMv7, VFPv4. The `CONFIG_*` of the needed applets were checked (both `ip` and `nc` are there).
+- [x] Build static **busybox** and **dropbear** — [`custom/tools/build_static.sh`](custom/tools/build_static.sh).
+  The sources are downloaded by `custom/tools/get_sources.sh`.
+  Result: `busybox` 697,824 B, `dropbear` 268,464 B (multi: dropbear, dropbearkey, scp) —
+  both static, ARMv7, soft-float. The `CONFIG_*` of the needed applets were checked (both `ip` and `nc` are there).
   `mdnsd` is built separately (3.3). Needed for 4.4: replacing `telnetd -p 2360` with SSH.
 - [x] Build **jsonfilter** — [`custom/tools/build_jsonfilter.sh`](custom/tools/build_jsonfilter.sh),
-  a wrapper around the common script (sets `CROSS`, `DL`, `DEST`, `BUILD`, `OPT`). 87,696 B, the
-  `compact-2` marker is in place. **Difference from the V851SE: `-static` is mandatory.** There the same utility
-  is dynamic, because the OpenIPC rootfs is musl; here the rootfs is stock, on uClibc
-  0.9.33.2, and it has no `ld-musl-armhf.so.1` at all — a dynamic binary will not start.
+  a wrapper around the common script (sets `CROSS`, `DL`, `DEST`, `BUILD`, `OPT`). 112,276 B, the
+  `compact-2` marker is in place. **`-static` is mandatory:** the rootfs is stock, on uClibc
+  0.9.33.2, and it has no musl loader at all — a dynamic binary will not start.
   The first build showed exactly that: it came out with `interpreter /lib/ld-musl-armhf.so.1`. It is passed
   via `OPT`; the common script needed no changes.
 - [x] The wrapper [`custom/tools/deploy.sh`](custom/tools/deploy.sh) around `ipcam-core/tools/deploy.sh`:
@@ -132,10 +129,9 @@ of the stage are settled:**
   correctly (`mode=41777`), without "Invalid argument". So hard-float on top of a soft-float rootfs
   (uClibc) really is safe — the ABI matters only at the call boundary, and a static
   binary has none.
-- [x] **`musl_nostatx.c` is NOT needed here** — unlike on the V851SE. Checked directly:
+- [x] **`musl_nostatx.c` is NOT needed here** (a `statx` workaround for kernels where its number is taken by another call). Checked directly:
   `syscall(397, ...)` returned `-1`, `errno 38 (ENOSYS)`, i.e. the kernel has no `statx` call
-  and the musl fallback to `fstatat64` works as usual. On the V851SE the vendor took 397/398 for
-  `pidfd_*`, and the fallback did not trigger. This could not be settled from the dump: `kallsyms` is disabled
+  and the musl fallback to `fstatat64` works as usual. This could not be settled from the dump: `kallsyms` is disabled
   in the kernel, there is no name table at all (even `sys_openat` and `do_mmap`, which certainly exist, are not found),
   so the absence of `statx`/`pidfd` strings proved nothing. In `build_static.sh` the `NOSTATX`
   block is left commented out — in case of a different kernel revision.
@@ -284,20 +280,19 @@ What was already known at the start of the stage (found out during 3.2 on a live
   This is the first candidate to move out. Without it the recording file names will be off by the time zone.
 - **There is no `svc/` on the card at all**, and `start.sh` copes with that normally — the services are simply
   skipped (the same discipline as with `api.d`).
-- The common `cgi-bin/api` takes services from `svc/`, and if there is no such directory, from the root of `custom/`
-  (for compatibility with the V851SE); so they must be put specifically into `custom/sd/svc/`.
+- The common `cgi-bin/api` takes services from `svc/`, and if there is no such directory, from the root of `custom/`; so they must be put specifically into `custom/sd/svc/`.
 
-- [x] Network, time, logs: `eth.sh`, `timesync.sh`, `logsd.sh` (+ `udhcpc.script`) were copied from
-  `openipc_v851se` into `custom/sd/svc/` and adapted to this board (the card source directory is
+- [x] Network, time, logs: `eth.sh`, `timesync.sh`, `logsd.sh` (+ `udhcpc.script`) are in
+  `custom/sd/svc/` (the card source directory is
   fixed in 3.1, see `custom/tools/deploy.sh`). `deploy.sh --local` lays `svc/` out onto the card
   without changes — checked with a dry run. **All three have been verified on a live camera** (2026-12-20),
   results below.
   They will go into the common repository once they work here —
   moving them out before that would mean baking one board's assumptions into the common code.
 
-  What had to be changed compared with the V851SE variant:
+  Specifics of this board:
 
-  - **`CUSTOM` is no longer hardcoded.** It was `CUSTOM=/media/custom`; here the card is at `/mnt/sdcard/custom`.
+  - **`CUSTOM` is not hardcoded** (the card is mounted at `/mnt/sdcard/custom`).
     All three services take it from the environment (`start.sh` exports it), and if the variable
     is absent, it is derived from the script path (`svc/` lies inside `CUSTOM`). The same technique
     already used in `cgi-bin/api`. Checked by running with `CUSTOM` unset: `timesync.sh status`
@@ -313,7 +308,7 @@ What was already known at the start of the stage (found out during 3.2 on a live
     thing (year 2059, garbage), and `hwclock -w` returns `rc=0`, but what is written does not reach
     the RTC (checked on the camera). It looks like the RTC domain has no power of its own — there is no battery on
     the board. The consequence, important for recordings: **the clock starts from 1970 after every reboot**,
-    not only when power is removed. The V851SE had a working `sunxi-rtc` that survived `reboot`.
+    not only when power is removed.
     (At first I concluded that there is no RTC at all — because the vendor `ipcam` does not
     open it; checking on the camera disproved that.)
   - **`fw_printenv ethaddr` replaced with reading `config/mac.conf`.** On this board the MAC is not in the
@@ -357,7 +352,7 @@ What was already known at the start of the stage (found out during 3.2 on a live
   the MTU to 1200 (during the check the interface was already at 1500), but if the values differ,
   `eth.sh` will bring the interface down while changing it: a driver usually does not allow changing the MTU while up
   (`EBUSY`). Which Ethernet driver this board uses has not been determined yet.
-- [x] Wi-Fi `atbm603x`: `svc/wifi.sh` was brought over from the V851SE and rewritten for this module.
+- [x] Wi-Fi `atbm603x`: `svc/wifi.sh` is written for this module.
   **Verified on a live camera** (2026-12-20): client mode, access point, network scan and
   fallback mode — everything works.
 
@@ -367,10 +362,9 @@ What was already known at the start of the stage (found out during 3.2 on a live
   The programs are the stock ones from `/usr/app/wifi`: `wpa_supplicant` 2.0, `wpa_cli`, `hostapd` 2.6
   (it supports the keys `ssid2`, `utf8_ssid`, `ieee80211n`, `rsn_pairwise` — the AP config did not change).
 
-  What was changed compared with the V851SE:
+  Specifics of this module:
 
-  - **The module is not unloaded.** On the V851SE `radio_off` did `rmmod 8188fu` and cut power via
-    GPIO139 to save about 0.8 MB. Here `radio_on`/`radio_off` only bring the interface up and down:
+  - **The module is not unloaded.** `radio_on`/`radio_off` only bring the interface up and down:
     the driver is combined (Wi-Fi+BLE, the stock `run.sh` loads it with `wifi_bt_comb=1` before
     our hook), the power GPIO of this board is unknown, and reloading could only be tested
     on a live camera — had it failed, Wi-Fi would be gone until reboot. About 0.65 MB of the driver's
@@ -436,7 +430,7 @@ What was already known at the start of the stage (found out during 3.2 on a live
 - [x] Is the `st426-...` access point visible from a phone — yes, the phone connects (2026-12-27).
 - [x] `HTTP_PORT` is 80 both in the repository and on the card (2026-12-27).
 - [x] **mDNS** (2026-12-27): the camera opens at `http://st426.local`, the name is `HOSTNAME` from `net.conf`. `svc/mdns.sh` and
-      `mdnsd` 1.2 with three patches are from the V851SE; built by `custom/tools/build_mdnsd.sh`, 108 KB. It advertises the page, RTSP and
+      `mdnsd` 1.2 with three patches; built by `custom/tools/build_mdnsd.sh`, 141 KB. It advertises the page, RTSP and
       SSH. Verified with direct queries to the camera: after a reboot the name resolves, on `eth0` and `wlan0` to the respective address.
 - [x] `http://st426.local` opens on the home network (2026-12-27). The name cannot be found from the development PC: it is a VM behind NAT,
       mDNS multicast queries from it do not get out.
@@ -448,8 +442,7 @@ What was already known at the start of the stage (found out during 3.2 on a live
 > `system_wapper` (UDP 6789, commands as root without authentication; analysis in [doc/stock-firmware.md](doc/stock-firmware.md)) and no
 > `telnetd -p 2360`. **Without the card, pure stock boots and both are open again** — see 4.4.
 
-The application is not built from scratch: the common part has been moved into a separate repository, **`ipcam-core`**
-(split out of `vrec` of the `openipc_v851se` project), and this project keeps only the
+The application is not built from scratch: the common part has been moved into a separate repository, **`ipcam-core`**, and this project keeps only the
 platform-specific code. What gets built is decided by [`custom/app/board.mk`](custom/app/board.mk) — for this
 camera: one sensor, no zoom and no second lens, with a pan-tilt platform:
 
@@ -477,7 +470,7 @@ The camera is mounted upside down: `rotate=1` turns the frame and the PTZ direct
 
 - [x] Move the common part into `ipcam-core`, separate the platform through the HAL, build according to `board.mk`.
       Checked: 17 objects build for the ST426 configuration, only `main` is unresolved
-      at link time; the same sources also build for the V851SE configuration.
+      at link time.
 - [x] PTZ: `motor.ko` reverse engineered, [`src/hal/hal_ptz.c`](custom/app/src/hal/hal_ptz.c) written
       (doc/stock-firmware.md → "PTZ: the `motor.ko` driver"); works since 2026-12-26, see 4.6.
 - [x] Take the hardware parameters from the stock `config`: PTZ travel (8000 / 1200 steps), home
@@ -505,7 +498,7 @@ The camera is mounted upside down: `rotate=1` turns the frame and the PTZ direct
       → `arm-openipc-linux-musleabi_sdk-buildroot/` (prefix `arm-openipc-linux-musleabi-`)
 
       This is the same toolchain OpenIPC uses to build the board:
-      [`fh8852v200_lite_defconfig`](https://github.com/pollstar/openipc_v851se/blob/v851se/br-ext-chip-fullhan/configs/fh8852v200_lite_defconfig)
+      [`fh8852v200_lite_defconfig`](https://github.com/OpenIPC/firmware/blob/master/br-ext-chip-fullhan/configs/fh8852v200_lite_defconfig)
       it sets `BR2_arm1176jzf_s` (ARMv6), `BR2_ARM_EABI`, prefix `arm-openipc-linux-musleabi`
       (**without `hf`** — soft-float), kernel 4.9 headers. The vendor
       `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` is now needed **only** for building kernel
@@ -515,7 +508,7 @@ The camera is mounted upside down: `rotate=1` turns the frame and the PTZ direct
       [`custom/tools/get_toolchain.sh`](custom/tools/get_toolchain.sh) (sha256 is verified,
       `relocate-sdk.sh` is mandatory — paths of the build machine remain inside the SDK,
       `/home/runner/work/...`), built by
-      [`custom/tools/build.sh`](custom/tools/build.sh) in the `openipc-build:24.04` container:
+      [`custom/tools/build.sh`](custom/tools/build.sh) in the `ipcam-build:24.04` container:
       on the host gcc fails with `GLIBC_2.34 not found` (2.38 needed, 2.31 available).
       In the container: `gcc 13.3.0`, `__ARM_ARCH 6`, `__ARM_PCS 1` (without `__ARM_PCS_VFP`).
 
@@ -844,11 +837,11 @@ The camera is mounted upside down: `rotate=1` turns the frame and the PTZ direct
 It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed in its `README.md`.
 
 `plat-pending/` is now empty: `conf.c`, `osd.c`, `vrec.c`, `pipe.c`, `record.c`, `light.c`, `ptz.c`,
-`photo.c`, `npu.c` are in `ipcam-core/src/core`. `zoom.c` stayed in the V851SE project.
+`photo.c`, `npu.c` are in `ipcam-core/src/core`.
 
 - [x] `conf.c` — into `ipcam-core/src/core`, board defaults in
       [`src/plat/defaults.c`](custom/app/src/plat/defaults.c).
-- [x] `osd.c` — the common code is separated from Allwinner MPP and goes through `hal_overlay`. On this board
+- [x] `osd.c` — the common code is separated from the platform code and goes through `hal_overlay`. On this board
       it works since 2026-12-27, see `FEAT_OSD` below.
 - [x] `vrec.c`, `pipe.c`, `record.c` (2026-12-26) — into `ipcam-core/src/core`, hardware via `hal_video.h`
       (`hal_venc_start`/`_stop` and `hal_video_json` added to the contract). Verified on the camera:
@@ -888,7 +881,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
 ### 4.6 Hardware features ◑ — motors, light, person detection, microphone and motion work; sub-items remain
 
 - [x] **Motors** (2026-12-26): GPIOs taken from stock's `p_ptz_init` (pan 38,37,42,41; tilt 0,1,2,3), `hal_ptz.c`
-      rewritten to use ioctl, `ptz.c` in `ipcam-core` separated from the TMI8150. Verified on the camera: homing (26 s),
+      rewritten to use ioctl, `ptz.c` in `ipcam-core` separated from the motor driver. Verified on the camera: homing (26 s),
       step, travel until release, stop, reversal on the move, limits, presets, restart without homing and return
       to the last position after a reboot.
 - [x] Real travel checked against stock by frames: pan ~8200 steps from end stop to end stop (stock 8000), tilt taken as 1200 (refined later: ~1115, limit 1100).
@@ -911,7 +904,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
 - [x] NPU on `nna.ko` (2026-12-28): person detection works in `vrec` without vendor libraries, recording on persons
       verified. The API was taken from the stock `ipcam` and `nna.ko`. Only the sub-items below are open.
       - [x] The model and how stock processes it (2026-12-27, from code and file, without running on the camera). The accelerator is
-            Fullhan's own, not VeriSilicon: models from the V851SE are not interchangeable. There is one class, person,
+            Fullhan's own, not VeriSilicon: `.nbg` models made for other chips do not fit. There is one class, person,
             input 512×288 RGB888 (VPSS channel 2, 5 fps). Not YOLO: 4 pairs of uint8 tensors "class, box",
             12240 square anchors (24/48/96/192 px), NMS 0.35, network threshold 0.2, then
             100 − sensitivity (%). `src/core/yolo.c` does not fit.
@@ -965,7 +958,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
             As part of `vrec` on the camera: doorbell, siren, the file `online.g711a` from `custom/sounds`, stop by
             command, `GET /speaker` — no errors, video 25 fps. Works at 16 kHz.
       - [x] By ear through `vrec` (2026-12-27, 16 kHz, volume 70): the doorbell, siren and phrase sound clean.
-      - [x] Playback through the web interface, as on the V851SE (2026-12-27). The page and `api.d/speaker.sh`
+      - [x] Playback through the web interface (2026-12-27). The page and `api.d/speaker.sh`
             are common and were already on the card; the stock voice prompts were missing: `appfs` is not
             mounted in the new boot. `custom/tools/get_voices.sh` puts them from the dump into `custom/voice` on the card
             (12 of them, not kept in git), `SPK_VOICE_DIRS` and `STOCK_VOICES` in `cgi-bin/api` point there.
@@ -1004,7 +997,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
       inserts them before each IDR, and requests an IDR for every new client. Checked by receiving RTP on the camera
       itself: 7 IDRs in 12 s, SPS and PPS before each one.
 
-      What the move to musl 1.2 cost, where `time_t` is 64-bit even on 32 bits (the V851SE has an old musl):
+      What the move to musl 1.2 cost, where `time_t` is 64-bit even on 32 bits:
       - `%ld` for `tv_sec` in the SDP shifted the arguments, and `vrec` crashed on the first DESCRIBE with the right password (patch 0002;
         the build now uses `-Werror=format`);
       - the delay queue wrote the time through a `long&` (`-DTIME_BASE=time_t`);
@@ -1080,8 +1073,6 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
 - [ ] Death of `vrec` and the guard at once, real memory exhaustion — not verified (4.5).
 - [ ] Outdated comments: about `RMMOD` in [`custom/sd/app/app.conf`](custom/sd/app/app.conf), in `board.mk`
       (2560×1440, "check 1440p"). README, BUILD.md and `custom/README.md` have been rewritten for booting from the card.
-- [ ] Move the V851SE to the common `vrec.c`, `light.c`, `ptz.c`, `photo.c` (the list is in
-      `ipcam-core/src/plat-pending/README.md`), otherwise the common code is tested on only one board.
 
 ---
 
@@ -1130,12 +1121,12 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
   tables extracted (`Sensor_Cfg_CV2003_MIPI_*`, 52 reg/val pairs each) and the mode table
   `@0x5b8fb0`; VTS in the registers is twice the geometry field (half-lines) — it agrees.
 - **2026-12-20** — Stage 4 started with the structure. The common part of the application was split into a separate
-  repository, `ipcam-core` (from `vrec` of the openipc_v851se project): the platform is separated through a HAL
+  repository, `ipcam-core`: the platform is separated through a HAL
   (`include/hal/` — video, PTZ, illumination, motion, NPU, audio, overlay), the build follows
   the board's `board.mk`. A disabled feature disappears from the binary rather than hanging around as dead code:
-  on the ST426 `NPIPES=1` and `sizeof(cfg)=1944`, on the V851SE 2 and 3040. Checked with the host `cc`:
+  on the ST426 `NPIPES=1` and `sizeof(cfg)=1944`. Checked with the host `cc`:
   17 objects (10 common + 7 HAL) build, only `main` is unresolved.
-  `zones.c` (994 lines) is untied from the Allwinner SDK — instead of `VencMotionSearchRegion` it takes
+  `zones.c` (994 lines) is untied from the platform SDK — it takes
   a map of levels 0..5 from `hal_motion`, graded by the platform.
   A find about PTZ: `motor.ko` accepts commands via a plain `write()` to `/dev/motor-N`, the format
   is described by strings in the module itself (`cmd, enable, reverse, num of step, time of pulse(ns)`) —
@@ -1170,7 +1161,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
   **ARMv7 preempt** (vermagic must match byte for byte). We do not need the modules anyway — we have working ones
   of our own; the value of the find is in the signatures. The remaining blockers are the toolchain, the float ABI decision
   and the VPSS/VENC structures, which are not in the `openfullhan` headers (it is about sensors and the ISP).
-- **2026-12-20** — Comparison with `openipc_v851se` on launching a custom application: the chain there is
+- **2026-12-20** — The scheme for launching our own application is settled: the chain is
   "a minimal hook in flash → `start.sh` on the card → `app/run.sh` → application", plus
   dropbear, httpd with an API, mDNS, HTTPS, ONVIF, MQTT, syslogd, a copy of the logs to the card and upload
   over SSH. A gap was found in the `ipcam-core` boundary: `www` and `api.d` were already there, while
@@ -1179,7 +1170,7 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
   on the card; platform specifics go through `local_early`/`local_late`), `runtime/app/run.sh`
   (supervisor, `oom_score_adj`, `RMMOD`), settings templates, `tools/deploy.sh` and
   `tools/build_jsonfilter.sh` with patches. Not moved out: the entry point (each camera has its own),
-  `wifi.sh` (hard-wired to `8188fu`) and utility builds (depend on the toolchain and float ABI) —
+  `wifi.sh` (hard-wired to the Wi-Fi module) and utility builds (depend on the toolchain and float ABI) —
   the reasons and the order are in `ipcam-core/doc/runtime.md`. Added to the plan: 3.1–3.3, a user
   scheme via a bind mount of `/etc` and the dropbear host key in the config partition (4.4).
 - **2026-12-20** — Toolchain: blocker closed. OpenIPC publishes a ready-made cross-compiler for exactly
@@ -1194,12 +1185,11 @@ It currently lives in `ipcam-core/src/plat-pending/`, with the reasons analyzed 
   stock rootfs — hence the open question whether to put OpenIPC on the board as a whole. The `Makefile`
   was switched to `arm-openipc-linux-musleabi-` and `-mfloat-abi=soft` (`-march` stayed armv7-a:
   our SoC is Cortex-A7/V201, whereas OpenIPC builds the V200 revision on ARM1176 as ARMv6;
-  the libraries do not care — they are ARMv4T). For the stage 3.1 utilities the toolchain is already on disk
-  (`musleabihf` from openipc_v851se), nothing needs to be downloaded; both OpenIPC toolchains require
-  GLIBC 2.38, so only in the `openipc-build:24.04` container.
+  the libraries do not care — they are ARMv4T). The toolchain requires
+  GLIBC 2.38, so it runs only in the `ipcam-build:24.04` container.
 - **2026-12-20** — Toolchain downloaded, set up and checked with a build. `custom/tools/get_toolchain.sh`
   (sha256 `660c33bd…`, mandatory `relocate-sdk.sh`: the paths of the GitHub Actions build machine are written
-  inside the SDK) and `custom/tools/build.sh` (the `openipc-build:24.04` container — on the host
+  inside the SDK) and `custom/tools/build.sh` (the `ipcam-build:24.04` container — on the host
   gcc fails with `GLIBC_2.34 not found`). **All 17 objects** of the ST426 configuration were built with the real
   cross-compiler; only `main` from the not yet separated `vrec.c` is unresolved at link time.
   Linking against the SDK libraries was checked separately and succeeds: `FH_SYS_Init` + `libdsp.so`

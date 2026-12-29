@@ -132,7 +132,7 @@ Closed 2026-12-20:
   `https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz`
   → `arm-openipc-linux-musleabi_sdk-buildroot/`. The vendor
   `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` is now needed only for kernel modules.
-  Run it in the `openipc-build:24.04` container: the toolchain needs GLIBC 2.38.
+  Run it in the `ipcam-build:24.04` container: the toolchain needs GLIBC 2.38.
 - **Float ABI** — there is no choice: all 19 libraries are `soft-float`, `Tag_CPU_name: "ARM v4T"`;
   the stock `ipcam` is hard-float (VFPv4/NEON), but MPP is statically linked into it, so the
   stock `.so` files do not provide the API anyway. The linker does not allow mixing

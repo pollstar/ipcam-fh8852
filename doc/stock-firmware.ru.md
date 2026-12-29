@@ -407,7 +407,7 @@ ARC-сопроцессор, и отпускается только после �
 - Текстовый `write()` тоже есть, но им одним не обойтись: предел через него не задать. Его формат —
   `22,g1,g2,g3,g4` (выводы; 22 здесь — код команды, а не GPIO) и `0,enable,reverse,шаги,период`.
 - **Пока мотор крутится, теряется до 40 % кадров** (пропуски до 0.17 с), после остановки сразу снова 25 к/с.
-  Похоже на помехи от моторов на MIPI, как у V851SE; причина не доказана.
+  Похоже на помехи от моторов на MIPI; причина не доказана.
 
 Реализация: [`hal_ptz.c`](../custom/app/src/hal/hal_ptz.c), пробник без `vrec` — `ptzprobe`
 ([`ptzprobe.c`](../custom/app/src/plat/ptzprobe.c)). Команды и пресеты — `ptz` в HTTP API и стрелки на странице.
@@ -587,12 +587,12 @@ img_day_night_lux=3    img_ircut_delay=5   img_day_night_mode=0
 
 ## Тулчейны и ABI
 
-- **Тулчейн.** Нужны два, под разные задачи:
+- **Тулчейн.** Приложение и утилиты собираются одним, вендорский нужен только для модулей ядра:
 
   | Задача | Чем собирать |
   |---|---|
   | Приложение (видеотракт, SDK Fullhan) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3.0 + musl — [готовый тулчейн OpenIPC](https://github.com/openipc/firmware/releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz), 97 МБ |
-  | Свои утилиты (busybox, dropbear, jsonfilter) | любой статический; годится уже собранный `arm-openipc-linux-musleabihf-` из `openipc_v851se/firmware/output/host/bin` |
+  | Свои утилиты (busybox, dropbear, jsonfilter) | тот же, статически |
   | Модули ядра (если понадобятся) | только вендорский `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` — vermagic должен совпадать |
 
   Стоковое окружение: rootfs на **uClibc 0.9.33.2** (классический, не uClibc-ng)
@@ -612,8 +612,8 @@ img_day_night_lux=3    img_ircut_delay=5   img_day_night_mode=0
   Смешать не выйдет: линкер отвечает `uses VFP register arguments, <obj> does not`, а multilib
   в тулчейне нет (`-print-multi-lib` → `.;`). Поэтому приложение собирается **soft-float
   целиком**, с musl из тулчейна OpenIPC, и от стокового rootfs не зависит.
-  Тулчейны OpenIPC требуют GLIBC 2.38 — запускать в контейнере `openipc-build:24.04`
-  (на хосте 2.31, напрямую падают: `GLIBC_2.34 not found`).
+  Тулчейн OpenIPC требует GLIBC 2.38 — запускать в контейнере `ipcam-build:24.04`
+  (на хосте 2.31, напрямую падает: `GLIBC_2.34 not found`).
 
   Скачивание и сборка — [BUILD.md](../BUILD.ru.md).
 

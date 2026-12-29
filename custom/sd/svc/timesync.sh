@@ -32,13 +32,12 @@
 # So hwclock is not called here: it is of no use, and it writes no errors to the log (rc=0).
 # Consequence: the clock starts from 1970 after EVERY reboot, not only after a power cycle —
 # until the first network synchronization there is no time.
-# (The V851SE had a working sunxi-rtc that survived reboot — hence the difference from the common variant.)
 #
 # State: /tmp/time.src — "<source> <uptime> [details]" (ntp, http, manual, preset),
 # /tmp/time.ntp — uptime of the last event of a synchronized ntpd.
 PATH=/tmp/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# CUSTOM — root of our own stuff on the media. Every board has its own (V851SE: /media/custom,
-# ST426: /mnt/sdcard/custom), so it is not hard-coded: taken from the environment (start.sh exports it),
+# CUSTOM — root of our own stuff on the media. Every board has its own
+# (here /mnt/sdcard/custom), so it is not hard-coded: taken from the environment (start.sh exports it),
 # otherwise computed from the path of the script itself — svc/ is inside CUSTOM, that is,
 # one level up. ${0%/*} is dirname by shell means.
 if [ -z "${CUSTOM:-}" ]; then

@@ -11,7 +11,7 @@
 # The unpacked SDK is a buildroot one: relocate-sdk.sh is mandatory after unpacking,
 # otherwise build machine paths (/home/runner/work/...) remain inside.
 #
-# The compiler itself can be run ONLY in the openipc-build:24.04 container: it needs
+# The compiler itself can be run ONLY in the ipcam-build:24.04 container: it needs
 # GLIBC 2.38, and the host has 2.31. For building there is the custom/tools/build.sh wrapper.
 set -eu
 

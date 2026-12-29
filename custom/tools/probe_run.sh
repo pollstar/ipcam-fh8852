@@ -43,7 +43,7 @@ READELF=$SDK/bin/arm-openipc-linux-musleabi-readelf
 
 # What exactly this binary requires. The toolchain readelf does not run on the host
 # (GLIBC 2.38 is needed), so we call it in the same container as the build.
-IMAGE=${IMAGE:-openipc-build:24.04}
+IMAGE=${IMAGE:-ipcam-build:24.04}
 NEEDED=$(docker run --rm --user "$(id -u):$(id -g)" -e HOME="$HOME" \
             -v "$HOME:$HOME" -w "$PROJ" "$IMAGE" \
             "$READELF" -dW "$BIN" \

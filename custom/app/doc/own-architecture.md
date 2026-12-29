@@ -44,7 +44,7 @@ core/                                 common to all cameras (ipcam-core submodul
                                       audio, overlay
   src/core/                           common modules: status util json mux ring store event
                                       ptz yolo speaker zones webrtc rtsp
-  src/plat-pending/                   not yet separated from Allwinner MPP: conf.c, osd.c
+  src/plat-pending/                   not yet separated from the platform: conf.c, osd.c
   runtime/                            start.sh, app/run.sh, settings samples
   www/ api.d/ lib/                    control page, HTTP/JSON API, json.sh
   mk/common.mk                        from FEAT_* into -D and into the list of modules to build
@@ -68,20 +68,16 @@ The boundary runs exactly along the HAL and `board.mk`. Common code sees only th
 repository, knows nothing about either the toolchain or the SDK, and is built with the same flags as
 the platform code.
 
-This is verified by the same sources being built for two boards:
+`core-info` shows what is built for this board:
 
 ```
-$ make core-info                       ST426
+$ make core-info
 board:    st426-8m
 features: PTZ NPU MOTION WIFI PHOTO RTSP OSD
 common:   vrec conf status util json pipe record mux ring store event ptz npu yolo zones photo rtsp
-
-$ make core-info BOARD_MK=.../v851se-board.mk
-features: PTZ ZOOM GUN NPU MOTION AUDIO SPEAKER LIGHT PHOTO RTSP WEBRTC OSD
-common:   ... ptz zoom npu yolo light audio speaker zones photo webrtc rtsp
 ```
 
-And ST426 has `NPIPES=1` and `sizeof(cfg)=1944`, V851SE has `NPIPES=2` and `3040`: a disabled
+Here `NPIPES=1` and `sizeof(cfg)=1944`: a disabled
 feature is removed entirely, together with its fields in the settings structure.
 
 ---
@@ -211,8 +207,8 @@ Two levels, both without re-deploying code:
 
 ### Rollback path without a soldering iron
 
-The hook is built into appfs and always runs, so there is no "pull out the card" rollback in the form it has on
-V851SE. Three fallbacks are provided, from mild to hard:
+The hook is built into appfs and always runs, so there is no simple "pull out the card"
+rollback. Three fallbacks are provided, from mild to hard:
 
 1. the flag file `<card>/custom/disable` — the card is in place, the own environment does not start;
 2. no card / it does not mount / no `start.sh` — exit silently;
@@ -228,17 +224,17 @@ and with it to the network and telnet — the camera remains reachable.
 ```
 custom/tools/get_toolchain.sh     download the OpenIPC toolchain, check sha256, relocate-sdk.sh
 custom/tools/build.sh core-info   what this board enables
-custom/tools/build.sh             application build in the openipc-build:24.04 container
+custom/tools/build.sh             application build in the ipcam-build:24.04 container
 custom/tools/build.sh ispown      probe build
 custom/tools/deploy.sh [--local]  deployment to the card over SSH or to a removed card
 ```
 
-Three toolchains for different tasks are not redundancy but a consequence of the ABI:
+There is one toolchain; the vendor one would be needed only for kernel modules:
 
 | Task | With what | Why |
 |---|---|---|
 | Application (Fullhan SDK) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3 + musl | all 19 SDK `.so` are soft-float, `Tag_CPU_name "ARM v4T"` |
-| Own utilities (busybox, dropbear) | any static hard-float | they do not depend on the SDK |
+| Own utilities (busybox, dropbear) | the same one, statically | they link neither with stock nor with the SDK |
 | Kernel modules (if needed) | only the vendor `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` | vermagic must match byte for byte |
 
 **Soft- and hard-float cannot be mixed**: the linker answers `uses VFP register arguments, <obj> does
@@ -490,7 +486,7 @@ Per the ROADMAP, in dependency order:
   earlier open questions are closed (chroma 128 is normal for `SCAN` mode, buffer addresses
   are printed by `/proc/driver/vpu`). What remains is to hand the frame to the encoder and get a file;
 - **4.4** — rebuild `appfs` without `system_wapper` and the vendor `telnetd`;
-- **4.5** — separate `vrec.c`, `conf.c`, `osd.c` from Allwinner MPP (`src/plat-pending` → `src/core`),
+- **4.5** — separate `vrec.c`, `conf.c`, `osd.c` from the platform code (`src/plat-pending` → `src/core`),
   after that `vrec` will start to link;
 - **4.6** — hardware features: GPIO numbers for IR/light/LED by trial on a live camera (via sysfs,
   `/sys/class/gpio/GPIO<N>/value`), then `FEAT_AUDIO`/`SPEAKER`/`LIGHT`;

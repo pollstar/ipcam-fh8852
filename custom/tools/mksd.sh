@@ -12,14 +12,13 @@
 #    because of a corrupted recording;
 #  - the application starts recording only after /tmp/rec.ready appears, which holds the path, —
 #    so the system can be brought up and the recordings partition mounted later, in the background.
-# openipc_v851se does the same (app/tools/mksd.sh), and the pitfalls below are taken from there.
 #
 # IMPORTANT: the stock kernel of this camera has no ext4/exfat — only vfat (checked against the kernel
 # image: the filesystem list has vfat, ext4 is absent). So both partitions are FAT32.
 #
 # The start of p2 is set EXPLICITLY. Without start= sfdisk (2.34) puts p2 into the first free hole
 # (1 MiB) and stretches it to the end of the card — p2 overlaps p1, and video recording overwrites the system.
-# That is what happened on V851SE on 2026-11-16. So there is an overlap check after partitioning.
+# So there is an overlap check after partitioning.
 #
 # What it does:
 #  1. backup: if p1 has a FAT, copies all of it into custom/app/out/sd_backup/<date>;
@@ -77,8 +76,8 @@ fi
 for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do wipefs -aq "$p" || true; done
 wipefs -aq "$DEV"
 # start= for both partitions is mandatory, see header (otherwise p2 will overlap p1).
-# We do not touch the 32 MiB at the beginning: the stock U-Boot of this board has nothing there, but it is done
-# the same way on V851SE, and there is no reason to lose uniformity over 32 MiB out of 116 GB.
+# We do not touch the 32 MiB at the beginning: the stock U-Boot of this board has nothing there, but the margin is
+# harmless: 32 MiB out of 116 GB.
 printf 'label: dos\nstart=32MiB, size=1GiB, type=c\nstart=1088MiB, type=c\n' | sfdisk -q "$DEV"
 udevadm settle
 sleep 1

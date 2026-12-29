@@ -2,8 +2,8 @@
  * hal_npu.c — neural accelerator of ST426-8M through nna.ko.
  *
  * nna.ko (/dev/nna) is Fullhan's own accelerator, it runs model/persondet.nbg.
- * The .nbg extension coincides with VeriSilicon, but the format is its own: models are not
- * interchangeable with V851SE (VIPLite). One class — person, input 512x288 RGB888.
+ * The .nbg extension coincides with VeriSilicon, but the format is its own: VeriSilicon
+ * models do not fit. One class — person, input 512x288 RGB888.
  *
  * This is not YOLO, src/core/yolo.c does not fit here. The output is 4 pairs of uint8 tensors "class, box"
  * (scale 0.0627451, zero 96), square anchors, 12240 in total:

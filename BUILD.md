@@ -97,32 +97,17 @@ the MAC, Wi-Fi settings and the cloud binding.
 
 ## 4. Sources and tools
 
-Two directories must sit side by side:
-
-```
-<a directory inside $HOME>/
-  ipcam-fh8852/              this repository, together with core/
-  openipc_v851se/
-    firmware/                OpenIPC build: utility toolchain, busybox, dropbear, Docker image
-    sdk/dl/                  source archives
-```
-
 ```sh
 git clone --recurse-submodules https://github.com/pollstar/ipcam-fh8852.git
-mkdir -p openipc_v851se
-git clone -b v851se https://github.com/pollstar/openipc_v851se.git openipc_v851se/firmware
-
-# Docker image openipc-build:24.04 and the utility toolchain; the first time this takes long
-openipc_v851se/firmware/build.sh
-
 cd ipcam-fh8852
-custom/tools/get_sources.sh         # archives of live555, mbedTLS, libsrtp and others
-custom/tools/get_toolchain.sh       # application toolchain
+custom/tools/get_sources.sh         # source archives, into dl/
+custom/tools/get_toolchain.sh       # OpenIPC toolchain, into toolchain/
 custom/tools/get_sdk_libs.sh        # Fullhan libraries
 ```
 
-There are two toolchains, and that is intentional: the application is built soft-float together with the Fullhan libraries, the utilities
-hard-float. Why: [doc/stock-firmware.md](doc/stock-firmware.md#toolchains-and-abi).
+One toolchain is used for everything: the application and the utilities are built soft-float, like the Fullhan libraries. Why:
+[doc/stock-firmware.md](doc/stock-firmware.md#toolchains-and-abi). It runs in a container: the Docker image `ipcam-build:24.04` is made
+automatically on the first build from [custom/docker/Dockerfile](custom/docker/Dockerfile), which takes a few minutes.
 
 ## 5. Build
 
@@ -332,9 +317,8 @@ on the card:
 | Message or symptom | Cause |
 |---|---|
 | `GLIBC_2.34 not found` | the compiler was run on the host; build via `custom/tools/build.sh` |
-| `no image openipc-build:24.04` | build the image, section 4 |
 | `ipcam-core not found` | `git submodule update --init core` or set `CORE=<path>` |
-| `openipc_v851se not found` | the neighbouring directory from section 4 is missing; for another location use `V851=<path>` |
+| `no sources …`, `no …/dl/…` | `custom/tools/get_sources.sh` has not been run |
 | `no live555 in …`, `no mbedTLS and libsrtp in …` | `build_live555.sh`, `build_webrtc.sh` have not been run |
 | `uses VFP register arguments` | a hard-float library got into `vrec` |
 | `no bin/jsonfilter in the sources` | `build_jsonfilter.sh` has not been run |

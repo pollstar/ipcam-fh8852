@@ -44,7 +44,7 @@ core/                                 общее для всех камер (sub
                                       audio, overlay
   src/core/                           общие модули: status util json mux ring store event
                                       ptz yolo speaker zones webrtc rtsp
-  src/plat-pending/                   ещё не отделённое от MPP Allwinner: conf.c, osd.c
+  src/plat-pending/                   ещё не отделённое от платформы: conf.c, osd.c
   runtime/                            start.sh, app/run.sh, образцы настроек
   www/ api.d/ lib/                    страница управления, HTTP/JSON API, json.sh
   mk/common.mk                        из FEAT_* в -D и в список собираемых модулей
@@ -68,20 +68,16 @@ core/                                 общее для всех камер (sub
 репозитория, ничего не знает ни о тулчейне, ни об SDK, и собирается теми же флагами, что и
 платформенный.
 
-Проверяется это тем, что одни и те же исходники собираются под две платы:
+Что собирается для этой платы, показывает `core-info`:
 
 ```
-$ make core-info                       ST426
+$ make core-info
 board:    st426-8m
 features: PTZ NPU MOTION WIFI PHOTO RTSP OSD
 common:   vrec conf status util json pipe record mux ring store event ptz npu yolo zones photo rtsp
-
-$ make core-info BOARD_MK=.../v851se-board.mk
-features: PTZ ZOOM GUN NPU MOTION AUDIO SPEAKER LIGHT PHOTO RTSP WEBRTC OSD
-common:   ... ptz zoom npu yolo light audio speaker zones photo webrtc rtsp
 ```
 
-У ST426 при этом `NPIPES=1` и `sizeof(cfg)=1944`, у V851SE — `NPIPES=2` и `3040`: выключенная
+При этом `NPIPES=1` и `sizeof(cfg)=1944`: выключенная
 функция убирается целиком, вместе с полями в структуре настроек.
 
 ---
@@ -211,8 +207,8 @@ start.sh (ipcam-core/runtime, на карте):
 
 ### Путь отката без паяльника
 
-Хук врезан в appfs и выполняется всегда, поэтому отката «вынуть карту» в том виде, как на
-V851SE, здесь нет. Предусмотрено три отказа, от мягкого к жёсткому:
+Хук врезан в appfs и выполняется всегда, поэтому простого отката «вынуть карту»
+здесь нет. Предусмотрено три отказа, от мягкого к жёсткому:
 
 1. файл-флаг `<карта>/custom/disable` — карта на месте, своё окружение не стартует;
 2. нет карты / не монтируется / нет `start.sh` — выходим молча;
@@ -228,17 +224,17 @@ V851SE, здесь нет. Предусмотрено три отказа, от 
 ```
 custom/tools/get_toolchain.sh     скачать тулчейн OpenIPC, сверить sha256, relocate-sdk.sh
 custom/tools/build.sh core-info   что включено этой платой
-custom/tools/build.sh             сборка приложения в контейнере openipc-build:24.04
+custom/tools/build.sh             сборка приложения в контейнере ipcam-build:24.04
 custom/tools/build.sh ispown      сборка пробника
 custom/tools/deploy.sh [--local]  заливка на карту по SSH или на вынутую карту
 ```
 
-Три тулчейна под разные задачи — это не избыточность, а следствие ABI:
+Тулчейн один; вендорский понадобится только для модулей ядра:
 
 | Задача | Чем | Почему |
 |---|---|---|
 | Приложение (SDK Fullhan) | `arm-openipc-linux-musleabi-` **soft-float**, gcc 13.3 + musl | все 19 `.so` SDK soft-float, `Tag_CPU_name "ARM v4T"` |
-| Свои утилиты (busybox, dropbear) | любой статический hard-float | от SDK не зависят |
+| Свои утилиты (busybox, dropbear) | тот же, статически | не линкуются ни со стоком, ни с SDK |
 | Модули ядра (если понадобятся) | только вендорский `arm-fullhanv3-linux-uclibcgnueabi-gcc 6.5.0` | vermagic должен совпасть байт в байт |
 
 **Смешать soft- и hard-float нельзя**: линкер отвечает `uses VFP register arguments, <obj> does
@@ -490,7 +486,7 @@ venc_core.c: H.264 на /dev/enc  ──► (дальше общий код: ф�
   прежних открытых вопроса закрыты (цветность 128 — норма режима `SCAN`, адреса буферов
   печатает `/proc/driver/vpu`). Осталось отдать кадр кодеру и получить файл;
 - **4.4** — пересобрать `appfs` без `system_wapper` и вендорского `telnetd`;
-- **4.5** — отделить `vrec.c`, `conf.c`, `osd.c` от MPP Allwinner (`src/plat-pending` → `src/core`),
+- **4.5** — отделить `vrec.c`, `conf.c`, `osd.c` от платформенного кода (`src/plat-pending` → `src/core`),
   после этого `vrec` начнёт линковаться;
 - **4.6** — функции по железу: номера GPIO ИК/света/LED подбором на живой камере (через sysfs,
   `/sys/class/gpio/GPIO<N>/value`), затем `FEAT_AUDIO`/`SPEAKER`/`LIGHT`;

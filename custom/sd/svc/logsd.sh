@@ -15,7 +15,7 @@
 #
 # Settings — custom/etc/log.conf, re-read every cycle: LOG_SD=0 turns off writing to the card without
 # a restart (API: POST /cgi-bin/api/logsd?on=0|1). Its own log goes to syslog, tag logsd.
-# CUSTOM is not hard-coded: every board has its own (V851SE: /media/custom, ST426: /mnt/sdcard/custom).
+# CUSTOM is not hard-coded: every board has its own (here /mnt/sdcard/custom).
 # Taken from the environment (start.sh exports it), otherwise from the script path: svc/ is inside CUSTOM.
 if [ -z "${CUSTOM:-}" ]; then
     case "$0" in

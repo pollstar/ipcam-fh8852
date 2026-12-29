@@ -97,32 +97,17 @@ MAC, настройки Wi-Fi и привязка к облаку.
 
 ## 4. Исходники и инструменты
 
-Рядом должны лежать два каталога:
-
-```
-<каталог внутри $HOME>/
-  ipcam-fh8852/              этот репозиторий, вместе с core/
-  openipc_v851se/
-    firmware/                сборка OpenIPC: тулчейн утилит, busybox, dropbear, Docker-образ
-    sdk/dl/                  архивы исходников
-```
-
 ```sh
 git clone --recurse-submodules https://github.com/pollstar/ipcam-fh8852.git
-mkdir -p openipc_v851se
-git clone -b v851se https://github.com/pollstar/openipc_v851se.git openipc_v851se/firmware
-
-# Docker-образ openipc-build:24.04 и тулчейн утилит; первый раз это долго
-openipc_v851se/firmware/build.sh
-
 cd ipcam-fh8852
-custom/tools/get_sources.sh         # архивы live555, mbedTLS, libsrtp и других
-custom/tools/get_toolchain.sh       # тулчейн приложения
+custom/tools/get_sources.sh         # архивы исходников, в dl/
+custom/tools/get_toolchain.sh       # тулчейн OpenIPC, в toolchain/
 custom/tools/get_sdk_libs.sh        # библиотеки Fullhan
 ```
 
-Тулчейнов два, и это намеренно: приложение собирается soft-float вместе с библиотеками Fullhan, утилиты —
-hard-float. Почему — [doc/stock-firmware.md](doc/stock-firmware.ru.md#тулчейны-и-abi).
+Тулчейн один на всё: приложение и утилиты собираются soft-float, как и библиотеки Fullhan. Почему —
+[doc/stock-firmware.md](doc/stock-firmware.ru.md#тулчейны-и-abi). Собирает он в контейнере: Docker-образ `ipcam-build:24.04` делается сам
+при первой сборке из [custom/docker/Dockerfile](custom/docker/Dockerfile), это занимает несколько минут.
 
 ## 5. Сборка
 
@@ -332,9 +317,8 @@ custom/tools/deploy.sh admin@st426                             # всё
 | Сообщение или признак | Причина |
 |---|---|
 | `GLIBC_2.34 not found` | компилятор запущен на хосте; собирать через `custom/tools/build.sh` |
-| `no image openipc-build:24.04` | собрать образ, раздел 4 |
 | `ipcam-core not found` | `git submodule update --init core` или задать `CORE=<путь>` |
-| `openipc_v851se not found` | нет соседнего каталога из раздела 4; другое место — `V851=<путь>` |
+| `no sources …`, `no …/dl/…` | не выполнен `custom/tools/get_sources.sh` |
 | `no live555 in …`, `no mbedTLS and libsrtp in …` | не выполнены `build_live555.sh`, `build_webrtc.sh` |
 | `uses VFP register arguments` | в `vrec` попала библиотека hard-float |
 | `no bin/jsonfilter in the sources` | не выполнен `build_jsonfilter.sh` |

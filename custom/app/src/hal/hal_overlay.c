@@ -1,8 +1,8 @@
 /*
  * hal_overlay.c — overlay on ST426-8M video: the VPU graphics layer (GOSD).
  *
- * The VPU itself blends the picture into the frame at the output of a VPSS channel — before the encoder. Hence properties that
- * V851SE does not have: the text overlay gets into everything taken from the channel (H.264 and the full JPEG — they share one channel), and there is no
+ * The VPU itself blends the picture into the frame at the output of a VPSS channel — before the encoder. Hence
+ * the text overlay gets into everything taken from the channel (H.264 and the full JPEG — they share one channel), and there is no
  * separate region for the JPEG channel. The thumbnail channel is another VPSS channel, it has no overlay.
  *
  * The VPU has four layers for everything. Two are used, both on the encoder channel: 0 — text, 1 — object boxes.
@@ -201,11 +201,11 @@ static void draw(const int *r, int n, int t, int on)
 
 /*
  * Boxes over the frame of the encoder channel. target and chn make no difference: the layer lies on the output of the VPSS channel, so a box gets
- * into both H.264 and the full JPEG — like VIPP outlines on V851SE.
+ * into both H.264 and the full JPEG.
  *
  * There is one buffer, although the hardware reads it every frame: first the new one is drawn, then the old one is erased, and the worst that can
  * get into a frame is both boxes at once. A second buffer would take from the text memory that is scarce with the network loaded.
- * The line is twice as thick as requested, as in the V851SE driver.
+ * The line is twice as thick as requested.
  */
 int hal_box_set(int target, int chn, const int *rects, int n, int thick)
 {

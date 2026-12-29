@@ -26,7 +26,7 @@ scp st426:/tmp/ipcam custom/app/doc/disasm/ipcam-stock.bin
 
 # disassembly (the toolchain lives only in the container)
 docker run --rm --user "$(id -u):$(id -g)" -e HOME="$HOME" -v "$HOME:$HOME" -w "$PWD" \
-  openipc-build:24.04 bash -c \
+  ipcam-build:24.04 bash -c \
   'toolchain/arm-openipc-linux-musleabi_sdk-buildroot/bin/arm-openipc-linux-musleabi-objdump \
    -dC custom/app/doc/disasm/ipcam-stock.bin' > custom/app/doc/disasm/ipcam-stock.txt
 ```

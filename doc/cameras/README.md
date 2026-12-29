@@ -111,10 +111,6 @@ EU/UK/US/AU. Перевод с немецкой версии страницы, �
 - **IP65** (в названии IP66): дождь, снег, жара.
 - Tuya / Smart Life, Amazon Alexa, Google Assistant.
 
-Под артикулом 515-5M-TY-AG похожая камера SHIWOJIA продаётся и на
-[Amazon](https://www.amazon.it/SHIWOJIA-Videocamera-Sorveglianza-Rilevamento-Compatibile/dp/B0CYLC5RYJ).
-По данным поиска (саму страницу открыть не удалось) там заявлены 2560×1920, IP65 и питание 12 В.
-
 <img src="img/cam2-ptz.jpg" width="380" alt="Камера 2: поворот"> <img src="img/cam2-night.jpg" width="380" alt="Камера 2: ночная съёмка">
 
 Фотографии принадлежат продавцу. Два верхних снимка обрезаны, рекламные надписи с них убраны.

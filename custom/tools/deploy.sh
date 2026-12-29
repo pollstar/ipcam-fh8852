@@ -5,7 +5,10 @@
 #   custom/tools/deploy.sh [-r] <хост> [файл ...]
 #
 # Файлы указываются относительно корня custom/ на карте: start.sh etc/net.conf app/run.sh ...
-# Без списка файлов заливается всё. -r — перезапустить приложение после заливки.
+# Без списка файлов заливается всё, но etc/net.conf и etc/authorized_keys, которые на камере уже
+# есть, не трогаются: MAC и ключ для входа у каждой камеры свои (st426, st515). Чтобы заменить,
+# укажите файл явно. На --local это не распространяется: там карта получает файлы из репозитория.
+# -r — перезапустить приложение после заливки.
 # Что к чему добавляется само (lib/json.sh, bin/jsonfilter, api.d к api) и почему заливка
 # идёт tar-потоком в один ssh — в шапке общего скрипта и в ipcam-core/doc/runtime.md.
 #
@@ -58,4 +61,5 @@ SD_SRC="$stage_core $PROJ/custom/sd $APP/out/sd/custom" \
 SD_DEST=/mnt/sdcard/custom \
 SD_MOUNT=/mnt/sdcard \
 SD_USER=root \
+SD_KEEP="etc/net.conf etc/authorized_keys" \
     exec sh "$CORE/tools/deploy.sh" "$@"

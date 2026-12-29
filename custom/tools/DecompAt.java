@@ -16,12 +16,12 @@ public class DecompAt extends GhidraScript {
     for(int i=1;i<a.length;i++){ Address ad=null;
       if(a[i].startsWith("0x")) ad=toAddr(a[i]);
       else { SymbolIterator it=currentProgram.getSymbolTable().getSymbols(a[i]); while(it.hasNext()){Symbol s=it.next(); if(!s.isExternal()){ad=s.getAddress();break;}} }
-      if(ad==null){o.println("/* нет "+a[i]+" */");continue;}
+      if(ad==null){o.println("/* missing "+a[i]+" */");continue;}
       disassemble(ad); Function f=getFunctionAt(ad); if(f==null) f=createFunction(ad,null);
-      if(f==null){o.println("/* не создана "+a[i]+" */");continue;}
+      if(f==null){o.println("/* not created "+a[i]+" */");continue;}
       DecompileResults r=di.decompileFunction(f,60,monitor);
       o.println("/* ===== "+f.getName()+" @ "+ad+" ===== */");
-      o.println(r.decompileCompleted()?r.getDecompiledFunction().getC():"/* не удалось: "+r.getErrorMessage()+" */");
+      o.println(r.decompileCompleted()?r.getDecompiledFunction().getC():"/* failed: "+r.getErrorMessage()+" */");
     }
     o.close(); }
 }

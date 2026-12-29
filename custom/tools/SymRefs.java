@@ -11,12 +11,12 @@ public class SymRefs extends GhidraScript {
 		SymbolTable st = currentProgram.getSymbolTable();
 		for (String name : getScriptArgs()) {
 			for (Symbol s : st.getGlobalSymbols(name)) {
-				println("СИМВОЛ " + name + " @ " + s.getAddress());
+				println("SYMBOL " + name + " @ " + s.getAddress());
 				for (Reference r : getReferencesTo(s.getAddress())) {
 					Address from = r.getFromAddress();
 					Function f = getFunctionContaining(from);
 					println("   <- " + from + "  " +
-						(f == null ? "(вне функции)" : f.getName()) +
+						(f == null ? "(outside a function)" : f.getName()) +
 						"  [" + r.getReferenceType() + "]");
 				}
 			}

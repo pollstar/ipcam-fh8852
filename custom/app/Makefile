@@ -81,7 +81,7 @@ LIVE_LIBS := $(addprefix $(LIVE)/lib/lib, liveMedia.a groupsock.a BasicUsageEnvi
 $(BUILD)/core_rtsp.o: CPPFLAGS += @$(LIVE)/cppflags
 $(BUILD)/core_rtsp.o: $(LIVE)/cppflags
 $(LIVE)/cppflags $(LIVE_LIBS):
-	@echo "нет live555 в $(LIVE): запустите custom/tools/build_live555.sh" >&2; exit 1
+	@echo "no live555 in $(LIVE): run custom/tools/build_live555.sh" >&2; exit 1
 endif
 
 # ---------- mbedTLS and libsrtp (WebRTC) ----------
@@ -92,7 +92,7 @@ WRTC_LIBS := $(addprefix $(WRTC)/lib/lib, mbedtls.a mbedx509.a mbedcrypto.a srtp
 $(BUILD)/core_webrtc.o: CPPFLAGS += @$(WRTC)/cppflags
 $(BUILD)/core_webrtc.o: $(WRTC)/cppflags
 $(WRTC)/cppflags $(WRTC_LIBS):
-	@echo "нет mbedTLS и libsrtp в $(WRTC): запустите custom/tools/build_webrtc.sh" >&2; exit 1
+	@echo "no mbedTLS and libsrtp in $(WRTC): run custom/tools/build_webrtc.sh" >&2; exit 1
 endif
 
 # ---------- vo-aacenc (AAC for the microphone) ----------
@@ -103,7 +103,7 @@ AAC_LIBS := $(AAC)/lib/libvo-aacenc.a
 $(BUILD)/core_audio.o: CPPFLAGS += @$(AAC)/cppflags
 $(BUILD)/core_audio.o: $(AAC)/cppflags
 $(AAC)/cppflags $(AAC_LIBS):
-	@echo "нет vo-aacenc в $(AAC): запустите custom/tools/build_aacenc.sh" >&2; exit 1
+	@echo "no vo-aacenc in $(AAC): run custom/tools/build_aacenc.sh" >&2; exit 1
 endif
 
 $(BUILD)/%.o: $(APP)/src/hal/%.c | $(BUILD)
@@ -151,9 +151,9 @@ $(BUILD)/libc.so.0: | $(BUILD)
 firstframe: $(BUILD)/firstframe
 $(BUILD)/firstframe: $(APP)/src/plat/firstframe.c $(BUILD)/libc.so.0 | $(BUILD)
 	@test -f $(FH_LIB)/libdsp.so \
-	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	    || { echo "no SDK libraries in $(FH_LIB): run custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	$(CC) $(CFLAGS) $(CPPFLAGS) $< $(FF_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) $(LDFLAGS) -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED|RPATH' || true
 
 # ---------- capture probe (sensor -> ISP -> VPSS) ----------
@@ -174,10 +174,10 @@ VI_LIBS := -L$(FH_LIB) -lisp -lispcore -ldsp -lvmm
 viprobe: $(BUILD)/viprobe
 $(BUILD)/viprobe: $(VI_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 	@test -f $(FH_LIB)/libisp.so \
-	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	    || { echo "no SDK libraries in $(FH_LIB): run custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(VI_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
 	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED|RPATH' || true
 
 # memsize — how much memory the ISP actually asks for (API_ISP_GetBuffSize, without allocation).
@@ -189,15 +189,15 @@ MEM_SRC := $(APP)/src/plat/memsize.c $(APP)/src/plat/uclibc_compat.c \
 memsize: $(BUILD)/memsize
 $(BUILD)/memsize: $(MEM_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 	@test -f $(FH_LIB)/libisp.so \
-	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	    || { echo "no SDK libraries in $(FH_LIB): run custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(MEM_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
 	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 memtest: $(BUILD)/memtest
 $(BUILD)/memtest: $(APP)/src/plat/memtest.c $(BUILD)/libc.so.0 | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(APP)/src/plat/memtest.c -L$(BUILD) -Wl,-rpath-link,$(BUILD) $(LDFLAGS) -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 BUFMAP_SRC := $(APP)/src/plat/bufmap.c $(APP)/src/plat/uclibc_compat.c \
               $(APP)/src/plat/isp_ioctl_shim.c $(APP)/src/plat/isp_bufsize_shim.c
@@ -206,7 +206,7 @@ bufmap: $(BUILD)/bufmap
 $(BUILD)/bufmap: $(BUFMAP_SRC) $(BUILD)/libc.so.0 | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(BUFMAP_SRC) $(VI_LIBS) -L$(BUILD) -Wl,-rpath-link,$(BUILD) \
 	    $(LDFLAGS) -lpthread -lm -ldl -Wl,-E -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # ispown — own ISP on top of /dev/mem, following the stock scheme, WITHOUT libisp/libispcore.
 # The vendor libraries V1.1.0.P12 are unusable on this board: they require nine
@@ -237,7 +237,7 @@ $(BUILD)/ispown: $(ISPOWN_SRC) $(APP)/src/plat/isp_regs_stock.h $(BUILD)/libc.so
 	    -Wl,-rpath-link,$(FH_LIB) -Wl,-rpath-link,$(BUILD) \
 	    $(LDFLAGS) -lvmm -o $@
 	@$(CROSS)readelf -dW $@ | grep -E 'NEEDED' || true
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # ISP register snapshot for comparison with live stock. Read only, without
 # vendor libraries — static, so that it can also run on stock.
@@ -248,88 +248,88 @@ $(BUILD)/framegrab: $(APP)/src/plat/framegrab.c | $(BUILD)
 ispdump: $(BUILD)/ispdump
 $(BUILD)/ispdump: $(APP)/src/plat/ispdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 isptrace: $(BUILD)/isptrace
 $(BUILD)/isptrace: $(APP)/src/plat/isptrace.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 ispoke: $(BUILD)/ispoke
 $(BUILD)/ispoke: $(APP)/src/plat/ispoke.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 memdump: $(BUILD)/memdump
 $(BUILD)/memdump: $(APP)/src/plat/memdump.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 detectwatch: $(BUILD)/detectwatch
 $(BUILD)/detectwatch: $(APP)/src/plat/detectwatch.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 snsregs: $(BUILD)/snsregs
 $(BUILD)/snsregs: $(APP)/src/plat/snsregs.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 ispdetect: $(BUILD)/ispdetect
 $(BUILD)/ispdetect: $(APP)/src/plat/ispdetect.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Light without vrec: tests hal_light.c itself. How to run — in the header of lightprobe.c.
 lightprobe: $(BUILD)/lightprobe
 $(BUILD)/lightprobe: $(APP)/src/plat/lightprobe.c $(APP)/src/hal/hal_light.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Motors without vrec: tests hal_ptz.c itself. How to run — in the header of ptzprobe.c.
 ptzprobe: $(BUILD)/ptzprobe
 $(BUILD)/ptzprobe: $(APP)/src/plat/ptzprobe.c $(APP)/src/hal/hal_ptz.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # BLE in the Wi-Fi chip: HCI commands through /dev/atbm_ioctl. How to run — in the header of bleprobe.c.
 bleprobe: $(BUILD)/bleprobe
 $(BUILD)/bleprobe: $(APP)/src/plat/bleprobe.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Speaker without vrec: tests hal_audio.c itself. Step-by-step run — in the header of aoprobe.c.
 aoprobe: $(BUILD)/aoprobe
 $(BUILD)/aoprobe: $(APP)/src/plat/aoprobe.c $(APP)/src/hal/hal_audio.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $^ -lm -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Microphone without vrec: includes hal_audio.c as a whole. Keys — in the header of aiprobe.c.
 aiprobe: $(BUILD)/aiprobe
 $(BUILD)/aiprobe: $(APP)/src/plat/aiprobe.c $(APP)/src/hal/hal_audio.c | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -static $< -lpthread -lm -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Network on the accelerator without vrec: nna_core.c on frames from a file. How to run — in the header of nnaprobe.c.
 nnaprobe: $(BUILD)/nnaprobe
 $(BUILD)/nnaprobe: $(APP)/src/plat/nnaprobe.c $(APP)/src/plat/nna_core.c $(APP)/src/plat/nna_core.h \
                    $(BUILD)/libc.so.0 | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(filter %.c,$^) $(VREC_LD) -lvmm -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Background model next to a running vrec. How to run — in the header of bgmprobe.c.
 bgmprobe: $(BUILD)/bgmprobe
 $(BUILD)/bgmprobe: $(addprefix $(APP)/src/plat/, bgmprobe.c bgm_core.c vpss_core.c bgm_core.h vpss_core.h) \
                    $(BUILD)/libc.so.0 | $(BUILD)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(filter %.c,$^) $(VREC_LD) -lvmm -o $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # Network on a live frame: the whole HAL as in vrec, but its own main instead of vrec.o. How to run — in the header of npuprobe.c.
 npuprobe: $(BUILD)/npuprobe
 $(BUILD)/npuprobe: $(BUILD)/npuprobe.o $(filter-out %/core_vrec.o,$(CORE_OBJ)) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(BUILD)/libc.so.0
 	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $@
 	$(STRIP) $@
-	@echo "собрано: $@"
+	@echo "built: $@"
 
 # ---------- generation of ISP register tables ----------
 # The source of truth is the disassembly of the stock ipcam; a script makes a header
@@ -357,7 +357,7 @@ VREC_LD := -Wl,--dynamic-linker=$(VREC_LIBDIR)/libc.so -Wl,-rpath,$(VREC_LIBDIR)
 
 $(OUT)/vrec: $(CORE_OBJ) $(HAL_OBJ) $(PLAT_OBJ) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(BUILD)/libc.so.0 | $(OUT)
 	@test -f $(FH_LIB)/libvmm.so \
-	    || { echo "нет библиотек SDK в $(FH_LIB): запустите custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+	    || { echo "no SDK libraries in $(FH_LIB): run custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 	@python3 -I $(APP)/../tools/gen_isp_regs.py --check
 	$(CXX) $(ARCHFLAGS) -Wl,--gc-sections $(filter %.o,$^) $(LIVE_LIBS) $(WRTC_LIBS) $(AAC_LIBS) $(VREC_LD) -lvmm $(LDLIBS) -o $(BUILD)/vrec
 	$(STRIP) -o $@ $(BUILD)/vrec

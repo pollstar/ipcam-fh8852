@@ -332,10 +332,10 @@ custom/tools/deploy.sh admin@st426                             # всё
 | Сообщение или признак | Причина |
 |---|---|
 | `GLIBC_2.34 not found` | компилятор запущен на хосте; собирать через `custom/tools/build.sh` |
-| `нет образа openipc-build:24.04` | собрать образ, раздел 4 |
-| `не найден ipcam-core` | `git submodule update --init core` или задать `CORE=<путь>` |
-| `не найден openipc_v851se` | нет соседнего каталога из раздела 4; другое место — `V851=<путь>` |
-| `нет live555 в …`, `нет mbedTLS и libsrtp в …` | не выполнены `build_live555.sh`, `build_webrtc.sh` |
+| `no image openipc-build:24.04` | собрать образ, раздел 4 |
+| `ipcam-core not found` | `git submodule update --init core` или задать `CORE=<путь>` |
+| `openipc_v851se not found` | нет соседнего каталога из раздела 4; другое место — `V851=<путь>` |
+| `no live555 in …`, `no mbedTLS and libsrtp in …` | не выполнены `build_live555.sh`, `build_webrtc.sh` |
 | `uses VFP register arguments` | в `vrec` попала библиотека hard-float |
-| `нет bin/jsonfilter в источниках` | не выполнен `build_jsonfilter.sh` |
+| `no bin/jsonfilter in the sources` | не выполнен `build_jsonfilter.sh` |
 | После загрузки с новой карты SSH молчит около 2 минут | нормально только в первый раз: ядро набирает энтропию |

@@ -23,4 +23,4 @@
 # Login by key instead of password: put the public key in etc/authorized_keys —
 # start.sh will place it in ~/.ssh/authorized_keys with the right permissions. Then the hash field
 # can be left as "*" (password login forbidden, key login allowed).
-admin:$6$ЗАМЕНИТЕ$НА_СВОЙ_ХЕШ:::::::
+admin:$6$REPLACE$WITH_YOUR_HASH:::::::

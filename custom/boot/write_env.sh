@@ -8,9 +8,9 @@
 #
 # This script is a reminder wrapper; the real steps are below. Run deliberately: mtd0 = the
 # U-Boot partition, a failure during the write = revival with a programmer (using a full dump of the camera).
-echo "ЗАПИСЬ ENV ВО ФЛЕШ (mtd0). Шаги:"
-echo "1. снять mtd0:   ssh st426 '/tmp/bin/base64 /dev/mtd0' | base64 -d > mtd0.bin"
-echo "2. на хосте:     python3 custom/boot/write_env.py mtd0.bin '<новый bootcmd>' mtd0_new.bin"
-echo "3. залить:       base64 mtd0_new.bin | ssh st426 'base64 -d > /tmp/mtd0_new.bin'"
-echo "4. записать:     ssh st426 'flashcp -v /tmp/mtd0_new.bin /dev/mtd0'"
-echo "откат:           flashcp стоковый dump/mtd_uboot.bin обратно"
+echo "WRITING ENV TO FLASH (mtd0). Steps:"
+echo "1. dump mtd0:    ssh st426 '/tmp/bin/base64 /dev/mtd0' | base64 -d > mtd0.bin"
+echo "2. on the host:  python3 custom/boot/write_env.py mtd0.bin '<new bootcmd>' mtd0_new.bin"
+echo "3. upload:       base64 mtd0_new.bin | ssh st426 'base64 -d > /tmp/mtd0_new.bin'"
+echo "4. write:        ssh st426 'flashcp -v /tmp/mtd0_new.bin /dev/mtd0'"
+echo "rollback:        flashcp the stock dump/mtd_uboot.bin back"

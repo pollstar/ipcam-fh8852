@@ -31,13 +31,13 @@ public class Decomp extends GhidraScript {
             if (r != null && r.decompileCompleted()) {
                 out.println(r.getDecompiledFunction().getC());
             } else {
-                out.println("/* не удалось: " + (r == null ? "null" : r.getErrorMessage()) + " */");
+                out.println("/* failed: " + (r == null ? "null" : r.getErrorMessage()) + " */");
             }
             out.println();
             done++;
         }
         out.close();
-        println("готово функций: " + done);
+        println("functions done: " + done);
         di.dispose();
     }
 }

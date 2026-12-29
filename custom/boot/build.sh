@@ -15,11 +15,11 @@
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ROOTFS=${1:?укажите каталог стокового rootfs}
+ROOTFS=${1:?specify the stock rootfs directory}
 OUT=${2:-$HERE/out}
 mkdir -p "$OUT"
 
-command -v mkimage >/dev/null || { echo "нет mkimage: sudo apt install u-boot-tools"; exit 1; }
+command -v mkimage >/dev/null || { echo "mkimage not found: sudo apt install u-boot-tools"; exit 1; }
 
 # 1. boot.scr from boot.cmd (WITHOUT comments — U-Boot does not understand '#')
 mkimage -A arm -O linux -T script -C none -a 0 -e 0 -n "ST426 boot" \
@@ -38,8 +38,8 @@ xz -f --check=crc32 --lzma2=preset=9e,dict=1MiB -c "$OUT/initramfs.cpio" > "$OUT
 mkimage -A arm -O linux -T ramdisk -C none -a 0 -e 0 -n "ST426 own rootfs" \
     -d "$OUT/initramfs.cpio.xz" "$OUT/uRamdisk_prod"
 
-echo "готово:"
+echo "done:"
 ls -la "$OUT/boot.scr" "$OUT/uRamdisk_prod"
 echo ""
-echo "положить в КОРЕНЬ карты (mmc 0:1): boot.scr, uRamdisk_prod"
-echo "bootcmd в env должен грузить boot.scr (см. BUILD.md, «Автозагрузка»)"
+echo "put into the ROOT of the card (mmc 0:1): boot.scr, uRamdisk_prod"
+echo "bootcmd in env must load boot.scr (see BUILD.md, Autoboot)"

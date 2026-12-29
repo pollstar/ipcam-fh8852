@@ -38,9 +38,9 @@ def main():
     if len(data) == 0x800000:
         data = data[KERNEL_OFF:KERNEL_OFF + KERNEL_LEN]
     if data[:4] != b'\x27\x05\x19\x56':
-        sys.exit(f'{src}: в начале раздела kernel нет заголовка uImage — дамп не от этой камеры или повреждён')
+        sys.exit(f'{src}: no uImage header at the start of the kernel partition: the dump is damaged or not from this camera')
     if os.path.isdir(dst) and os.listdir(dst):
-        sys.exit(f'{dst}: каталог не пустой')
+        sys.exit(f'{dst}: directory is not empty')
 
     for image in streams(data):
         for cpio in streams(image):
@@ -48,9 +48,9 @@ def main():
                 os.makedirs(dst, exist_ok=True)
                 subprocess.run(['cpio', '-idm', '--quiet', '--no-absolute-filenames',
                                 '--nonmatching', 'dev/*'], input=cpio, cwd=dst, check=True)
-                print(f'готово: {dst}')
+                print(f'done: {dst}')
                 return
-    sys.exit(f'{src}: не нашёл initramfs внутри ядра')
+    sys.exit(f'{src}: no initramfs found inside the kernel')
 
 
 if __name__ == '__main__':

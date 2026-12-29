@@ -27,18 +27,18 @@ V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
 CORE=${CORE:-$PROJ/core}
 
 if [ "${1:-}" != "--inner" ]; then
-    [ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
-    [ -n "$V851" ] || { echo "не найден openipc_v851se (тулчейн и архивы): задайте V851=<путь>" >&2; exit 1; }
+    [ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
+    [ -n "$V851" ] || { echo "openipc_v851se not found (toolchain and archives): set V851=<path>" >&2; exit 1; }
     docker image inspect "$IMAGE" > /dev/null 2>&1 \
-        || { echo "нет образа $IMAGE: соберите его через $V851/firmware/build.sh" >&2; exit 1; }
+        || { echo "no image $IMAGE: build it with $V851/firmware/build.sh" >&2; exit 1; }
     exec docker run --rm --network host \
         --user "$(id -u):$(id -g)" -e HOME="$HOME" \
         -v "$HOME:$HOME" -w "$APP" \
         "$IMAGE" sh "$PROJ/custom/tools/build_jsonfilter.sh" --inner
 fi
 
-[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
-[ -n "$V851" ] || { echo "не найден openipc_v851se: задайте V851=<путь>" >&2; exit 1; }
+[ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
+[ -n "$V851" ] || { echo "openipc_v851se not found: set V851=<path>" >&2; exit 1; }
 export PATH="$V851/firmware/output/host/bin:$PATH"
 
 # OPT is the common script's default (armv7-a + neon-vfpv4, hard-float, tune for Cortex-A7:

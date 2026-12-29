@@ -13,7 +13,7 @@ PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 SRC=$PROJ/dump/appfs/sensor
 DST=$PROJ/custom/app/out/sd/custom/app/sensor
 
-[ -f "$SRC/cv2003_mipi_attr.hex" ] || { echo "нет $SRC/cv2003_mipi_attr.hex: распакуйте appfs из дампа (ROADMAP, этап 1)" >&2; exit 1; }
+[ -f "$SRC/cv2003_mipi_attr.hex" ] || { echo "no $SRC/cv2003_mipi_attr.hex: unpack appfs from the dump (ROADMAP, stage 1)" >&2; exit 1; }
 mkdir -p "$DST"
 cp "$SRC"/cv2003_mipi*_attr.hex "$DST/"
 ls -l "$DST"

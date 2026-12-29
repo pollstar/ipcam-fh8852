@@ -30,14 +30,14 @@ set -eu
 
 DEV=${1:-}
 [ -n "$DEV" ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
-[ "$(id -u)" = 0 ] || { echo "запускать через sudo" >&2; exit 1; }
-[ -b "$DEV" ] || { echo "$DEV — не блочное устройство" >&2; exit 1; }
-[ "$(lsblk -dno TYPE "$DEV")" = disk ] || { echo "$DEV — не диск целиком (нужен /dev/sdX, не /dev/sdX1)" >&2; exit 1; }
-[ "$(lsblk -dno RM "$DEV" | tr -d ' ')" = 1 ] || { echo "$DEV не съёмный (RM=0), отказываюсь" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
+[ -b "$DEV" ] || { echo "$DEV is not a block device" >&2; exit 1; }
+[ "$(lsblk -dno TYPE "$DEV")" = disk ] || { echo "$DEV is not a whole disk (use /dev/sdX, not /dev/sdX1)" >&2; exit 1; }
+[ "$(lsblk -dno RM "$DEV" | tr -d ' ')" = 1 ] || { echo "$DEV is not removable (RM=0), refusing" >&2; exit 1; }
 SIZE=$(lsblk -dbno SIZE "$DEV")
-[ "$SIZE" -le $((512 * 1000 * 1000 * 1000)) ] || { echo "$DEV больше 512 ГБ, отказываюсь" >&2; exit 1; }
+[ "$SIZE" -le $((512 * 1000 * 1000 * 1000)) ] || { echo "$DEV is larger than 512 GB, refusing" >&2; exit 1; }
 for p in $(lsblk -lno MOUNTPOINT "$DEV"); do
-    case "$p" in /|/boot|/home*|/usr*|/var*) echo "на $DEV смонтирован $p, отказываюсь" >&2; exit 1 ;; esac
+    case "$p" in /|/boot|/home*|/usr*|/var*) echo "$DEV is mounted on $p, refusing" >&2; exit 1 ;; esac
 done
 
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
@@ -46,9 +46,9 @@ P1=${DEV}1 P2=${DEV}2
 case "$DEV" in *[0-9]) P1=${DEV}p1 P2=${DEV}p2 ;; esac      # mmcblk0 → mmcblk0p1
 
 lsblk -o NAME,SIZE,MODEL,TRAN,RM,FSTYPE,LABEL,MOUNTPOINT "$DEV"
-printf '\nВСЁ на %s будет стёрто (бэкап p1 — в custom/app/out/sd_backup/). Набери yes: ' "$DEV"
+printf '\nEVERYTHING on %s will be erased (p1 backup goes to custom/app/out/sd_backup/). Type yes: ' "$DEV"
 read -r ans
-[ "$ans" = yes ] || { echo "отменено"; exit 1; }
+[ "$ans" = yes ] || { echo "cancelled"; exit 1; }
 
 MNT=$(mktemp -d)
 trap 'umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
@@ -60,7 +60,7 @@ for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do umount "$p" 2>/dev/null || 
 BK=
 if [ -n "${RESTORE:-}" ]; then
     BK=$(cd "$RESTORE" && pwd)
-    echo "бэкап не снимаем, берём $BK"
+    echo "not making a backup, using $BK"
 elif [ -b "$P1" ] && [ "$(lsblk -no FSTYPE "$P1")" = vfat ]; then
     BK=$PROJ/custom/app/out/sd_backup/$(date +%Y%m%d_%H%M%S)
     mkdir -p "$BK"
@@ -68,9 +68,9 @@ elif [ -b "$P1" ] && [ "$(lsblk -no FSTYPE "$P1")" = vfat ]; then
     cp -a "$MNT"/. "$BK"/
     umount "$MNT"
     chown -R "$OWNER" "$PROJ/custom/app/out/sd_backup"
-    echo "бэкап p1: $BK ($(du -sh "$BK" | cut -f1))"
+    echo "p1 backup: $BK ($(du -sh "$BK" | cut -f1))"
 else
-    echo "FAT-раздела 1 нет, бэкап пропущен"
+    echo "no FAT partition 1, backup skipped"
 fi
 
 # ---------- 2. partitioning ----------
@@ -82,13 +82,13 @@ wipefs -aq "$DEV"
 printf 'label: dos\nstart=32MiB, size=1GiB, type=c\nstart=1088MiB, type=c\n' | sfdisk -q "$DEV"
 udevadm settle
 sleep 1
-[ -b "$P1" ] && [ -b "$P2" ] || { echo "после разметки нет $P1/$P2" >&2; exit 1; }
+[ -b "$P1" ] && [ -b "$P2" ] || { echo "no $P1/$P2 after partitioning" >&2; exit 1; }
 s1=$(cat "/sys/class/block/$(basename "$P1")/start") n1=$(cat "/sys/class/block/$(basename "$P1")/size")
 s2=$(cat "/sys/class/block/$(basename "$P2")/start")
-[ "$s2" -ge $((s1 + n1)) ] || { echo "p2 (с сектора $s2) перекрывает p1 ($s1 + $n1), стоп" >&2; exit 1; }
+[ "$s2" -ge $((s1 + n1)) ] || { echo "p2 (from sector $s2) overlaps p1 ($s1 + $n1), stopping" >&2; exit 1; }
 mkfs.vfat -F 32 -n CAMSYS "$P1" > /dev/null
 mkfs.vfat -F 32 -s 64 -n CAMREC "$P2" > /dev/null      # 32 KiB cluster: large video files
-echo "размечено:"; lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
+echo "partitioned:"; lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
 
 # ---------- 3. system on p1 ----------
 # The layout is assembled by deploy.sh --local — the same code as for a normal upload,
@@ -106,8 +106,8 @@ else
 fi
 chown -R "$OWNER" "$MNT" 2>/dev/null || true
 sync
-echo "на p1:"; ls -la "$MNT" "$MNT/custom"
+echo "on p1:"; ls -la "$MNT" "$MNT/custom"
 umount "$MNT"
 echo
-echo "готово. Дальше: вынуть карту, вставить в камеру, перезагрузить."
-echo "Раздел записей ($P2, CAMREC) камера смонтирует сама — local_late в start.local.sh."
+echo "done. Next: remove the card, insert it into the camera, reboot."
+echo "The camera mounts the recordings partition ($P2, CAMREC) itself: local_late in start.local.sh."

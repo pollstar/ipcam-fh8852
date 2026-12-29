@@ -51,16 +51,16 @@ if ! grep -q " $SD_MNT " /proc/mounts; then
     n=0
     while [ ! -b $SD_DEV ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
     if [ ! -b $SD_DEV ]; then
-        say "нет $SD_DEV, своё окружение не стартует (сток продолжается)"
+        say "no $SD_DEV, own environment not started (stock continues)"
         exit 0
     fi
     mkdir -p $SD_MNT
     # noatime: the card is slow as it is, and writes go on all the time.
     if ! mount -t vfat -o noatime,nodiratime $SD_DEV $SD_MNT 2>/dev/null; then
-        say "mount $SD_DEV на $SD_MNT не удался, своё окружение не стартует"
+        say "mount $SD_DEV on $SD_MNT failed, own environment not started"
         exit 0
     fi
-    say "$SD_DEV смонтирован на $SD_MNT"
+    say "$SD_DEV mounted on $SD_MNT"
 fi
 
 CUSTOM=$SD_MNT/$CUSTOM_DIR
@@ -69,19 +69,19 @@ CUSTOM=$SD_MNT/$CUSTOM_DIR
 # A flag file next to our own stuff: no need to remove the card, the own environment does not start.
 # Created from a PC (with the card removed) or over telnet: touch /mnt/sdcard/custom/disable
 if [ -f $CUSTOM/disable ]; then
-    say "есть $CUSTOM/disable — своё окружение выключено"
+    say "$CUSTOM/disable exists: own environment is disabled"
     exit 0
 fi
 
 if [ ! -f $CUSTOM/start.sh ]; then
-    say "нет $CUSTOM/start.sh — нечего запускать (залейте custom/tools/deploy.sh)"
+    say "no $CUSTOM/start.sh, nothing to start (upload with custom/tools/deploy.sh)"
     exit 0
 fi
 
 # ---------- start ----------
 # In the background with redirection: run.sh must not wait for us, and the hook's stdout goes nowhere.
 # start.sh itself duplicates its lines to /dev/console.
-say "запускаю $CUSTOM/start.sh, лог $LOG"
+say "starting $CUSTOM/start.sh, log $LOG"
 sh $CUSTOM/start.sh >> $LOG 2>&1 &
 
 exit 0

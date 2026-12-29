@@ -44,7 +44,7 @@ FN = {  # name: (init, run)
 def load_profile(path):
     d = open(path, 'rb').read()
     if len(d) != IQ_SIZE:
-        sys.exit('%s: размер %d, ожидалось %d' % (path, len(d), IQ_SIZE))
+        sys.exit('%s: size %d, expected %d' % (path, len(d), IQ_SIZE))
     return bytes(b ^ KEY[i % 16] for i, b in enumerate(d))
 
 def plt_names(listing):
@@ -103,7 +103,7 @@ class Emu:
 
     def on_bad(self, u, acc, addr, size, val, _):
         pc = u.reg_read(UC_ARM_REG_PC)
-        print('!! %s: обращение к 0x%08x (pc 0x%x)' % (self.cur, addr, pc), file=sys.stderr)
+        print('!! %s: access to 0x%08x (pc 0x%x)' % (self.cur, addr, pc), file=sys.stderr)
         return False
 
     def on_plt(self, u, addr, size, _):
@@ -124,7 +124,7 @@ class Emu:
         else:
             if name not in self.unknown:
                 self.unknown.add(name)
-                print('?? %s: вызов %s не эмулируется' % (self.cur, name), file=sys.stderr)
+                print('?? %s: call to %s is not emulated' % (self.cur, name), file=sys.stderr)
         u.reg_write(UC_ARM_REG_R0, ret)
         u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
 
@@ -137,7 +137,7 @@ class Emu:
         u.reg_write(UC_ARM_REG_LR, RET)
         u.emu_start(addr, RET, count=20000000)
         if u.reg_read(UC_ARM_REG_PC) != RET:
-            sys.exit('%s: не вернулась (pc 0x%x)' % (name, u.reg_read(UC_ARM_REG_PC)))
+            sys.exit('%s: did not return (pc 0x%x)' % (name, u.reg_read(UC_ARM_REG_PC)))
         return u.reg_read(UC_ARM_REG_R0)
 
     def w32(self, off, v): self.u.mem_write(ISP_CORE + off, struct.pack('<I', v))
@@ -228,7 +228,7 @@ def gen_set(a, name, path, live):
              (p, len(static), p, p, len(bygain), p, p, len(byboth)))
     w.append('};')
     w.append('')
-    print('%s: постоянных %d, по усилению %d, по усилению и выдержке %d (%s)' %
+    print('%s: %d constant, %d by gain, %d by gain and exposure (%s)' %
           (name, len(static), len(bygain), len(byboth), ' '.join('%x' % r for r in byboth)))
     return w, {r: [val(INTTS[-1], g, r) for g in GAINS] for r in regs}
 
@@ -239,7 +239,7 @@ if __name__ == '__main__':
     ap.add_argument('--listing', default='custom/app/doc/disasm/ipcam-stock.txt')
     ap.add_argument('--sensor-dir', default='dump/appfs/sensor')
     ap.add_argument('--live', default='custom/app/doc/disasm/isp_live_regs.txt',
-                    help='срез регистров ispdump с нашего потока (затравка)')
+                    help='ispdump register snapshot from our stream (seed)')
     ap.add_argument('--out', default='custom/app/src/plat/isp_nr_stock.h')
     a = ap.parse_args()
     live = read_live(a.live)
@@ -281,9 +281,9 @@ if __name__ == '__main__':
         w += ws
     w.append('#endif')
     open(a.out, 'w').write('\n'.join(w) + '\n')
-    print('день против ночи (выдержка %d, по усилениям):' % INTTS[-1])
+    print('day versus night (exposure %d, by gain):' % INTTS[-1])
     for r in sorted(set(vals['day']) | set(vals['night'])):
         d, n = vals['day'].get(r), vals['night'].get(r)
         if d != n:
-            print('  %04x день  %s' % (r, ' '.join('%08x' % x for x in d[::2]) if d else '-'))
-            print('       ночь  %s' % (' '.join('%08x' % x for x in n[::2]) if n else '-'))
+            print('  %04x day   %s' % (r, ' '.join('%08x' % x for x in d[::2]) if d else '-'))
+            print('       night %s' % (' '.join('%08x' % x for x in n[::2]) if n else '-'))

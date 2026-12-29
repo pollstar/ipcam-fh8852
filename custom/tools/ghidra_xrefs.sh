@@ -13,11 +13,11 @@
 set -eu
 
 GHIDRA=${GHIDRA:-/opt/ghidra_11.3.1_PUBLIC}
-BIN=${1:?нужен путь к бинарнику}
+BIN=${1:?path to the binary is required}
 shift
 
 [ -x "$GHIDRA/support/analyzeHeadless" ] || {
-	echo "нет $GHIDRA/support/analyzeHeadless; задайте GHIDRA=" >&2
+	echo "no $GHIDRA/support/analyzeHeadless; set GHIDRA=" >&2
 	exit 1
 }
 
@@ -28,4 +28,4 @@ trap 'rm -rf "$PROJ"' EXIT
 "$GHIDRA/support/analyzeHeadless" "$PROJ" xrefs \
 	-import "$BIN" -processor ARM:LE:32:v7 \
 	-scriptPath "$TOOLS" -postScript Xrefs.java "$@" \
-	2>&1 | grep -E "СТРОКА|   <-|ERROR" || true
+	2>&1 | grep -E "STRING|   <-|ERROR" || true

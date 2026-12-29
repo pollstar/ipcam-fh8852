@@ -31,15 +31,15 @@ ready() {
 }
 
 if ready; then
-    echo "библиотеки SDK готовы: $DIR ($(ls "$DIR"/*.so | wc -l) шт.)"
+    echo "SDK libraries ready: $DIR ($(ls "$DIR"/*.so | wc -l) files)"
     exit 0
 fi
-[ "${1:-}" = --check ] && { echo "библиотек SDK нет или суммы не сходятся: запустите $0" >&2; exit 1; }
+[ "${1:-}" = --check ] && { echo "SDK libraries are missing or checksums do not match: run $0" >&2; exit 1; }
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-echo "== качаю библиотеки MPP из OpenIPC/firmware ($SUBDIR)"
+echo "== downloading MPP libraries from OpenIPC/firmware ($SUBDIR)"
 cd "$TMP"
 git init -q .
 git remote add origin "$REPO"
@@ -51,8 +51,8 @@ git checkout -q FETCH_HEAD
 mkdir -p "$DIR"
 cp "$TMP/$SUBDIR"/*.so "$DIR"/
 
-echo "== сверяю контрольные суммы"
+echo "== verifying checksums"
 cd "$DIR"
 sha256sum -c "$SUMS"
 
-echo "готово: $DIR"
+echo "done: $DIR"

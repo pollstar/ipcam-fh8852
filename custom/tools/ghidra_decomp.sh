@@ -11,12 +11,12 @@
 set -eu
 
 GHIDRA=${GHIDRA:-/opt/ghidra_11.3.1_PUBLIC}
-BIN=${1:?нужен путь к бинарнику}
-OUT=${2:?нужен путь к выходному .c}
+BIN=${1:?path to the binary is required}
+OUT=${2:?path to the output .c is required}
 shift 2
 
 [ -x "$GHIDRA/support/analyzeHeadless" ] || {
-	echo "нет $GHIDRA/support/analyzeHeadless; задайте GHIDRA=" >&2
+	echo "no $GHIDRA/support/analyzeHeadless; set GHIDRA=" >&2
 	exit 1
 }
 
@@ -27,6 +27,6 @@ trap 'rm -rf "$PROJ"' EXIT
 "$GHIDRA/support/analyzeHeadless" "$PROJ" decomp \
 	-import "$BIN" -processor ARM:LE:32:v7 \
 	-scriptPath "$TOOLS" -postScript Decomp.java "$OUT" "$@" \
-	2>&1 | grep -E "готово функций|ERROR|не удалось" || true
+	2>&1 | grep -E "functions done|ERROR|failed:" || true
 
-echo "готово: $OUT"
+echo "done: $OUT"

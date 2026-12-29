@@ -107,7 +107,7 @@ do_start() {
     # The driver usually accepts MAC and MTU only on a downed interface (MTU on an up one — EBUSY);
     # the link then takes 2–3 s to come up, so we bring it down only if something changes.
     if ! echo "$mac" | grep -qiE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'; then
-        log "$IF: нет годного MAC в net.conf и config/mac.conf ('$mac'), оставляю случайный $cur"
+        log "$IF: no valid MAC in net.conf and config/mac.conf ('$mac'), keeping the random $cur"
         mac=$cur
     fi
     mac=$(echo "$mac" | tr A-F a-f)

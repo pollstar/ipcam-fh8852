@@ -22,12 +22,12 @@ public class Xrefs extends GhidraScript {
 					hit = true;
 			if (!hit)
 				continue;
-			println("СТРОКА " + d.getAddress() + " = " + s);
+			println("STRING " + d.getAddress() + " = " + s);
 			for (Reference r : getReferencesTo(d.getAddress())) {
 				Address from = r.getFromAddress();
 				Function f = getFunctionContaining(from);
 				println("   <- " + from + "  " +
-					(f == null ? "(вне функции)" : f.getName()));
+					(f == null ? "(outside a function)" : f.getName()));
 			}
 		}
 	}

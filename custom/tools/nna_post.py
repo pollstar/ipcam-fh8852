@@ -118,8 +118,8 @@ def main():
         frame(a[1]).save(a[2])
     elif len(a) >= 5 and a[0] == 'show':
         boxes, raw, stat = decode(open(a[1], 'rb').read(), open(a[3], 'rb').read(), float(a[5]) if len(a) > 5 else .5)
-        print('лучшая уверенность по якорям:', ', '.join(stat))
-        print('рамок до NMS %d, после %d' % (raw, len(boxes)))
+        print('best confidence per anchor:', ', '.join(stat))
+        print('boxes before NMS %d, after %d' % (raw, len(boxes)))
         im = frame(a[2])
         g = ImageDraw.Draw(im)
         for s, x0, y0, x1, y1 in boxes:

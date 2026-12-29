@@ -107,9 +107,9 @@ drv_on() {
     done
     [ -d /sys/class/net/$IF ] && { mkdir -p $W; cat /sys/class/net/$IF/address > $W/mac; return 0; }
     if loaded; then
-        log "$MOD загружен, но интерфейса $IF нет"
+        log "$MOD is loaded but there is no interface $IF"
     else
-        log "$MOD не загружен (нет $CUSTOM/wifi/$MOD.ko?); Wi-Fi недоступен"
+        log "$MOD is not loaded (no $CUSTOM/wifi/$MOD.ko?); Wi-Fi unavailable"
     fi
     return 1
 }
@@ -130,7 +130,7 @@ net_block() {   # net_block <ssid> <psk|password|empty> <priority>
     # are accepted, 33 rejected. For Cyrillic that is only 16 letters (UTF-8, 2 bytes per letter),
     # so we skip such a network and say so explicitly, and bring up the others.
     if [ "$(printf '%s' "$1" | wc -c)" -gt 32 ]; then
-        log "сеть '$1' пропущена: SSID длиннее 32 байт ($(printf '%s' "$1" | wc -c)); wpa_supplicant такую не примет"
+        log "network '$1' skipped: SSID is longer than 32 bytes ($(printf '%s' "$1" | wc -c)); wpa_supplicant would reject it"
         return 0
     fi
     echo "network={"
@@ -168,15 +168,15 @@ sta_start() {
     # Connection events: after a network change — DHCP again (event.sh).
     cat > $W/event.sh <<'EOF'
 #!/tmp/bin/sh
-# wpa_cli -a: $1 — интерфейс, $2 — CONNECTED | DISCONNECTED
-# PATH достаётся от wifi.sh: в нём каталог с wpa_cli. Без него SSID не читается — в логе было
-# "connected to ''", а смена сети не сбрасывала аренду DHCP. Проверено на камере.
+# wpa_cli -a: $1 is the interface, $2 is CONNECTED | DISCONNECTED
+# PATH is inherited from wifi.sh and has the wpa_cli directory. Without it the SSID is not read: the log said
+# "connected to ''", and changing networks did not drop the DHCP lease. Verified on the camera.
 case "$2" in
 CONNECTED)
     ssid=$(wpa_cli -p /tmp/wifi/ctl -i "$1" status | sed -n 's/^ssid=//p')
     logger -t wifi "$1 connected to '$ssid' ($WPA_ID_STR)"
     p=$(cat /tmp/udhcpc.$1.pid 2>/dev/null) || exit 0
-    # Та же сеть — продлить аренду; другая — отпустить адрес и получить новый.
+    # Same network: renew the lease; another one: release the address and get a new one.
     [ "$ssid" = "$(cat /tmp/wifi/last_ssid 2>/dev/null)" ] || kill -USR2 "$p" 2>/dev/null
     kill -USR1 "$p" 2>/dev/null
     echo "$ssid" > /tmp/wifi/last_ssid
@@ -216,12 +216,12 @@ ap_start() {
     # The same limits as for the client, but hostapd at least writes about them to its log:
     # SSID up to 32 bytes, WPA2 password 8..63 characters. We check ourselves so that the reason is in syslog.
     if [ "$(printf '%s' "$WIFI_AP_SSID" | wc -c)" -gt 32 ]; then
-        log "ap: WIFI_AP_SSID длиннее 32 байт — точка доступа не поднимется"
+        log "ap: WIFI_AP_SSID is longer than 32 bytes, the access point will not start"
         return 1
     fi
     case "$(printf '%s' "$WIFI_AP_PASS" | wc -c)" in
         8|9|1[0-9]|2[0-9]|3[0-9]|4[0-9]|5[0-9]|6[0-3]) ;;
-        *) log "ap: WIFI_AP_PASS должен быть 8..63 символа (сейчас $(printf '%s' "$WIFI_AP_PASS" | wc -c)) — точка доступа не поднимется"; return 1 ;;
+        *) log "ap: WIFI_AP_PASS must be 8..63 characters (now $(printf '%s' "$WIFI_AP_PASS" | wc -c)), the access point will not start"; return 1 ;;
     esac
     {
         echo "interface=$IF"
@@ -303,20 +303,20 @@ setup_creds() {     # access point password, if there is none, and a note in the
     if [ "$(printf '%s' "$WIFI_AP_PASS" | wc -c)" -lt 8 ]; then
         WIFI_AP_PASS=$(tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 10)
         { [ -f $n ] && tr -d '\r' < $n | grep -v '^WIFI_AP_PASS='; echo "WIFI_AP_PASS='$WIFI_AP_PASS'"; } > $n.new \
-            && mv -f $n.new $n && sync || log "setup: пароль точки доступа не записан в $n"
+            && mv -f $n.new $n && sync || log "setup: access point password not saved to $n"
     fi
     cat > $W/setup.txt <<EOF
-Настройка Wi-Fi камеры с телефона
+Setting up the camera Wi-Fi from a phone
 
-1. Включите камеру без сетевого кабеля и подождите: ${WIFI_WAIT} с, а если сеть уже была задана — до $(((WIFI_WAIT + SETUP_WAIT + 59) / 60)) мин.
-2. Подключите телефон к сети Wi-Fi: $WIFI_AP_SSID
-   Пароль: $WIFI_AP_PASS
-   Телефон спросит, остаться ли в сети без интернета, — ответьте «да». Не спросил и страница не
-   открывается — выключите на время мобильный интернет.
-3. Откройте $(setup_url) (логин admin, пароль — как для SSH).
-4. Найдите свою сеть, введите её пароль и нажмите «Применить».
+1. Power on the camera without a network cable and wait ${WIFI_WAIT} s, or, if a network was already set, up to $(((WIFI_WAIT + SETUP_WAIT + 59) / 60)) min.
+2. Connect the phone to the Wi-Fi network: $WIFI_AP_SSID
+   Password: $WIFI_AP_PASS
+   If the phone asks whether to stay on a network without internet, answer yes. If it does not ask and the page does
+   not open, turn off mobile data for a while.
+3. Open $(setup_url) (login admin, same password as for SSH).
+4. Find your network, enter its password and press Apply.
 EOF
-    cmp -s $W/setup.txt $f || { cp $W/setup.txt $f && sync; } || log "setup: нет записи в $f"
+    cmp -s $W/setup.txt $f || { cp $W/setup.txt $f && sync; } || log "setup: cannot write $f"
 }
 
 setup_on() {
@@ -324,7 +324,7 @@ setup_on() {
     drv_on && ap_start || return 1
     touch $W/setup
     echo "ap $(up)" > $W/radio
-    log "setup: точка доступа '$WIFI_AP_SSID', страница $(setup_url)"
+    log "setup: access point '$WIFI_AP_SSID', page $(setup_url)"
 }
 
 # ---------- turn the radio on/off ----------
@@ -396,7 +396,7 @@ watch_loop() {
             elif [ -f $W/setup ]; then
                 if [ $WIFI_MODE = sta ] && [ -n "$WIFI_SSID$WIFI_SSID2$WIFI_SSID3" ] \
                     && [ $((t - since)) -ge $SETUP_TRY ] && [ -z "$(ap_clients)" ]; then
-                    log "setup: к точке никто не подключён, пробую сохранённую сеть"
+                    log "setup: nobody is connected to the access point, trying the saved network"
                     radio_off
                     radio_on
                     lost=0
@@ -405,7 +405,7 @@ watch_loop() {
                 if sta_ok; then lost=0
                 elif [ $lost = 0 ]; then lost=$t
                 elif [ $((t - lost)) -ge $SETUP_WAIT ]; then
-                    log "setup: сеть не подключается ${SETUP_WAIT} с"
+                    log "setup: network has not connected for ${SETUP_WAIT} s"
                     setup_on
                     lost=0
                 fi
@@ -442,7 +442,7 @@ do_start() {
     # No module — no radio either. We do not wait for wlan0 itself here: in backup mode it is not needed at once,
     # and in permanent mode drv_on will wait for it.
     if ! loaded; then
-        log "модуль $MOD не загружен (нет $CUSTOM/wifi/$MOD.ko?); Wi-Fi недоступен"
+        log "module $MOD is not loaded (no $CUSTOM/wifi/$MOD.ko?); Wi-Fi unavailable"
         return 1
     fi
     local rc=0
@@ -453,7 +453,7 @@ do_start() {
         setsid sh "$SVC/wifi.sh" watch < /dev/null > /dev/null 2>&1 &
     fi
     if [ $WIFI_MODE = off ]; then
-        log "Wi-Fi не настроен: без кабеля через ${WIFI_WAIT} с — точка доступа '$WIFI_AP_SSID'"
+        log "Wi-Fi is not configured: without a cable, in ${WIFI_WAIT} s, access point '$WIFI_AP_SSID'"
     elif [ $WIFI_BACKUP = 1 ]; then
         log "Wi-Fi $WIFI_MODE as backup: on after ${WIFI_WAIT} s without eth0"
     fi

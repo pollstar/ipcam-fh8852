@@ -12,9 +12,9 @@ mkdir -p "$DL"
 while read -r sha name url; do
     [ -n "$sha" ] || continue
     [ -f "$DL/$name" ] && continue          # the build itself will check the sum
-    echo "качаю $name"
+    echo "downloading $name"
     curl -fsSL --retry 2 -o "$DL/$name.part" "$url"
-    echo "$sha  $DL/$name.part" | sha256sum -c --quiet || { echo "$name: не та контрольная сумма" >&2; exit 1; }
+    echo "$sha  $DL/$name.part" | sha256sum -c --quiet || { echo "$name: wrong checksum" >&2; exit 1; }
     mv "$DL/$name.part" "$DL/$name"
 done <<LIST
 ae73241f9cc4ab740d60737c0438d62a7635af3822de5d84acf275793de42029 live.2021.05.03.tar.gz http://sources.buildroot.net/live555/live.2021.05.03.tar.gz
@@ -25,4 +25,4 @@ b66682e8d66cd86cabe209aba6f395936817656c9a3078df7f33ee6922d5eb38 jsonpath-b90342
 024d302a3aadcbf9f78735320a6d5aedf8b77876c8ac8bbb95081ca55054c7eb json-c-0.17.tar.gz https://github.com/json-c/json-c/archive/refs/tags/json-c-0.17-20230812.tar.gz
 ba9c06eecb95aac050140719635073bd997d10d9c111df12f1e787b2940419dd libubox-a396f38.tar.gz https://github.com/openwrt/libubox/archive/a396f38a8568a1d670c240465cd8d24fdfdf6463.tar.gz
 LIST
-echo "готово: $DL"
+echo "done: $DL"

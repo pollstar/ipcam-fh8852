@@ -23,12 +23,12 @@ IMAGE=${IMAGE:-openipc-build:24.04}
 CORE=${CORE:-$PROJ/core}
 DL=${DL:-$PROJ/../openipc_v851se/sdk/dl}
 
-[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
+[ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
 
 if [ "${1:-}" != "--inner" ]; then
     sh "$PROJ/custom/tools/get_toolchain.sh" --check
     docker image inspect "$IMAGE" > /dev/null 2>&1 \
-        || { echo "нет образа $IMAGE: соберите его через openipc_v851se/firmware/build.sh" >&2; exit 1; }
+        || { echo "no image $IMAGE: build it with openipc_v851se/firmware/build.sh" >&2; exit 1; }
     exec docker run --rm --network none \
         --user "$(id -u):$(id -g)" -e HOME="$HOME" -e CORE="$CORE" -e DL="$DL" \
         -v "$HOME:$HOME" -w "$APP" \

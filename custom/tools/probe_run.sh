@@ -38,8 +38,8 @@ SDK=$PROJ/toolchain/arm-openipc-linux-musleabi_sdk-buildroot
 SYSROOT=$SDK/arm-openipc-linux-musleabi/sysroot
 READELF=$SDK/bin/arm-openipc-linux-musleabi-readelf
 
-[ -f "$BIN" ] || { echo "нет $BIN: соберите custom/tools/build.sh $PROBE" >&2; exit 1; }
-[ -f "$LIB/libdsp.so" ] || { echo "нет библиотек SDK: custom/tools/get_sdk_libs.sh" >&2; exit 1; }
+[ -f "$BIN" ] || { echo "no $BIN: build with custom/tools/build.sh $PROBE" >&2; exit 1; }
+[ -f "$LIB/libdsp.so" ] || { echo "no SDK libraries: run custom/tools/get_sdk_libs.sh" >&2; exit 1; }
 
 # What exactly this binary requires. The toolchain readelf does not run on the host
 # (GLIBC 2.38 is needed), so we call it in the same container as the build.
@@ -49,9 +49,9 @@ NEEDED=$(docker run --rm --user "$(id -u):$(id -g)" -e HOME="$HOME" \
             "$READELF" -dW "$BIN" \
          | sed -n 's/.*NEEDED.*\[\(lib[^]]*\.so\)\].*/\1/p')
 
-echo "== пробник $PROBE, библиотеки: $(echo "$NEEDED" | tr '\n' ' ')"
+echo "== probe $PROBE, libraries: $(echo "$NEEDED" | tr '\n' ' ')"
 
-echo "== заливаю на $HOST:$DIR"
+echo "== uploading to $HOST:$DIR"
 ssh "$HOST" "mkdir -p $DIR/lib"
 
 # libc.so is our own (musl from the toolchain), the rest is from sdk/lib.
@@ -61,13 +61,13 @@ for so in $NEEDED; do
     elif [ -f "$LIB/$so" ]; then
         scp -q "$LIB/$so" "$HOST:$DIR/lib/"
     else
-        echo "не нашлось $so ни в $LIB, ни в sysroot" >&2
+        echo "$so found neither in $LIB nor in the sysroot" >&2
         exit 1
     fi
 done
 scp -q "$BIN" "$HOST:$DIR/"
 
-echo "== запускаю"
+echo "== running"
 # Environment variables for the probe: ssh runs the command directly and does not pass on its own
 # environment. We explicitly forward those needed for debugging (ISP_SHIM_VERBOSE etc.).
 ENVS=

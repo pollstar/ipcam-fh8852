@@ -26,22 +26,22 @@ GCC=$SDK/bin/arm-openipc-linux-musleabi-gcc
 ready() { [ -x "$GCC" ] && [ "$(cat "$SDK/share/buildroot/sdk-location" 2>/dev/null)" = "$SDK" ]; }
 
 if ready; then
-    echo "тулчейн готов: $GCC"
+    echo "toolchain ready: $GCC"
     [ "${1:-}" = --check ] && exit 0
     exit 0
 fi
-[ "${1:-}" = --check ] && { echo "тулчейна нет или он не настроен: запустите $0" >&2; exit 1; }
+[ "${1:-}" = --check ] && { echo "toolchain is missing or not set up: run $0" >&2; exit 1; }
 
 mkdir -p "$DIR"
 if [ ! -f "$TGZ" ]; then
-    echo "== качаю тулчейн (97 МБ)"
+    echo "== downloading the toolchain (97 MB)"
     curl -fL --progress-bar -o "$TGZ.part" "$URL"
     mv "$TGZ.part" "$TGZ"
 fi
-echo "$SHA  $TGZ" | sha256sum -c --quiet || { echo "$TGZ: не тот sha256" >&2; exit 1; }
+echo "$SHA  $TGZ" | sha256sum -c --quiet || { echo "$TGZ: wrong sha256" >&2; exit 1; }
 
 if [ ! -d "$SDK" ]; then
-    echo "== распаковываю (станет ~300 МБ)"
+    echo "== unpacking (will take ~300 MB)"
     tar -xzf "$TGZ" -C "$DIR"
 fi
 
@@ -49,6 +49,6 @@ fi
 echo "== relocate-sdk.sh"
 (cd "$SDK" && sh relocate-sdk.sh > /dev/null)
 
-ready || { echo "тулчейн распакован, но не настроен: проверьте $SDK" >&2; exit 1; }
-echo "готово: $GCC"
-echo "собирать: custom/tools/build.sh"
+ready || { echo "toolchain is unpacked but not set up: check $SDK" >&2; exit 1; }
+echo "done: $GCC"
+echo "to build: custom/tools/build.sh"

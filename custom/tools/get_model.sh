@@ -12,7 +12,7 @@ PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 SRC=$PROJ/dump/appfs/model/persondet.nbg
 DST=$PROJ/custom/app/out/sd/custom/app/models
 
-[ -f "$SRC" ] || { echo "нет $SRC: распакуйте appfs из дампа (ROADMAP, этап 1)" >&2; exit 1; }
+[ -f "$SRC" ] || { echo "no $SRC: unpack appfs from the dump (ROADMAP, stage 1)" >&2; exit 1; }
 mkdir -p "$DST"
 cp "$SRC" "$DST/"
 ls -l "$DST"

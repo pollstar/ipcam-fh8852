@@ -8,7 +8,7 @@
 echo 4 4 1 7 > /proc/sys/kernel/printk
 
 echo ""
-echo "### ST426 OWN rcS (карта -> свое) marker=ST426_OURS ###"
+echo "### ST426 OWN rcS (card -> own) marker=ST426_OURS ###"
 echo ""
 
 # Stock S-scripts: /dev (udev), lo. We do NOT mount appfs, do NOT run run.sh.

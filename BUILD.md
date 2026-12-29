@@ -329,15 +329,13 @@ on the card:
 
 ## 14. Common errors
 
-The scripts print their messages in Russian for now, so they are quoted as is, with a translation.
-
 | Message or symptom | Cause |
 |---|---|
 | `GLIBC_2.34 not found` | the compiler was run on the host; build via `custom/tools/build.sh` |
-| `нет образа openipc-build:24.04` (no image) | build the image, section 4 |
-| `не найден ipcam-core` (not found) | `git submodule update --init core` or set `CORE=<path>` |
-| `не найден openipc_v851se` (not found) | the neighbouring directory from section 4 is missing; for another location use `V851=<path>` |
-| `нет live555 в …`, `нет mbedTLS и libsrtp в …` (missing) | `build_live555.sh`, `build_webrtc.sh` have not been run |
+| `no image openipc-build:24.04` | build the image, section 4 |
+| `ipcam-core not found` | `git submodule update --init core` or set `CORE=<path>` |
+| `openipc_v851se not found` | the neighbouring directory from section 4 is missing; for another location use `V851=<path>` |
+| `no live555 in …`, `no mbedTLS and libsrtp in …` | `build_live555.sh`, `build_webrtc.sh` have not been run |
 | `uses VFP register arguments` | a hard-float library got into `vrec` |
-| `нет bin/jsonfilter в источниках` (missing from the sources) | `build_jsonfilter.sh` has not been run |
+| `no bin/jsonfilter in the sources` | `build_jsonfilter.sh` has not been run |
 | After booting from a new card SSH is silent for about 2 minutes | normal only the first time: the kernel is gathering entropy |

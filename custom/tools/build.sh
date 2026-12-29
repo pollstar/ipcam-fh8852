@@ -19,9 +19,9 @@ IMAGE=${IMAGE:-openipc-build:24.04}
 CORE=${CORE:-$PROJ/core}
 
 sh "$PROJ/custom/tools/get_toolchain.sh" --check
-[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
+[ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
 docker image inspect "$IMAGE" > /dev/null 2>&1 \
-    || { echo "нет образа $IMAGE: соберите его через openipc_v851se/firmware/build.sh" >&2; exit 1; }
+    || { echo "no image $IMAGE: build it with openipc_v851se/firmware/build.sh" >&2; exit 1; }
 
 # $HOME is mounted at the same path and as the same user — as in build_static.sh of v851se:
 # the paths in the Makefile are absolute, otherwise gcc and make would disagree on directory names.

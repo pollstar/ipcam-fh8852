@@ -15,7 +15,7 @@ LANG_DIR=${1:-en}
 SRC=$PROJ/dump/appfs/voice/$LANG_DIR
 DST=$PROJ/custom/app/out/sd/custom/voice
 
-[ -d "$SRC" ] || { echo "нет $SRC: распакуйте appfs из дампа (ROADMAP, этап 1)" >&2; exit 1; }
+[ -d "$SRC" ] || { echo "no $SRC: unpack appfs from the dump (ROADMAP, stage 1)" >&2; exit 1; }
 rm -rf "$DST"
 mkdir -p "$DST"
 for f in "$SRC"/*; do
@@ -23,4 +23,4 @@ for f in "$SRC"/*; do
     cp "$f" "$DST/$(basename "$f").g711a"
 done
 ls -l "$DST"
-echo "готово: $DST ($LANG_DIR)"
+echo "done: $DST ($LANG_DIR)"

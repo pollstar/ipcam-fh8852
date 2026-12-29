@@ -43,7 +43,7 @@ def parse_geometry(name, comment):
     if m:
         h, fps = int(m.group(1)), int(m.group(2))
         return h * 16 // 9, h, fps
-    raise SystemExit(f"не разобрать геометрию режима {name!r} (комментарий: {comment!r})")
+    raise SystemExit(f"cannot parse the geometry of mode {name!r} (comment: {comment!r})")
 
 
 def parse_vts(comment):
@@ -76,11 +76,11 @@ def parse(text):
         m = re.match(r"^(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s*(?:#\s*(.*))?$", line.strip())
         if m:
             if cur is None:
-                raise SystemExit(f"регистр вне режима: {line!r}")
+                raise SystemExit(f"register outside a mode: {line!r}")
             cur[2].append((int(m.group(1), 16), int(m.group(2), 16),
                            (m.group(3) or "").strip()))
     if not modes:
-        raise SystemExit(f"в {SRC} не нашлось ни одного режима")
+        raise SystemExit(f"no modes found in {SRC}")
     return modes
 
 
@@ -142,13 +142,13 @@ def render(modes):
         hts = parse_hts(comment)
         if not vts or not hts:
             raise SystemExit(
-                f"у режима {name} в комментарии нет VTS или «field2»: "
-                f"ISP_VI_ATTR_S без них не заполнить")
+                f"the comment of mode {name} has no VTS or field2: "
+                f"ISP_VI_ATTR_S cannot be filled without them")
         fmt = FORMATS.get((w, h, fps))
         if fmt is None:
             raise SystemExit(
-                f"для режима {name} ({w}x{h}@{fps}) нет значения в enum FORMAT: "
-                f"добавьте его в FORMATS")
+                f"mode {name} ({w}x{h}@{fps}) has no value in enum FORMAT: "
+                f"add it to FORMATS")
         out.append(
             f'    {{ "{name}", {fmt}, {w}, {h}, {fps}, {vts}, {hts}, '
             f"cv2003_regs_{low}, "
@@ -203,16 +203,16 @@ def parse_again(text):
             continue
         parts = line.split()
         if len(parts) != 2:
-            raise SystemExit(f"не разобрать строку таблицы усиления: {line!r}")
+            raise SystemExit(f"cannot parse the gain table line: {line!r}")
         idx, val = int(parts[0]), int(parts[1], 16)
         if idx != len(vals):
             raise SystemExit(
-                f"таблица усиления идёт не подряд: ожидался индекс {len(vals)}, в файле {idx}")
+                f"gain table is not consecutive: expected index {len(vals)}, the file has {idx}")
         vals.append(val)
     if not vals:
-        raise SystemExit(f"в {AGAIN_SRC} нет ни одного значения")
+        raise SystemExit(f"no values in {AGAIN_SRC}")
     if vals != sorted(vals):
-        raise SystemExit("таблица усиления не возрастает — поиск индекса по ней сломается")
+        raise SystemExit("gain table is not increasing: index lookup would break")
     return vals
 
 
@@ -223,22 +223,22 @@ def main():
         DST: render(modes) + "\n",
         AGAIN_DST: render_again(again) + "\n",
     }
-    print(f"режимов: {len(modes)}, регистров: {sum(len(m[2]) for m in modes)}, "
-          f"записей усиления: {len(again)}", file=sys.stderr)
+    print(f"modes: {len(modes)}, registers: {sum(len(m[2]) for m in modes)}, "
+          f"gain entries: {len(again)}", file=sys.stderr)
 
     if "--check" in sys.argv:
         stale = [p for p, body in files.items()
                  if not p.exists() or p.read_text(encoding="utf-8") != body]
         if stale:
-            raise SystemExit("отстали от custom/sensor/: "
+            raise SystemExit("out of date with custom/sensor/: "
                              + ", ".join(str(p) for p in stale)
-                             + " — перегенерируйте")
-        print("заголовки актуальны", file=sys.stderr)
+                             + ": regenerate them")
+        print("headers are up to date", file=sys.stderr)
         return
 
     for path, body in files.items():
         path.write_text(body, encoding="utf-8")
-        print(f"записан {path}", file=sys.stderr)
+        print(f"written {path}", file=sys.stderr)
 
 
 if __name__ == "__main__":

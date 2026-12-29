@@ -15,33 +15,33 @@ PIDFILE=/tmp/claude-1000/s/682448787136/scratchpad/uart_log.pid
 case "${1:-}" in
 start)
 	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-		echo "уже пишется, pid $(cat "$PIDFILE"), файл $LOG"
+		echo "already recording, pid $(cat "$PIDFILE"), file $LOG"
 		exit 0
 	fi
 	stty -F "$PORT" "$BAUD" raw -echo
 	# The log is NOT overwritten: it may hold the trace of a past crash,
 	# and capturing it again costs one more power cycle. The start of a session
 	# is marked, so that it is visible where the previous recording ends.
-	printf '\n===== запись начата %s =====\n' "$(date '+%F %T')" >> "$LOG"
+	printf '\n===== recording started %s =====\n' "$(date '+%F %T')" >> "$LOG"
 	setsid sh -c "cat '$PORT' >> '$LOG'" < /dev/null > /dev/null 2>&1 &
 	echo $! > "$PIDFILE"
 	# fully detached: otherwise the calling shell waits for the streams to close
-	echo "пишу $PORT -> $LOG (pid $(cat "$PIDFILE"))"
+	echo "recording $PORT -> $LOG (pid $(cat "$PIDFILE"))"
 	;;
 stop)
 	if [ -f "$PIDFILE" ]; then
 		kill "$(cat "$PIDFILE")" 2>/dev/null || true
 		rm -f "$PIDFILE"
-		echo "запись остановлена"
+		echo "recording stopped"
 	else
-		echo "запись не велась"
+		echo "was not recording"
 	fi
 	;;
 tail)
 	tail -n "${2:-40}" "$LOG"
 	;;
 *)
-	echo "использование: $0 {start|stop|tail [строк]}" >&2
+	echo "usage: $0 {start|stop|tail [lines]}" >&2
 	exit 2
 	;;
 esac

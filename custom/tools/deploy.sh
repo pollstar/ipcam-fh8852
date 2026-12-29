@@ -21,7 +21,7 @@ set -eu
 PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
 CORE=${CORE:-$PROJ/core}
-[ -f "$CORE/mk/common.mk" ] || { echo "не найден ipcam-core в $CORE: выполните git submodule update --init core или задайте CORE=<путь>" >&2; exit 1; }
+[ -f "$CORE/mk/common.mk" ] || { echo "ipcam-core not found in $CORE: run git submodule update --init core or set CORE=<path>" >&2; exit 1; }
 
 # Source directories are merged in the order listed (later ones on top). The common part goes
 # first, the board's own on top: this way board settings override the samples, not the other way round.
@@ -40,15 +40,15 @@ cp -a "$CORE/runtime/app/run.sh" "$stage_core/app/run.sh"
 
 # --local: lay out the same tree onto a card mounted on a PC (while there is no SSH).
 if [ "${1:-}" = --local ]; then
-    [ $# -ge 2 ] || { echo "укажите каталог custom на карте: $0 --local /media/<...>/custom" >&2; exit 2; }
+    [ $# -ge 2 ] || { echo "specify the custom directory on the card: $0 --local /media/<...>/custom" >&2; exit 2; }
     dest=$2
-    [ -d "$(dirname "$dest")" ] || { echo "нет $(dirname "$dest"): карта не смонтирована?" >&2; exit 1; }
+    [ -d "$(dirname "$dest")" ] || { echo "no $(dirname "$dest"): is the card mounted?" >&2; exit 1; }
     mkdir -p "$dest"
     for d in "$stage_core" "$PROJ/custom/sd" "$APP/out/sd/custom"; do
         [ -d "$d" ] && cp -a "$d/." "$dest/"
     done
     sync
-    echo "разложено в $dest:"
+    echo "installed to $dest:"
     (cd "$dest" && find . -type f | sed 's|^\./|  |')
     exit 0
 fi

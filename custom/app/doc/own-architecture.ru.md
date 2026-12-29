@@ -72,13 +72,13 @@ core/                                 общее для всех камер (sub
 
 ```
 $ make core-info                       ST426
-плата:    st426-8m
-функции:  PTZ NPU MOTION WIFI PHOTO RTSP OSD
-общие:    vrec conf status util json pipe record mux ring store event ptz npu yolo zones photo rtsp
+board:    st426-8m
+features: PTZ NPU MOTION WIFI PHOTO RTSP OSD
+common:   vrec conf status util json pipe record mux ring store event ptz npu yolo zones photo rtsp
 
 $ make core-info BOARD_MK=.../v851se-board.mk
-функции:  PTZ ZOOM GUN NPU MOTION AUDIO SPEAKER LIGHT PHOTO RTSP WEBRTC OSD
-общие:    ... ptz zoom npu yolo light audio speaker zones photo webrtc rtsp
+features: PTZ ZOOM GUN NPU MOTION AUDIO SPEAKER LIGHT PHOTO RTSP WEBRTC OSD
+common:   ... ptz zoom npu yolo light audio speaker zones photo webrtc rtsp
 ```
 
 У ST426 при этом `NPIPES=1` и `sizeof(cfg)=1944`, у V851SE — `NPIPES=2` и `3040`: выключенная

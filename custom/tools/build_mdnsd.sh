@@ -19,7 +19,7 @@ PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
 IMAGE=${IMAGE:-openipc-build:24.04}
 V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
-[ -n "$V851" ] || { echo "не найден openipc_v851se (тулчейн): задайте V851=<путь>" >&2; exit 1; }
+[ -n "$V851" ] || { echo "openipc_v851se not found (toolchain): set V851=<path>" >&2; exit 1; }
 PATCHES=$PROJ/custom/tools/mdnsd-patches
 CROSS=arm-openipc-linux-musleabihf
 DL=$(ls -d "$V851"/firmware/output/buildroot-*/dl | head -n1)
@@ -30,7 +30,7 @@ if [ "${1:-}" != "--inner" ]; then
         mkdir -p "$DL/mdnsd"
         curl -fsSL -o "$TAR.part" "$URL" && mv "$TAR.part" "$TAR"
     fi
-    echo "$SHA  $TAR" | sha256sum -c --quiet || { echo "$TAR: не тот sha256" >&2; exit 1; }
+    echo "$SHA  $TAR" | sha256sum -c --quiet || { echo "$TAR: wrong sha256" >&2; exit 1; }
     exec docker run --rm --network none \
         --user "$(id -u):$(id -g)" -e HOME="$HOME" -e V851="$V851" \
         -v "$HOME:$HOME" -w "$APP" \
@@ -53,5 +53,5 @@ done
 make -j"$(nproc)" LDFLAGS=-all-static > /dev/null
 install -m 0755 src/mdnsd "$DEST/mdnsd"
 $CROSS-strip "$DEST/mdnsd"
-$CROSS-readelf -l "$DEST/mdnsd" | grep -q INTERP && { echo "mdnsd: динамический (есть INTERP)" >&2; exit 1; }
-echo "готово: $DEST/mdnsd, $(stat -c %s "$DEST/mdnsd") байт, static"
+$CROSS-readelf -l "$DEST/mdnsd" | grep -q INTERP && { echo "mdnsd: dynamically linked (has INTERP)" >&2; exit 1; }
+echo "done: $DEST/mdnsd, $(stat -c %s "$DEST/mdnsd") bytes, static"

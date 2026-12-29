@@ -182,11 +182,11 @@ class Emulator:
             mem = args[args.index('['):]
             m = re.match(r'\[(\w+),\s*#(-?\d+)\]$', mem) or re.match(r'\[(\w+)\]$', mem)
             if not m:
-                self.skipped.append((addr, f'str со сложной адресацией: {args}'))
+                self.skipped.append((addr, f'str with complex addressing: {args}'))
                 return
             off = int(m.group(2)) if m.lastindex and m.lastindex > 1 else 0
             if off < 0:
-                self.skipped.append((addr, f'str с отрицательным смещением: {args}'))
+                self.skipped.append((addr, f'str with a negative offset: {args}'))
                 return
             self.writes.append((off, self.get(a[0])))
         else:
@@ -229,7 +229,7 @@ def section_offset(path, addr):
         if va and va <= addr < va + size:
             best = off + (addr - va)
     if best is None:
-        sys.exit(f'адрес {addr:#x} не попал ни в одну секцию {path}')
+        sys.exit(f'address {addr:#x} is not in any section of {path}')
     return best
 
 
@@ -238,7 +238,7 @@ def gamma_table(image, path):
     slot = section_offset(path, 0x5ab000 + GAMMA_GOT_SLOT)
     addr = int.from_bytes(image[slot:slot + 4], 'little')
     if not addr:
-        sys.exit(f'.got[{GAMMA_GOT_SLOT:#x}] пуст — адрес гамма-таблицы не найден')
+        sys.exit(f'.got[{GAMMA_GOT_SLOT:#x}] is empty: gamma table address not found')
     base = section_offset(path, addr)
     rows = []
     for i in range(GAMMA_WORDS):
@@ -254,8 +254,8 @@ def gamma_table(image, path):
         samples += [word & 0xffff, word >> 16]
     bad = [i for i, (a, b) in enumerate(zip(samples, samples[1:])) if b < a]
     if bad:
-        sys.exit(f'таблица по {addr:#x} не монотонна (отсчёт {bad[0]}) — '
-                 'это не гамма-кривая')
+        sys.exit(f'table at {addr:#x} is not monotonic (entry {bad[0]}): '
+                 'this is not a gamma curve')
     return addr, rows
 
 
@@ -264,12 +264,12 @@ def ltm_table(image, path):
     slot = section_offset(path, 0x5ab000 + LTM_GOT_SLOT)
     addr = int.from_bytes(image[slot:slot + 4], 'little')
     if not addr:
-        sys.exit(f'.got[{LTM_GOT_SLOT:#x}] пуст — адрес второй кривой не найден')
+        sys.exit(f'.got[{LTM_GOT_SLOT:#x}] is empty: second curve address not found')
     base = section_offset(path, addr)
     words = [int.from_bytes(image[base + i * 4:base + i * 4 + 4], 'little')
              for i in range(LTM_WORDS)]
     if any(b < a for a, b in zip(words, words[1:])):
-        sys.exit(f'таблица по {addr:#x} не монотонна — это не та кривая')
+        sys.exit(f'table at {addr:#x} is not monotonic: this is the wrong curve')
     rows = []
     for i, word in enumerate(words):
         rows.append((LTM_REG_RAW + i * 4, word))
@@ -283,7 +283,7 @@ def curve3_table(image, path):
     slot = section_offset(path, 0x5ab000 + CURVE3_GOT_SLOT)
     addr = int.from_bytes(image[slot:slot + 4], 'little')
     if not addr:
-        sys.exit(f'.got[{CURVE3_GOT_SLOT:#x}] пуст — адрес третьей кривой не найден')
+        sys.exit(f'.got[{CURVE3_GOT_SLOT:#x}] is empty: third curve address not found')
     base = section_offset(path, addr)
     rows = []
     for i in range(CURVE3_WORDS):
@@ -297,20 +297,20 @@ def curve3_table(image, path):
         samples += [word & 0xffff, word >> 16]
     bad = [i for i, (a, b) in enumerate(zip(samples, samples[1:])) if b > a]
     if bad:
-        sys.exit(f'таблица по {addr:#x} не убывает монотонно (отсчёт {bad[0]}) — '
-                 'это не та кривая')
+        sys.exit(f'table at {addr:#x} does not decrease monotonically (entry {bad[0]}): '
+                 'this is the wrong curve')
     return addr, rows
 
 
 def collect():
     if not (os.path.exists(DISASM) and os.path.exists(BINARY)):
-        sys.exit(f'нет разбора стока: {DISASM}\nвосстановите по custom/app/doc/disasm/README.md')
+        sys.exit(f'no stock disassembly: {DISASM}\nrestore it following custom/app/doc/disasm/README.md')
     image = open(BINARY, 'rb').read()
     tables, report = {}, {}
     for key, (start, end, symbol) in FUNCS.items():
         insns = disassembly(DISASM, start, end)
         if not insns:
-            sys.exit(f'в {DISASM} нет кода {symbol} по адресам {start:#x}..{end:#x}')
+            sys.exit(f'{DISASM} has no code of {symbol} at {start:#x}..{end:#x}')
         emu = Emulator(image)
         emu.run(insns)
         # the last write to the same register wins, as in execution
@@ -396,7 +396,7 @@ def render(tables, report):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--check', action='store_true', help='только проверить актуальность')
+    ap.add_argument('--check', action='store_true', help='only check that the output is up to date')
     args = ap.parse_args()
 
     tables, report = collect()
@@ -404,10 +404,10 @@ def main():
 
     if args.check:
         if not os.path.exists(OUT):
-            sys.exit(f'{OUT} не сгенерирован')
+            sys.exit(f'{OUT} has not been generated')
         if open(OUT, encoding='utf-8').read() != text:
-            sys.exit(f'{OUT} устарел: запустите make isp-regs')
-        print(f'{os.path.relpath(OUT, ROOT)}: актуален')
+            sys.exit(f'{OUT} is out of date: run make isp-regs')
+        print(f'{os.path.relpath(OUT, ROOT)}: up to date')
         return
 
     with open(OUT, 'w', encoding='utf-8') as fh:
@@ -415,13 +415,13 @@ def main():
     for key in ('ispp', 'ispf', 'gamma', 'ltm', 'curve3'):
         symbol, insns, merged, kept, skipped = report[key]
         if insns:
-            print(f'{symbol}: {insns} инструкций -> {merged} регистров, '
-                  f'в таблицу {kept}')
+            print(f'{symbol}: {insns} instructions -> {merged} registers, '
+                  f'{kept} in the table')
         else:
-            print(f'{symbol}: {kept} регистров')
+            print(f'{symbol}: {kept} registers')
         for addr, why in skipped:
-            print(f'    не исполнено {addr:08x}: {why}')
-    print(f'записано: {os.path.relpath(OUT, ROOT)}')
+            print(f'    not executed {addr:08x}: {why}')
+    print(f'written: {os.path.relpath(OUT, ROOT)}')
 
 
 if __name__ == '__main__':

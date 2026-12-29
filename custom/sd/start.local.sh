@@ -47,7 +47,7 @@ set_gpio() {
 
 load_drivers() {
     if [ ! -f $DRV/vmm.ko ]; then
-        log "drivers: нет $DRV/vmm.ko — модули не загружены (custom/tools/get_drivers.sh, затем deploy.sh)"
+        log "drivers: no $DRV/vmm.ko, modules not loaded (custom/tools/get_drivers.sh, then deploy.sh)"
         return 1
     fi
     _loaded= _rc=0 _pwd=$PWD
@@ -78,10 +78,10 @@ load_drivers() {
     if cd $CUSTOM/wifi 2>/dev/null; then
         mod_load atbm603x_comb_wifi wifi_bt_comb=1 || _rc=1
     else
-        log "drivers: нет $CUSTOM/wifi — Wi-Fi не будет (custom/tools/get_drivers.sh, затем deploy.sh)"
+        log "drivers: no $CUSTOM/wifi, Wi-Fi is off (custom/tools/get_drivers.sh, then deploy.sh)"
     fi
     cd "$_pwd"
-    log "drivers: загружены${_loaded:- — ничего, все уже были}"
+    log "drivers: loaded${_loaded:- nothing, all were loaded already}"
     return $_rc
 }
 
@@ -101,10 +101,10 @@ seed_random() {
     mkdir -p $SEED_DIR
     _err=$($BB seedrng -d $SEED_DIR 2>&1) || log "seedrng: $_err"
     if [ -f $SEED_DIR/seed.credit ]; then
-        log "random: генератор готов, seed на следующую загрузку записан"
+        log "random: generator ready, seed for the next boot saved"
         return 0
     fi
-    log "random: готового seed нет — SSH ответит через ~2 минуты, со следующей загрузки сразу"
+    log "random: no saved seed, SSH will answer in ~2 minutes; from the next boot, at once"
     (
         _i=0
         while [ $_i -lt 60 ] && [ ! -f $SEED_DIR/seed.credit ]; do
@@ -121,14 +121,14 @@ seed_random() {
 # if the application must be running (/tmp/app.want, set by run.sh) and there are no frames for 5 minutes.
 # Not to arm it — the etc/wdog.off file. Disarm on the fly — kill -INT; with -9 the camera will reset.
 start_wdog() {
-    [ -x $CUSTOM/bin/wdog ] || { log "wdog: нет $CUSTOM/bin/wdog — зависшая камера сама не перезагрузится"; return 0; }
-    [ -f $CUSTOM/etc/wdog.off ] && { log "wdog: выключен (etc/wdog.off)"; return 0; }
+    [ -x $CUSTOM/bin/wdog ] || { log "wdog: no $CUSTOM/bin/wdog, a hung camera will not reboot by itself"; return 0; }
+    [ -f $CUSTOM/etc/wdog.off ] && { log "wdog: disabled (etc/wdog.off)"; return 0; }
     for _p in /proc/[0-9]*/comm; do     # repeated run of start.sh; the stock busybox has no pidof
         read -r _c 2>/dev/null < $_p && [ "$_c" = wdog ] && return 0
     done
     $CUSTOM/bin/wdog -t 16 -a 300 -n 3 -c $CUSTOM/etc/wdog.count \
         -r "PATH=/tmp/bin:\$PATH; sh $CUSTOM/app/run.sh stop; sync; reboot" < /dev/null > /dev/null 2>&1 &
-    log "wdog: запущен, pid $! (взведён ли — dmesg | grep wdog)"
+    log "wdog: started, pid $! (check that it is armed: dmesg | grep wdog)"
 }
 
 # ---------- before the network ----------
@@ -208,7 +208,7 @@ local_early() {
     if [ "$_have_ssh" = 1 ] || [ -f $CUSTOM/etc/telnet ]; then
         kill_by_name telnetd
     else
-        log "нет своих учётных данных (etc/passwd.add + shadow.add/authorized_keys) и нет etc/telnet — вендорский telnetd:2360 оставлен как единственный доступ"
+        log "no own credentials (etc/passwd.add + shadow.add/authorized_keys) and no etc/telnet: vendor telnetd:2360 is left as the only access"
     fi
 
     return 0
@@ -234,21 +234,21 @@ HW_MTD=/dev/mtdblock3
 hw_detect() {
     local mnt=/tmp/factory_cfg hw pan tilt
 
-    [ -b $HW_MTD ] || { log "hw: нет $HW_MTD — определение типа пропущено"; return 0; }
+    [ -b $HW_MTD ] || { log "hw: no $HW_MTD, type detection skipped"; return 0; }
     mkdir -p $mnt
     if ! mount -t jffs2 -o ro $HW_MTD $mnt 2>/dev/null; then
-        log "hw: не смонтировать заводской config ($HW_MTD) — тип не определён"
+        log "hw: cannot mount the factory config ($HW_MTD), type not detected"
         return 0
     fi
     hw=$mnt/hw.conf
     if [ ! -f $hw ]; then
-        log "hw: в заводском config нет hw.conf — тип не определён"
+        log "hw: no hw.conf in the factory config, type not detected"
         umount $mnt 2>/dev/null; return 0
     fi
 
     # Hints: all hardware keys to the card and the log (values as the vendor has them).
     tr -d '\r' < $hw > $CUSTOM/hw.detected
-    log "hw: заводской hw.conf -> $CUSTOM/hw.detected (подсказки по железу)"
+    log "hw: factory hw.conf -> $CUSTOM/hw.detected (hardware hints)"
     for k in max_ptz_horizontal_step max_ptz_vertical_step ptz_horizontal_convert \
              ptz_vertical_convert ptz_horizontal_speed ptz_vertical_speed lamp_type \
              infraredlamp_level whitelamp_level ircut_convert; do
@@ -267,11 +267,11 @@ hw_detect() {
         local key=$1 val=$2 lo=$3 hi=$4
         [ -n "$val" ] || return 0
         [ "$val" -ge "$lo" ] 2>/dev/null && [ "$val" -le "$hi" ] 2>/dev/null || {
-            log "hw: $key=$val вне $lo..$hi — не применяю"; return 0; }
+            log "hw: $key=$val is outside $lo..$hi, not applied"; return 0; }
         if grep -q "^[[:space:]]*$key=" $vc 2>/dev/null; then
-            log "hw: $key уже задан в vrec.conf — заводское ($val) не навязываю"
+            log "hw: $key is already set in vrec.conf, factory value ($val) not applied"
         else
-            echo "$key=$val" >> $vc && log "hw: применил $key=$val (из заводского hw.conf)"
+            echo "$key=$val" >> $vc && log "hw: applied $key=$val (from the factory hw.conf)"
         fi
     }
     hw_apply ptz_pan_steps  "$pan"  100 8000
@@ -339,7 +339,7 @@ local_late() {
         _www=$CUSTOM/app/www/rec
         [ -d $CUSTOM/app/www ] || return 0
         grep -q " $_www " /proc/mounts && return 0
-        mkdir -p $_www && mount -o bind $REC_DIR $_www || log "rec: bind $REC_DIR на $_www FAILED"
+        mkdir -p $_www && mount -o bind $REC_DIR $_www || log "rec: bind $REC_DIR on $_www FAILED"
     }
 
     rec_mount() {
@@ -355,9 +355,9 @@ local_late() {
             echo $REC_DIR > /tmp/rec.ready
             rec_www
             logger -t rec "$REC_DEV mounted on $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')" 2>/dev/null
-            log "rec: $REC_DEV на $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')"
+            log "rec: $REC_DEV on $REC_DIR, free $(df -h $REC_DIR | awk 'NR==2{print $4}')"
         else
-            log "rec: mount $REC_DEV FAILED — записи писать некуда"
+            log "rec: mount $REC_DEV FAILED, nowhere to write recordings"
         fi
     }
 
@@ -367,10 +367,10 @@ local_late() {
             mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null
             echo $REC_DIR > /tmp/rec.ready
             rec_www
-            log "rec: $REC_DEV уже смонтирован на $REC_DIR"
+            log "rec: $REC_DEV is already mounted on $REC_DIR"
         else
             rec_mount > /dev/null 2>&1 &
-            log "rec: монтирую $REC_DEV на $REC_DIR в фоне"
+            log "rec: mounting $REC_DEV on $REC_DIR in the background"
         fi
     else
         # Card with one partition: we keep compatibility with the old layout.
@@ -378,9 +378,9 @@ local_late() {
         if mkdir -p $REC_DIR/video $REC_DIR/photo 2>/dev/null; then
             echo $REC_DIR > /tmp/rec.ready
             rec_www
-            log "rec: нет $REC_DEV — пишем в $REC_DIR на системный раздел (мало места; разметьте карту custom/tools/mksd.sh)"
+            log "rec: no $REC_DEV, writing to $REC_DIR on the system partition (little space; partition the card with custom/tools/mksd.sh)"
         else
-            log "rec: не создать $REC_DIR — записи писать некуда"
+            log "rec: cannot create $REC_DIR, nowhere to write recordings"
         fi
     fi
 

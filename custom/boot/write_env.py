@@ -12,9 +12,9 @@ newcmd_b = b"bootcmd=" + newcmd.encode()
 out = [newcmd_b if v.startswith(b'bootcmd=') else v for v in vars_list]
 body = b'\x00'.join(out) + b'\x00\x00'
 pad = ENV_SIZE - 4 - len(body)
-assert pad >= 0, f"env переполнен на {-pad}"
+assert pad >= 0, f"env is too long by {-pad} bytes"
 body_full = body + b'\xff' * pad
 crc = binascii.crc32(body_full) & 0xffffffff
 mtd0[ENV_OFF:ENV_OFF+ENV_SIZE] = struct.pack("<I", crc) + body_full
 open(dst, "wb").write(mtd0)
-print(f"env crc=0x{crc:08x}, bootcmd={len(newcmd_b)}б, записан {dst}")
+print(f"env crc=0x{crc:08x}, bootcmd={len(newcmd_b)} bytes, written to {dst}")

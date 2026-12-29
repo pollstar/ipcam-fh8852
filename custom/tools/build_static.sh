@@ -53,11 +53,11 @@ IMAGE=${IMAGE:-openipc-build:24.04}
 V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
 
 if [ "${1:-}" != "--inner" ]; then
-    [ -n "$V851" ] || { echo "не найден openipc_v851se (тулчейн и исходники): задайте V851=<путь>" >&2; exit 1; }
+    [ -n "$V851" ] || { echo "openipc_v851se not found (toolchain and sources): set V851=<path>" >&2; exit 1; }
     [ -x "$V851/firmware/output/host/bin/arm-openipc-linux-musleabihf-gcc" ] \
-        || { echo "нет тулчейна $V851/firmware/output/host/bin/arm-openipc-linux-musleabihf-gcc: сначала соберите OpenIPC V851SE" >&2; exit 1; }
+        || { echo "no toolchain $V851/firmware/output/host/bin/arm-openipc-linux-musleabihf-gcc: build OpenIPC V851SE first" >&2; exit 1; }
     docker image inspect "$IMAGE" > /dev/null 2>&1 \
-        || { echo "нет образа $IMAGE: соберите его через $V851/firmware/build.sh" >&2; exit 1; }
+        || { echo "no image $IMAGE: build it with $V851/firmware/build.sh" >&2; exit 1; }
     # $HOME is mounted at the same path and as the same user — as in build.sh:
     # the paths are absolute, otherwise gcc and make would disagree on directory names.
     exec docker run --rm --network host \
@@ -69,13 +69,13 @@ fi
 CROSS=arm-openipc-linux-musleabihf
 FW=$V851/firmware
 export PATH="$FW/output/host/bin:$PATH"
-command -v $CROSS-gcc > /dev/null || { echo "нет тулчейна $CROSS-gcc в PATH" >&2; exit 1; }
+command -v $CROSS-gcc > /dev/null || { echo "no toolchain $CROSS-gcc in PATH" >&2; exit 1; }
 
 DL=$(ls -d "$FW"/output/buildroot-*/dl | head -n1)
 BB_TAR=$DL/busybox/busybox-1.36.1.tar.bz2
 DB_TAR=$DL/dropbear-openipc/dropbear-2022.82.tar.bz2
 for f in "$BB_TAR" "$DB_TAR"; do
-    [ -f "$f" ] || { echo "нет исходников $f: соберите OpenIPC V851SE (там они скачиваются)" >&2; exit 1; }
+    [ -f "$f" ] || { echo "no sources $f: build OpenIPC V851SE (it downloads them)" >&2; exit 1; }
 done
 JOBS=$(nproc)
 
@@ -119,7 +119,7 @@ setcfg CRYPTPW y
 setcfg FEATURE_INSTALLER y
 yes "" | make -C "$BB" oldconfig > /dev/null
 for o in STATIC TELNETD CRYPTPW HTTPD NC WGET IP UDHCPC DEVMEM WATCHDOG MKPASSWD; do
-    grep -q "^CONFIG_$o=y" "$BB/.config" || { echo "busybox: CONFIG_$o не включилась" >&2; exit 1; }
+    grep -q "^CONFIG_$o=y" "$BB/.config" || { echo "busybox: CONFIG_$o was not enabled" >&2; exit 1; }
 done
 make -C "$BB" -j"$JOBS" busybox
 install -m 0755 "$BB/busybox" "$DEST/busybox"
@@ -154,10 +154,10 @@ install -m 0755 "$DB/dropbearmulti" "$DEST/dropbear"
 $CROSS-strip "$DEST/busybox" "$DEST/dropbear"
 for f in "$DEST/busybox" "$DEST/dropbear"; do
     # Static: a dynamic binary will not start on the camera — there is no musl of its own there.
-    $CROSS-readelf -l "$f" | grep -q INTERP && { echo "$f: динамический (есть INTERP)" >&2; exit 1; }
+    $CROSS-readelf -l "$f" | grep -q INTERP && { echo "$f: dynamically linked (has INTERP)" >&2; exit 1; }
     # ARMv7 hard-float: the stock kernel does not reject such, but let it be visible in the build log.
-    echo "$f: $(stat -c %s "$f") байт, static, $($CROSS-readelf -A "$f" | awk -F': ' '/Tag_FP_arch|Tag_ABI_VFP_args/{printf "%s ", $2}')"
+    echo "$f: $(stat -c %s "$f") bytes, static, $($CROSS-readelf -A "$f" | awk -F': ' '/Tag_FP_arch|Tag_ABI_VFP_args/{printf "%s ", $2}')"
 done
 
-echo "=== готово: $DEST"
+echo "=== done: $DEST"
 ls -l "$DEST"

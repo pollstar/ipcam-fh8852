@@ -8,7 +8,7 @@ pairs and mixed them with str, so they cannot be written out by hand: here
 a straight-line piece of code is executed and "offset -> value" pairs are collected.
 
     python3 -I custom/tools/gen_isp_regs.py            # write the header
-    python3 -I custom/tools/gen_isp_regs.py --check     # check that it is up to date
+    python3 -I custom/tools/gen_isp_regs.py --check     # check that it is up to date (skipped without the source)
 
 Source (outside git, see custom/app/doc/disasm/README.md):
     custom/app/doc/disasm/ipcam-stock.txt   objdump -dC of the stock ipcam
@@ -398,6 +398,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--check', action='store_true', help='only check that the output is up to date')
     args = ap.parse_args()
+
+    # The disassembly is not in git. Without it there is nothing to compare with: the header from the repository is used.
+    if args.check and os.path.exists(OUT) and not (os.path.exists(DISASM) and os.path.exists(BINARY)):
+        print(f'{os.path.relpath(OUT, ROOT)}: not checked, no stock disassembly (not needed for the build)')
+        return
 
     tables, report = collect()
     text = render(tables, report)

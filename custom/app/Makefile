@@ -7,7 +7,7 @@
 #
 # Toolchain: arm-openipc-linux-musleabi- (gcc 13.3.0 + musl), ready from OpenIPC exactly for this
 # board — releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz. Run in the
-# openipc-build:24.04 container: the toolchain needs GLIBC 2.38 (the host has 2.31). See doc/stock-firmware.md → "What to build
+# ipcam-build:24.04 container: the toolchain needs GLIBC 2.38 (the host has 2.31). See doc/stock-firmware.md → "What to build
 # with". Without the toolchain only the `headers` target works (header check with the host cc).
 #
 # SOFT-FLOAT, and this is not a choice: all 19 SDK libraries are soft-float, Tag_CPU_name "ARM v4T"
@@ -334,7 +334,8 @@ $(BUILD)/npuprobe: $(BUILD)/npuprobe.o $(filter-out %/core_vrec.o,$(CORE_OBJ)) $
 # ---------- generation of ISP register tables ----------
 # The source of truth is the disassembly of the stock ipcam; a script makes a header
 # from it. We do not copy 639 registers and two curves by hand. The ispown build
-# checks by itself that they are up to date (--check), so forgetting to regenerate is impossible.
+# checks by itself that they are up to date (--check). The disassembly is not in git: without it the check is
+# skipped and the header from the repository is used.
 isp-regs:
 	python3 -I $(APP)/../tools/gen_isp_regs.py
 

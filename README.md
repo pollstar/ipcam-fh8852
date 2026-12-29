@@ -23,6 +23,7 @@ actually inside: [doc/cameras](doc/cameras/README.md).
 - [How to reproduce](#how-to-reproduce)
 - [What is where](#what-is-where)
 - [Third-party code and vendor files](#third-party-code-and-vendor-files)
+- [License](#license)
 
 ## What works
 
@@ -118,3 +119,11 @@ The repository contains no kernel modules, firmware, detection model or other ve
 of your camera. The Fullhan libraries and toolchain are downloaded from [OpenIPC](https://github.com/OpenIPC). The SDK
 headers in [custom/app/sdk](custom/app/sdk/README.md) are taken from
 [OpenIPC/openfullhan](https://github.com/OpenIPC/openfullhan). The camera photos belong to the seller.
+
+## License
+
+[GPL-3.0-or-later](LICENSE): anyone may use, study and change the project. If you distribute it, changed or not, including
+as built firmware, you must do so under the same license and provide the source code.
+
+The license does not cover what is not ours: the camera photos and the shop descriptions belong to the seller, the Fullhan SDK
+headers to the vendor. Third-party libraries keep their own licenses.

@@ -54,7 +54,7 @@ if [ "${1:-}" = --local ]; then
 fi
 
 # SD_SRC — источники; SD_DEST — куда на камере; SD_MOUNT — точка монтирования карты,
-# её наличие общий скрипт проверяет перед заливкой (README → разметка карты).
+# её наличие общий скрипт проверяет перед заливкой (BUILD.md → «Карта»).
 # out/sd/custom — результат build_static.sh и build_jsonfilter.sh (bin/) и сборки
 # приложения (app/vrec): у Makefile и у скриптов сборки корень карты — out/sd/custom.
 SD_SRC="$stage_core $PROJ/custom/sd $APP/out/sd/custom" \

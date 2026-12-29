@@ -10,7 +10,7 @@
  * Пробник НИЧЕГО не настраивает насовсем и не трогает карту: выделенная видеопамять
  * освобождается ядром на выходе из процесса (проверено: после работы в /proc/driver/vmm
  * снова used=0). Запускать на камере, где не крутится стоковый ipcam (он держит железо);
- * у нас его и нет, см. README.
+ * у нас его и нет, см. doc/stock-firmware.md.
  *
  * Собирается отдельной целью, в приложение не входит (свой main()):
  *   custom/tools/build.sh firstframe
@@ -39,7 +39,7 @@ extern int FH_SYS_Init_Post(void);
 
 /* buffer_malloc_withname(out, size, align, name) — так её зовёт сам SDK в _VENC_SysInit.
  * out — три слова: [0] физический адрес, [1] виртуальный, [2] размер.
- * ПРОВЕРЕНО на камере: отдаёт paddr=0xa2580000 (это начало mmz, README → «Карта памяти»)
+ * ПРОВЕРЕНО на камере: отдаёт paddr=0xa2580000 (это начало mmz, doc/stock-firmware.md → «Карта памяти»)
  * и рабочий vaddr. Это основной путь к видеопамяти; FH_SYS_VmmAllocEx принимает ДВЕ
  * строки имени (name1, name2) — видно и по коду, и по ядру:
  *   mmb_alloc(probe, 65536, 0x00000008, 0, test-64k) failed!
@@ -198,7 +198,7 @@ static uint32_t query_chn_mem(int fd, uint32_t w, uint32_t h, uint32_t codec)
 
 static void measure_memory(int fd, uint32_t sysmem)
 {
-    const uint32_t mmz = 26624u * 1024u;        /* README → «Карта памяти» */
+    const uint32_t mmz = 26624u * 1024u;        /* doc/stock-firmware.md → «Карта памяти» */
 
     printf("\n== 3. Память каналов кодера (mmz = %.0f МиБ, системная = %.2f МиБ)\n",
            mmz / 1048576.0, sysmem / 1048576.0);

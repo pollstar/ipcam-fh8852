@@ -7,7 +7,7 @@
 #
 # Тулчейн: arm-openipc-linux-musleabi- (gcc 13.3.0 + musl), готовый у OpenIPC ровно под эту
 # плату — releases/download/toolchain/toolchain.fullhan-fh8852v200.tgz. Запускать в контейнере
-# openipc-build:24.04: тулчейну нужен GLIBC 2.38 (на хосте 2.31). См. README → «Чем работать
+# openipc-build:24.04: тулчейну нужен GLIBC 2.38 (на хосте 2.31). См. doc/stock-firmware.md → «Чем работать
 # дальше». Без тулчейна работает только цель `headers` (проверка заголовков хостовым cc).
 #
 # SOFT-FLOAT, и это не выбор: все 19 библиотек SDK — soft-float, Tag_CPU_name "ARM v4T"

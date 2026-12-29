@@ -19,3 +19,8 @@ custom/app/sdk/lib/
 
 # рабочие настройки приложения: внутри пароль RTSP (образец — vrec.conf.sample)
 custom/sd/app/vrec.conf
+
+__pycache__/
+
+# корневая ФС, извлечённая из дампа (custom/boot/get_rootfs.py)
+rootfs/

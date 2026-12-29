@@ -1,0 +1,138 @@
+From: Pavel Starovoitov
+Subject: [PATCH] mdnsd: -U, also answer every query by unicast to the querier
+
+upstream: https://github.com/troglobit/mdnsd/pull/104 (9278847), only
+libmdnsd/ and src/, without tests and docs.
+
+Some routers (seen on ASUS, 5 GHz) do not forward multicast from wired
+ports to Wi-Fi clients: queries from a Windows laptop reach the camera,
+but multicast answers never come back, so <host>.local does not resolve.
+With -U mdnsd additionally sends each answer by unicast to the querier
+(not to itself).  Off by default, it is outside RFC 6762 for QM questions
+from port 5353.
+---
+diff --git a/libmdnsd/mdnsd.c b/libmdnsd/mdnsd.c
+index a5f3ff2..7624689 100644
+--- a/libmdnsd/mdnsd.c
++++ b/libmdnsd/mdnsd.c
+@@ -96,7 +96,7 @@ struct mdns_record {
+ };
+ 
+ struct mdns_daemon {
+-	char shutdown, disco, local;
++	char shutdown, disco, local, unicast;
+ 	unsigned long int expireall, checkqlist;
+ 	struct timeval now, sleep, pause, probe, publish;
+ 	int class, frame;
+@@ -969,6 +969,11 @@ void mdnsd_set_family(mdns_daemon_t *d, sa_family_t family)
+ }
+ 
+ /* Process replies from our own host, or ignore them like avahi-browse(1) -l */
++void mdnsd_set_unicast(mdns_daemon_t *d, int enable)
++{
++	d->unicast = enable ? 1 : 0;
++}
++
+ void mdnsd_set_local(mdns_daemon_t *d, int enable)
+ {
+ 	d->local = enable ? 1 : 0;
+@@ -1173,8 +1178,14 @@ int mdnsd_in(mdns_daemon_t *d, struct message *m, const inet_addr_t *from)
+ 			if (!m->qd || (m->qd[i].class & 0x7fff) != d->class)
+ 				continue;
+ 
+-			/* Unicast reply: QU question, or legacy querier, RFC 6762 6.7 */
+-			unicast = (m->qd[i].class & 0x8000) || inet_port(from) != 5353;
++			/*
++			 * Unicast reply: QU question, or legacy querier, RFC 6762 6.7,
++			 * or any querier but ourselves when asked to (mdnsd -U, for
++			 * networks that do not deliver multicast to all hosts, e.g.,
++			 * from wired ports to Wi-Fi on some routers)
++			 */
++			unicast = (m->qd[i].class & 0x8000) || inet_port(from) != 5353 ||
++				(d->unicast && !_is_local(d, from));
+ 
+ 			INFO("Query for %s of type %d ...", m->qd[i].name, m->qd[i].type);
+ 			r = _r_next(d, NULL, m->qd[i].name, m->qd[i].type);
+diff --git a/libmdnsd/mdnsd.h b/libmdnsd/mdnsd.h
+index 20ceed7..00c390d 100644
+--- a/libmdnsd/mdnsd.h
++++ b/libmdnsd/mdnsd.h
+@@ -110,6 +110,13 @@ mdns_daemon_t *mdnsd_new(int class, int frame);
+  */
+ void mdnsd_set_family(mdns_daemon_t *d, sa_family_t family);
+ 
++/**
++ * Also answer every question by unicast to the querier, in addition to the
++ * multicast answer.  Off by default.  For networks where multicast does not
++ * reach every host, e.g., routers that do not forward it from wired to Wi-Fi.
++ */
++void mdnsd_set_unicast(mdns_daemon_t *d, int enable);
++
+ /**
+  * Control whether replies originating from this host are processed.  On by
+  * default, so mdnsd_in() (and hence mquery) sees a responder on the same
+diff --git a/src/mdnsd.c b/src/mdnsd.c
+index b837e17..bbd7025 100644
+--- a/src/mdnsd.c
++++ b/src/mdnsd.c
+@@ -61,6 +61,7 @@ static const char *pidfn       = PACKAGE_NAME;
+ static char *username    = NULL;
+ static char *groupname   = NULL;
+ static int   background  = 1;
++static int   unicast     = 0;
+ static int   logging     = 1;
+ static int   ttl         = 255;
+ 
+@@ -185,6 +186,7 @@ static void setup_iface(struct iface *iface)
+ 			exit(1);
+ 		}
+ 		mdnsd_register_receive_callback(iface->mdns, record_received, NULL);
++		mdnsd_set_unicast(iface->mdns, unicast);
+ 	}
+ 
+ 	if (iface->sd < 0) {
+@@ -208,6 +210,7 @@ static void setup_iface(struct iface *iface)
+ 		}
+ 		mdnsd_set_family(iface->mdns6, AF_INET6);
+ 		mdnsd_register_receive_callback(iface->mdns6, record_received, NULL);
++		mdnsd_set_unicast(iface->mdns6, unicast);
+ 	}
+ #endif
+ 
+@@ -321,7 +324,7 @@ static int usage(int code)
+ #ifdef HAVE_SO_BINDTODEVICE
+ 	       "[-i IFACE] "
+ #endif
+-	       "[-l LEVEL] [-p FILE] [-t TTL] [-u USER] [PATH]\n"
++	       "[-l LEVEL] [-p FILE] [-t TTL] [-U] [-u USER] [PATH]\n"
+ 	       "\n"
+ 	       "Options:\n"
+ 	       "    -g GROUP  Group to drop privileges to after start\n"
+@@ -335,6 +338,7 @@ static int usage(int code)
+ 	       "    -p FILE   Path to pid file, default: %s/%s.pid\n"
+ 	       "    -s        Use syslog even if running in foreground\n"
+ 	       "    -t TTL    Set TTL of mDNS packets, default: 1 (link-local only)\n"
++	       "    -U        Also answer every query by unicast to the querier\n"
+ 	       "    -u USER   User to drop privileges to after start\n"
+ 	       "    -v        Show program version and support information\n"
+ 	       "\n"
+@@ -372,7 +376,7 @@ int main(int argc, char *argv[])
+ #ifdef HAVE_SO_BINDTODEVICE
+ 			   "i:"
+ #endif
+-			   "l:np:st:u:v?")) != EOF) {
++			   "l:np:st:Uu:v?")) != EOF) {
+ 		switch (c) {
+ 		case 'g':
+ 			groupname = optarg;
+@@ -382,6 +386,10 @@ int main(int argc, char *argv[])
+ 			hostnm = optarg;
+ 			break;
+ 
++		case 'U':
++			unicast = 1;
++			break;
++
+ 		case 'h':
+ 		case '?':
+ 			return usage(0);

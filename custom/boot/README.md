@@ -1,9 +1,9 @@
 # Автозагрузка «карта → своё, нет карты → сток»
 
 Механизм, при котором камера с подготовленной картой грузит наше окружение (без стокового
-ipcam и вендорских дыр), а без карты — чистый сток. Работает сам, без UART. Записано во флеш
-2026-12-26. Полное описание и обоснование — корневой `README.md`, разделы «Загрузка»,
-«Развилка bootcmd», «Запись env во флеш». Рецепт initramfs — память `st426-external-initramfs-works`.
+ipcam и вендорских дыр), а без карты — чистый сток. Работает сам, без UART. Полное описание и
+обоснование — [doc/stock-firmware.md](../../doc/stock-firmware.md), раздел «Загрузка». Пошаговая установка —
+[BUILD.md](../../BUILD.md).
 
 ## Как это устроено
 
@@ -17,14 +17,15 @@ ipcam и вендорских дыр), а без карты — чистый с�
 
 - `boot.cmd` — исходник `boot.scr`. БЕЗ `#`-комментариев (U-Boot их не понимает) и без `&&`.
 - `rcS` — наш `/etc/init.d/rcS`, кладётся в initramfs вместо стокового.
+- `get_rootfs.py <дамп> <каталог>` — достаёт стоковый rootfs из дампа флеша.
 - `build.sh <rootfs> [out]` — собирает `boot.scr` и `uRamdisk_prod` в `out/`.
 - `write_env.py` / `write_env.sh` — запись `bootcmd` в env флеша из Linux (НЕ `saveenv`).
 
 ## Сборка и установка
 
 ```sh
-# 1. снять стоковый rootfs с камеры (один раз)
-mkdir rootfs && ssh st426 'cd / && tar cf - bin etc lib root sbin usr' | tar xf - -C rootfs
+# 1. достать стоковый rootfs из дампа флеша (один раз)
+python3 custom/boot/get_rootfs.py dump/full.bin rootfs
 
 # 2. собрать образы
 custom/boot/build.sh rootfs custom/boot/out
@@ -56,4 +57,4 @@ Wi-Fi — в `custom/wifi/`: `atbm603x_comb_wifi.ko` (прошивка чипа 
 
 - Вынуть карту → камера грузится в сток (bootcmd пробует boot.scr, не находит → сток).
 - Вернуть стоковый bootcmd: `flashcp` обратно `dump/mtd_uboot.bin`.
-- Полный откат флеша: программатор + `dump/st426_full_8MB_<дата>.bin`.
+- Полный откат флеша: программатор и полный дамп этой камеры.

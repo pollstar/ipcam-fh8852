@@ -6,7 +6,7 @@
 #
 # Тулчейн и контейнер — как у build_static.sh (почему hard-float musl от V851SE — там же в шапке).
 # Исходник — релиз troglobit/mdnsd, сверяется по sha256; берётся из dl-кэша V851SE, нет там — скачивается.
-# Правки — из V851SE, app/tools/mdnsd-patches (описаны в app/tools/build_static.sh того проекта):
+# Правки — custom/tools/mdnsd-patches:
 #   0001 прыжок часов из 1970 останавливал ответы; 0002 вопросы с битом QU отбрасывались; 0003 ключ -U.
 # Результат: custom/app/out/sd/custom/bin/mdnsd.
 set -eu
@@ -19,8 +19,8 @@ PROJ=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$PROJ/custom/app
 IMAGE=${IMAGE:-openipc-build:24.04}
 V851=${V851:-$(cd "$PROJ/../openipc_v851se" 2>/dev/null && pwd || echo "")}
-[ -n "$V851" ] || { echo "не найден openipc_v851se (тулчейн и правки): задайте V851=<путь>" >&2; exit 1; }
-PATCHES=$V851/app/tools/mdnsd-patches
+[ -n "$V851" ] || { echo "не найден openipc_v851se (тулчейн): задайте V851=<путь>" >&2; exit 1; }
+PATCHES=$PROJ/custom/tools/mdnsd-patches
 CROSS=arm-openipc-linux-musleabihf
 DL=$(ls -d "$V851"/firmware/output/buildroot-*/dl | head -n1)
 TAR=$DL/mdnsd/mdnsd-$VER.tar.gz

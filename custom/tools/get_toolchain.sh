@@ -6,7 +6,7 @@
 #
 # Тулчейн — готовый у OpenIPC, ровно под FH8852: gcc 13.3.0 + musl, soft-float
 # (префикс arm-openipc-linux-musleabi-). Почему soft-float и почему не вендорский
-# uClibc-компилятор — README → «Чем работать дальше».
+# uClibc-компилятор — doc/stock-firmware.md → «Тулчейны и ABI».
 #
 # Распакованный SDK — buildroot-овский: после распаковки обязателен relocate-sdk.sh,
 # иначе внутри остаются пути сборочной машины (/home/runner/work/...).

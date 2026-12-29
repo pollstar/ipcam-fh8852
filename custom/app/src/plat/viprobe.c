@@ -82,7 +82,7 @@ extern struct isp_sensor_if *Sensor_Create(void);
 #define UP_WIDTH   2560
 #define UP_HEIGHT  1440
 
-/* Сброс сенсора: GPIO 13 (из стокового config, см. README → «Параметры железа»).
+/* Сброс сенсора: GPIO 13 (из стокового config, см. doc/stock-firmware.md → «Параметры железа»).
  * Работаем через sysfs, как это делает ipcam (он тоже не лезет в /dev/mem). */
 #define SENSOR_RESET_GPIO  13
 
@@ -103,7 +103,7 @@ static void step(const char *what, int rc)
 static int gpio_write(int gpio, int value)
 {
     char path[64];
-    /* Имя как у стокового ipcam: /sys/class/gpio/GPIO<N>/value (не gpio<N>, см. README). */
+    /* Имя как у стокового ipcam: /sys/class/gpio/GPIO<N>/value (не gpio<N>, см. doc/stock-firmware.md). */
     snprintf(path, sizeof path, "/sys/class/gpio/GPIO%d/value", gpio);
 
     int fd = open(path, O_WRONLY);

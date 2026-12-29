@@ -503,7 +503,7 @@ venc_core.c: H.264 на /dev/enc  ──► (дальше общий код: ф�
 
 - [stock-architecture.md](stock-architecture.md) — как устроен сток (парный документ)
 - [fullhan-api.md](fullhan-api.md) — API, ioctl, регистры, журнал реверса
-- [../../../README.md](../../../README.md) — железо, загрузка, разделы, модули
+- [stock-firmware.md](../../../doc/stock-firmware.md) — железо, загрузка, разделы, модули
 - [../../../ROADMAP.md](../../../ROADMAP.md) — этапы и их состояние
 - [../board.mk](../board.mk) — конфигурация этой платы
 - `~/ipcam-core/README.md`, `~/ipcam-core/doc/runtime.md` — общая часть и порядок запуска

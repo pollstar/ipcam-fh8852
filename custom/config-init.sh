@@ -27,7 +27,7 @@
 # start.local.sh (вендорские процессы). Закрытие вендорских дыр целиком — этап 4.4.
 
 CUSTOM_DIR=custom                      # каталог своего хозяйства на карте
-SD_DEV=/dev/mmcblk0p1                  # карта: один раздел FAT32 (README → подготовка карты)
+SD_DEV=/dev/mmcblk0p1                  # карта: один раздел FAT32 (BUILD.md → «Карта»)
 SD_MNT=/mnt/sdcard                     # куда монтируем (board.mk: пути вида /mnt/sdcard/custom)
 LOG=/tmp/custom.log
 

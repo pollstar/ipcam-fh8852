@@ -44,8 +44,8 @@ export PATH="$V851/firmware/output/host/bin:$PATH"
 # OPT — умолчание общего скрипта (armv7-a + neon-vfpv4, hard-float, tune под Cortex-A7:
 # FH8852V201 — именно A7, как и V851SE) ПЛЮС -static, и это здесь обязательно.
 # У V851SE та же утилита собирается динамической: там rootfs от OpenIPC, то есть musl, и
-# её ld-musl-armhf.so.1 на месте. Здесь rootfs стоковый, на uClibc 0.9.33.2 (README →
-# «Чем работать дальше»), и musl-загрузчика в нём нет вообще — динамический бинарник
+# её ld-musl-armhf.so.1 на месте. Здесь rootfs стоковый, на uClibc 0.9.33.2 (doc/stock-firmware.md →
+# «Тулчейны и ABI»), и musl-загрузчика в нём нет вообще — динамический бинарник
 # не запустится ("not found"). Поэтому линкуем статически, как busybox и dropbear.
 # OPT общий скрипт подставляет и в компиляцию, и в линковку — отдельного ключа не нужно.
 CROSS=arm-openipc-linux-musleabihf- \

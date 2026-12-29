@@ -4,12 +4,11 @@
 #
 #   custom/boot/build.sh <каталог-стокового-rootfs> [выходной-каталог]
 #
-# <каталог-стокового-rootfs> — распакованный стоковый initramfs (снят с камеры:
-#   ssh st426 'cd / && tar cf - bin etc lib root sbin usr' | tar xf - -C rootfs/).
+# <каталог-стокового-rootfs> — распакованный стоковый initramfs, достаётся из дампа флеша:
+#   python3 custom/boot/get_rootfs.py dump/full.bin rootfs
 # Нужны: mkimage (u-boot-tools), xz, cpio.
 #
-# Механизм и почему именно так — README.md раздел "Развилка bootcmd" и память
-# st426-external-initramfs-works. Коротко:
+# Механизм и почему именно так — doc/stock-firmware.md, "Развилка bootcmd". Коротко:
 #  - ядро берётся стоковое из NOR (boot.scr: sf read 0x40000), НЕ пересобирается;
 #  - наш userspace едет внешним initramfs с карты (uRamdisk_prod);
 #  - формат initramfs: xz СО СЛОВАРЁМ 1MiB (gzip ядро не умеет, большой словарь xz -> OOM).
@@ -43,4 +42,4 @@ echo "готово:"
 ls -la "$OUT/boot.scr" "$OUT/uRamdisk_prod"
 echo ""
 echo "положить в КОРЕНЬ карты (mmc 0:1): boot.scr, uRamdisk_prod"
-echo "bootcmd в env должен грузить boot.scr (см. README 'Запись env во флеш')"
+echo "bootcmd в env должен грузить boot.scr (см. BUILD.md, «Автозагрузка»)"

@@ -1,4 +1,4 @@
 [submodule "core"]
 	path = core
-	url = git@github.com:pollstar/ipcam-core.git
+	url = https://github.com/pollstar/ipcam-core.git
 	branch = master

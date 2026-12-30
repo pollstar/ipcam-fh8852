@@ -447,8 +447,11 @@ What was already known at the start of the stage (found out during 3.2 on a live
 - [x] **MQTT** (2026-12-30, `MQTT=1`): `svc/mqtt.sh`, mosquitto clients. Verified with a broker on the camera itself: state,
       light and photo commands, zone events (from a substituted file), Home Assistant discovery messages and their removal,
       reconnection after a broker restart.
-- [ ] MQTT start at boot; WS-Discovery when switching between cable and Wi-Fi; the microphone in a browser over HTTPS, a real
-      recorder and Home Assistant, WS-Discovery over multicast, a real zone event in ONVIF and MQTT.
+- [x] MQTT with a real Home Assistant (2026-12-30, Mosquitto broker): the device and its entities appear by themselves, the photo
+      button works, events of a zone with a person arrive. Fixed along the way: the name of a zone tied to the camera
+      position (`@pan,tilt`) began with its coordinates.
+- [ ] MQTT start at boot; ONVIF with a real recorder and Home Assistant, a real zone event in ONVIF; WS-Discovery over
+      multicast and when switching between cable and Wi-Fi; the microphone in a browser over HTTPS.
 
 ## Stage 4 — Our own application (video) ◑
 

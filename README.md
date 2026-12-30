@@ -35,7 +35,7 @@ actually inside: [doc/cameras](doc/cameras/README.md).
 | Pan-tilt | arrows on the page, presets |
 | Light | IR, white light, IR-cut; automatic switching by the sensor in the dark is not verified |
 | Audio | microphone and speaker |
-| Network | Ethernet, Wi-Fi, first-time setup through the camera's access point, SSH, mDNS; HTTPS, ONVIF and MQTT with Home Assistant discovery (off by default, not yet checked with a real recorder or Home Assistant) |
+| Network | Ethernet, Wi-Fi, first-time setup through the camera's access point, SSH, mDNS; HTTPS, ONVIF and MQTT with Home Assistant discovery (off by default; ONVIF is not yet checked with a real recorder or Home Assistant) |
 
 What is missing: a second stream and privacy masks. The camera has been tested running continuously only in
 short runs, not for days. The detailed list is in [ROADMAP.md](ROADMAP.md).

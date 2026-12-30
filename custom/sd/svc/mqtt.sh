@@ -164,9 +164,12 @@ vc() {
 }
 
 # Zone names in the order of the zone lines in zones.conf (the zone number is the number of its line, as in vrec).
+# zone <src> <on> <mode> <sensitivity> <preset> [@pan,tilt] <points> [name] — see zones.c
 zone_names() {
     tr -d '\r' < $APPDIR/zones.conf 2>/dev/null | awk '$1 == "zone" {
-        name = $0; sub(/^[ \t]*zone([ \t]+[^ \t]+)([ \t]+[^ \t]+)([ \t]+[^ \t]+)([ \t]+[^ \t]+)([ \t]+[^ \t]+)([ \t]+[^ \t]+)[ \t]*/, "", name)
+        name = $0; f = $7 ~ /^@/ ? 8 : 7
+        for (i = 1; i <= f; i++) sub(/^[ \t]*[^ \t]+/, "", name)
+        gsub(/^[ \t]+|[ \t]+$/, "", name)
         n++; print name == "" ? "Zone " n : name
     }'
 }

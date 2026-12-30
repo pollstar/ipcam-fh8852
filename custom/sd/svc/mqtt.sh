@@ -441,8 +441,9 @@ recv_loop() {   # through a fifo and not "|": the reading loop stays in this she
         $BIN/mosquitto_sub -i "$DEV" -k $KEEPALIVE -d -F '%r %t %p' \
             --will-topic "$P/status" --will-payload offline --will-retain \
             -t "$P/set/#" -t "$HA/+/$DEV/+/config" > $D/rx 2>&1 &
+        sub=$!
         while IFS= read -r line; do recv_line "$line"; done < $D/rx
-        wait
+        wait $sub               # only it: a bare wait would also wait for send_loop, that is forever
         rm -f $D/seen
         sleep 10
     done

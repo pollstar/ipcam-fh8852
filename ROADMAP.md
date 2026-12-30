@@ -450,7 +450,10 @@ What was already known at the start of the stage (found out during 3.2 on a live
 - [x] MQTT with a real Home Assistant (2026-12-30, Mosquitto broker): the device and its entities appear by themselves, the photo
       button works, events of a zone with a person arrive. Fixed along the way: the name of a zone tied to the camera
       position (`@pan,tilt`) began with its coordinates.
-- [ ] MQTT start at boot; ONVIF with a real recorder and Home Assistant, a real zone event in ONVIF; WS-Discovery over
+- [x] MQTT starts by itself after a reboot (2026-12-30, over Wi-Fi) and takes commands. The first reboot revealed an error: until the
+      network appeared `mosquitto_sub` exited, and the receiving loop never started it again: state was published, but
+      commands did not arrive.
+- [ ] ONVIF with a real recorder and Home Assistant, a real zone event in ONVIF; WS-Discovery over
       multicast and when switching between cable and Wi-Fi; the microphone in a browser over HTTPS.
 
 ## Stage 4 — Our own application (video) ◑

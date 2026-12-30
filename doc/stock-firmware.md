@@ -498,6 +498,33 @@ plus the 15/20 fps pair uses block 0x303c–0x303f and 0x301c, and the 25/30 fps
 Full dumps of all four tables are exported to
 [custom/sensor/cv2003_regs.txt](../custom/sensor/cv2003_regs.txt).
 
+#### Evidence: the stock firmware names the sensor itself
+
+Captured from the stock `ipcam` at boot on a live camera — the firmware prints the
+sensor it probes and detects:
+
+```
+try read sensor cv2003_mipi
+try sensor CV2003_MIPI
+addr=0x6a,pid1=2,pid2=3
+ADV_ISP version:        V1.1.1 17.0.0(build 000)(g22deac8), build: 2022-12-16
+detected sensor cv2003_mipi
+...
+addr=0x6a,pid1=2,pid2=3
+cv2003 20231011 1lane
+mipi version:           V1.1.1 17.0.0(build 000)(gc4201ac)
+@@@@@@set format 0x203
+```
+
+- `detected sensor cv2003_mipi` — the firmware identifies the sensor as **CV2003**.
+- `addr=0x6a` is the 7-bit I2C address `0x35`; `pid1=2, pid2=3` are the ID registers
+  `0x307a`/`0x3138`, matching a direct I2C read of chip ID `0x2004` (`0x3003`/`0x3002`).
+- `cv2003 20231011 1lane` — sensor driver build, MIPI one lane.
+- `set format 0x203` = `FORMAT_1080P25`, i.e. a 1920×1080 input — not a 5 MP sensor.
+
+The full boot log (individual identifiers redacted — serial number, MACs, Tuya
+device id, UUID, keys and passwords) is attached: [stock-ipcam-boot.log](stock-ipcam-boot.log).
+
 Register banks involved: `0x30xx` (timings, VTS/HTS, exposure/gain),
 `0x31xx`, `0x33xx`, `0x34xx`, `0x35xx`, `0x36xx`, `0x38xx`, `0x39xx` (MIPI).
 Mirror/flip is reg `0x3028` (bit 1 — flip, bit 0 — mirror; in the argument of stock `set_flipmirror` it is the other way round).

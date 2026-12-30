@@ -1,0 +1,599 @@
+[DEBUG] [IPCam] [2026-12-30 10:00:39] (main:1003) ipcam version is V1.17.74 build 20260316 17:24:26
+
+[main, 1018] ************ debug ************
+[main, 1071] ************ debug ************
+[INFO] [SYS_CTRL] [2026-12-30 10:00:39] (sysctrl_read_hw_config:901) read hwconfig ok
+
+[main, 1074] ************ debug ************
+[main, 1076] ************ debug ************
+[main, 1078] ************ debug ************
+[main, 1081] ************ debug ************
+[main, 1084] ************ debug ************
+try read sensor cv2003_mipi
+try sensor CV2003_MIPI
+addr=0x6a,pid1=2,pid2=3
+ADV_ISP version: 		V1.1.1 17.0.0(build 000)(g22deac8), build: 2022-12-16
+detected sensor cv2003_mipi
+[main, 1087] ************ debug ************
+p2p_type 1
+p2p_id [REDACTED]
+mac [MAC REDACTED]
+serial_num [REDACTED]
+build_time 217232172
+data_len 32
+[DEBUG] [LICENCE] [2026-12-30 10:00:43] (m_authentication_read:245) read auth ok
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (m_net_check_iface_status:5619) iface eth0 support=1 carrier=1
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (m_net_check_iface_status:5619) iface wlan0 support=1 carrier=0
+
+net config:dhcp=1, dhcp_timeout=20, ip=, mask=, gw=, dns= dns2=
+net config:dhcp=1, dhcp_timeout=20, ip=, mask=, gw=, dns= dns2=
+net config:dhcp=1, dhcp_timeout=30, ip=, mask=, gw=, dns= dns2=
+[main, 1144] ************ debug ************
+[main, 1151] ************ debug ************
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2682) IFLA_IFNAME=lo
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2687) IFA_LABEL=lo
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2699) NEWLINK: ifi_flags=0x10049 ([UP][RUNNING][LOWER_UP])
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2682) IFLA_IFNAME=eth0
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2687) IFA_LABEL=eth0
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2699) NEWLINK: ifi_flags=0x11043 ([UP][RUNNING][LOWER_UP])
+
+[DEBUG] [NET] [2026-12-30 10:00:43] (netlink_interface:2717) eth0 link up
+
+[main, 1153] ************ debug ************
+[DEBUG] [NTP] [2026-12-30 10:00:43] (_init_ntp_default_attr:165) get attr ok
+
+[DEBUG] [NTP] [2026-12-30 10:00:43] (m_ntp_get_default_attr:225) get attr ok
+
+[main, 1155] ************ debug ************
+[DEBUG] [ACCOUNT] [2026-12-30 10:00:43] (m_account_init:341) init ok
+
+[main, 1157] ************ debug ************
+[dsp] version: V1.1.1 17.0.2(build 002)(g5e638b6),build: 2023-01-06
+isp version:		V1.1.1 17.0.1(build 006)(g873427b)
+ispcore version:	V1.1.1 17.0.1(build 006)(g873427b)
+addr=0x6a,pid1=2,pid2=3
+cv2003 20231011 1lane
+mipi version:		V1.1.1 17.0.0(build 000)(gc4201ac)
+
+@@@@@@set format 0x203 
+@@@@@@finished
+
+sns_cfg.v_cycle 1350-0x546
+[main, 1165] ************ debug ************
+venc chn 0 default attr: w=2560, h=1440, fps=20, bitrate=512
+venc chn 1 default attr: w=640, h=480, fps=20, bitrate=256
+<DEBUG> [        ] [ 178] create venc channel 0 ok
+<DEBUG> [        ] [ 178] create venc channel 1 ok
+<DEBUG> [   VIDEO] [ 271] init ok
+[main, 1168] ************ debug ************
+[ACW_MPI] version: V1.1.1 17.0.1(build 009)(gb0662af),build: 2023-02-07
+[DEBUG] [AUDIO] [2026-12-30 10:00:43] (m_audio_init:96) init ok
+
+[main, 1170] ************ debug ************
+ADV_OSD version: 		V1.1.1 17.0.0(build 000)(g22deac8),build: 2022-12-16
+[DEBUG] [OSD] [2026-12-30 10:00:43] (m_osd_init:2963) init ok, fontlib size is 16
+
+[main, 1172] ************ debug ************
+MD version: 		V1.1.1 17.0.0(build 000)(g22deac8), build: 2022-12-16
+<DEBUG> [      MD] [ 374] init ok
+[main, 1174] ************ debug ************
+[DEBUG] [MPD] [2026-12-30 10:00:43] (m_pd_init:737) init ok
+
+[main, 1176] ************ debug ************
+[main, 1178] ************ debug ************
+[main, 1180] ************ debug ************
+<DEBUG> [VOICE_DETECT] [ 422] get attr ok
+<DEBUG> [VOICE_DETECT] [ 340] init ok
+[main, 1182] ************ debug ************
+[main, 1184] ************ debug ************
+<DEBUG> [   IMAGE] [ 783] get image attr ok
+<DEBUG> [   IMAGE] [ 994] get default image attr ok
+[main, 1186] ************ debug ************
+alarm in is not supported
+<DEBUG> [ALARM IN] [ 316] alarm in init ok
+[main, 1188] ************ debug ************
+[DEBUG] [ALARM OUT] [2026-12-30 10:00:43] (m_alarm_out_init:824) alarm out init ok
+
+[main, 1190] ************ debug ************
+<DEBUG> [PRIVACY MASK] [  25] init ok
+[main, 1192] ************ debug ************
+[main, 1194] ************ debug ************
+[main, 1200] ************ debug ************
+[main, 1206] ************ debug ************
+[main, 1208] ************ debug ************
+[main, 1210] ************ debug ************
+<DEBUG> [ GB28181] [ 146] get default attr ok
+<DEBUG> [ GB28181] [ 327] get default attr ok
+<DEBUG> [ GB28181] [ 170] init ok
+[main, 1212] ************ debug ************
+[main, 1217] ************ debug ************
+[DEBUG] [PTZ] [2026-12-30 10:00:43] (m_ptz_init:1783) init ok
+
+[main, 1230] ************ debug ************
+[main, 1233] ************ debug ************
+[main, 1236] ************ debug ************
+[main, 1239] ************ debug ************
+qwt sdk init ok
+[main, 1242] ************ debug ************
+[main, 1245] ************ debug ************
+[main, 1248] ************ debug ************
+[main, 1251] ************ debug ************
+[main, 1254] ************ debug ************
+[DEBUG] [NTP] [2026-12-30 10:00:43] (m_ntp_get_attr:211) get attr ok
+
+[DEBUG] [MPD] [2026-12-30 10:00:43] (m_pd_get_trip_line_attr:895) get attr ok
+
+<DEBUG> [ALARM IN] [ 368] get attr ok
+<DEBUG> [ GB28181] [ 303] get attr ok
+<DEBUG> [  DEVICE] [ 408] set dev_type [T41] ok
+<DEBUG> [  DEVICE] [ 399] set nickname [T41] ok
+<DEBUG> [  DEVICE] [ 417] set channel name [Channel0] ok
+<DEBUG> [  DEVICE] [ 444] set language ok
+<DEBUG> [  DEVICE] [ 844] sync timezone and dst done
+<DEBUG> [  DEVICE] [ 871] set timezone 16 ok
+<DEBUG> [  DEVICE] [1908] set voice type ok
+<DEBUG> [  DEVICE] [1922] set manufacture [Vatilon] ok
+<DEBUG> [  DEVICE] [1931] set location [ShenZhen] ok
+[DEBUG] [NTP] [2026-12-30 12:00:43] (m_ntp_set_attr:264) set attr ok
+
+<DEBUG> [   IMAGE] [1377] set iamge attr ok
+[DEBUG] [OSD] [2026-12-30 12:00:43] (m_osd_set_attr:3050) set attr ok, snr channel=0
+
+<DEBUG> [PRIVACY MASK] [ 123] set attr ok
+set video channel 0 attr:
+	 enType=H265
+	 width=2560
+	 height=1440
+	 framerate=20
+	 gop=4
+	 rc_mode=VBR
+	 bitrate=512
+	 quality=3
+	 smart_enable=0
+<DEBUG> [   VIDEO] [ 402] set attr ok, channel=0
+set video channel 1 attr:
+	 enType=H264
+	 width=640
+	 height=480
+	 framerate=20
+	 gop=4
+	 rc_mode=VBR
+	 bitrate=256
+	 quality=5
+	 smart_enable=0
+<DEBUG> [   VIDEO] [ 402] set attr ok, channel=1
+[DEBUG] [AUDIO] [2026-12-30 12:00:43] (m_audio_input_set_attr:159) set ai volume 80
+
+[DEBUG] [AUDIO] [2026-12-30 12:00:43] (m_audio_input_set_attr:168) set ai attr ok
+
+<DEBUG> [    RTSP] [ 754] rtsp audio enable 1
+[DEBUG] [AUDIO] [2026-12-30 12:00:43] (m_audio_output_set_attr:296) set ao volume 100
+
+[DEBUG] [AUDIO] [2026-12-30 12:00:43] (m_audio_output_set_attr:300) set ao attr ok
+
+<DEBUG> [      MD] [ 438] set attr 0
+[DEBUG] [MPD] [2026-12-30 12:00:43] (m_pd_set_attr:802) set attr 0
+
+[DEBUG] [MPD] [2026-12-30 12:00:43] (m_pd_set_trip_line_attr:876) set trip line attr 0
+
+<DEBUG> [VOICE_DETECT] [ 380] set attr ok
+<DEBUG> [ALARM IN] [ 350] set attr 0
+[DEBUG] [ALARM OUT] [2026-12-30 12:00:43] (m_alarm_out_set_attr:876) set alarm out attr ok
+
+[DEBUG] [ALARM OUT] [2026-12-30 12:00:43] (m_alarm_center_set_attr:1614) set alarm center attr ok
+
+<ERROR> [ GB28181] [ 105] invalid attr!
+[FD] enable=1, size_min=4, sensitivity=50, show_face=1, rect_num=0, rect=(0, 0, 8, 8),(0, 0, 0, 0),(0, 0, 0, 0),(0, 0, 0, 0)
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2771) eth0 Hardware address is [MAC REDACTED]
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2682) IFLA_IFNAME=sit0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2687) IFA_LABEL=sit0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2699) NEWLINK: ifi_flags=0x80 ()
+
+*************************_net_status_notify: eth0-2****************************
+[2026-12-30 12:00:44] [INFO] set net local iface eth0
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2682) IFLA_IFNAME=wlan0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2687) IFA_LABEL=wlan0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2699) NEWLINK: ifi_flags=0x1002 ()
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2682) IFLA_IFNAME=p2p0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2687) IFA_LABEL=p2p0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface:2699) NEWLINK: ifi_flags=0x1002 ()
+
+<DEBUG> [   IMAGE] [1687] get lamp default attr ok
+<DEBUG> [   IMAGE] [1701] set lamp default attr ok
+[INFO] [SYS_CTRL] [2026-12-30 12:00:44] (sysctrl_read_config:4080) read config ok
+
+[main, 1257] ************ debug ************
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface_addr:2810) IFLA_IFNAME=eth0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface_addr:2815) IFA_LABEL=eth0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface_addr:2866) eth0 delete ip 192.168.0.195, broadcast 192.168.0.255
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface_addr:2810) IFLA_IFNAME=eth0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface_addr:2815) IFA_LABEL=eth0
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_interface_addr:2862) eth0 set ip 192.168.0.195, broadcast 192.168.0.255
+
+[DEBUG] [NET] [2026-12-30 12:00:44] (netlink_route:2955) set gateway 192.168.0.1
+
+[INFO] [SYS_CTRL] [2026-12-30 12:00:44] (sysctrl_read_ptz_config:7279) read ptz config ok
+
+[main, 1260] ************ debug ************
+[DEBUG] [NTP] [2026-12-30 12:00:44] (m_ntp_get_default_attr:225) get attr ok
+
+<DEBUG> [   IMAGE] [ 994] get default image attr ok
+<DEBUG> [PRIVACY MASK] [  84] get default attr ok
+<DEBUG> [      MD] [ 475] get attr ok
+[DEBUG] [MPD] [2026-12-30 12:00:44] (m_pd_get_default_attr:839) get default attr ok
+
+<DEBUG> [VOICE_DETECT] [ 422] get attr ok
+<DEBUG> [ALARM IN] [ 382] get attr ok
+<DEBUG> [ GB28181] [ 327] get default attr ok
+<DEBUG> [   IMAGE] [1687] get lamp default attr ok
+dest=255.255.255.255
+[DEBUG] [NTP] [2026-12-30 12:00:44] (m_ntp_set_default_attr:244) set default attr ok
+
+<DEBUG> [   IMAGE] [ 980] set default image attr ok
+<DEBUG> [PRIVACY MASK] [  97] set default attr ok
+<DEBUG> [   VIDEO] [1019] set default attr ok, channel=0
+<DEBUG> [   VIDEO] [1019] set default attr ok, channel=1
+<DEBUG> [      MD] [ 491] set default attr ok
+[DEBUG] [MPD] [2026-12-30 12:00:44] (m_pd_set_default_attr:855) set default attr ok
+
+<DEBUG> [VOICE_DETECT] [ 441] set default attr ok
+<DEBUG> [ALARM IN] [ 396] set default attr ok
+[DEBUG] [ALARM OUT] [2026-12-30 12:00:44] (m_alarm_center_set_default_attr:1646) set default alarm center attr ok
+
+<DEBUG> [ GB28181] [ 349] set default attr ok
+[DEBUG] [UART] [2026-12-30 12:00:44] (m_uart_set_default_attr:89) set uart default attr ok
+
+<DEBUG> [   IMAGE] [1701] set lamp default attr ok
+[INFO] [SYS_CTRL] [2026-12-30 12:00:44] (sysctrl_read_custom_config:7098) read factory config ok
+
+[main, 1263] ************ debug ************
+[main, 1283] ************ debug ************
+[main, 1293] ************ debug ************
+weber module start...
+[main, 1297] ************ debug ************
+ADV_SMARTIR version: 		V1.1.1 17.0.0(build 000)(g22deac8), build: 2022-12-16
+[main, 1300] ************ debug ************
+[main, 1303] ************ debug ************
+[main, 1306] ************ debug ************
+<DEBUG> [        ] [1033] channel=0, width=2560, height=1440, framerate=20, bitrate=512
+<DEBUG> [        ] [ 318] set vpss channel 0: res=2560 x 1440, fps=20
+<DEBUG> [        ] [ 302] set venc channel attr: channel=0, encoder=H265, w=2560, h=1440, framerate=20, gop=4
+<DEBUG> [   VIDEO] [ 908] start channel 0, ret 0
+[main, 1311] ************ debug ************
+[DEBUG] [OSD] [2026-12-30 12:00:44] (m_osd_start:3221) start ok, channel = 0, stream = 0
+
+[main, 1313] ************ debug ************
+<DEBUG> [        ] [1033] channel=1, width=640, height=480, framerate=20, bitrate=256
+<DEBUG> [        ] [ 318] set vpss channel 1: res=640 x 480, fps=20
+<DEBUG> [        ] [ 302] set venc channel attr: channel=1, encoder=H264, w=640, h=480, framerate=20, gop=4
+<DEBUG> [   VIDEO] [ 908] start channel 1, ret 0
+[main, 1311] ************ debug ************
+[OSD]warring: TOSD config too fast, will delay for last completed!
+[DEBUG] [OSD] [2026-12-30 12:00:44] (m_osd_start:3221) start ok, channel = 0, stream = 1
+
+[main, 1313] ************ debug ************
+[DEBUG] [AUDIO] [2026-12-30 12:00:44] (m_audio_input_start:227) start ai 0
+
+[main, 1317] ************ debug ************
+[main, 1322] ************ debug ************
+<DEBUG> [PRIVACY MASK] [  56] start -1
+[main, 1326] ************ debug ************
+[DEBUG] [MPD] [2026-12-30 12:00:44] (m_pd_start:767) start pd 0
+
+[main, 1329] ************ debug ************
+[main, 1332] ************ debug ************
+[main, 1335] ************ debug ************
+[DEBUG] [PTZ] [2026-12-30 12:00:45] (_ptz_thread:1697) ptz cmd 1
+
+FH_NNA_DET_Init 402: NBG Major(0x3e9) Minor(0x754a)
+size = 0x3916a0 (3741344) use_extra_mem= 0
+FH_NNA_DET_Init ok 0x868c70
+[main, 1344] ************ debug ************
+<DEBUG> [      MD] [ 403] start md 0
+[main, 1350] ************ debug ************
+[main, 1353] ************ debug ************
+<DEBUG> [    RTSP] [ 695] rtsp server started
+[main, 1356] ************ debug ************
+onvif discovery start
+<DEBUG> [   ONVIF] [  94] onvif started
+[main, 1359] ************ debug ************
+<DEBUG> [ GB28181] [ 206] disabled
+[main, 1397] ************ debug ************
+[WARN] [20261230_120045.697934] [streams_service_app.c:sservice_init:2173] sservice_create version = V1.1.8_B20250512_111545
+
+[INFO] [20261230_120045.700746] [ws.c:accept_recv_thread:826] ws_accept_recv_thread in
+
+[INFO] [20261230_120045.701729] [ws.c:ws_write_thread:878] ws_write_thread in
+
+*************
+ 0x5af5f0 
+*****************
+*************
+ 0x157df4 
+*****************
+[INFO] [20261230_120045.703136] [ws.c:ws_socket_checkclose_thread:942] ws_socket_checkclose_thread in
+
+sdk start
+[INFO] [20261230_120045.704131] [udpservice.c:udp_recvdata_thread:552] udp_recvdata_thread in
+
+[01-01 18:12:15 TUYA D][tuya_ws_db.c:450] init fs. Path: /tmp/etc/config/ 
+[01-01 18:12:15 TUYA I][kv_storge.c:45] Init Kvs With File:/tmp/etc/config/
+[01-01 18:12:15 TUYA D][simplekv.c:945] path:/tmp/etc/config/
+[01-01 18:12:15 TUYA D][simplekv.c:981] get encrypt_key[REDACTED]
+[WARN] [20261230_120045.706106] [streams_service_app.c:sservice_set_sparam:2881] sservice_set_sparam openmempool = 1 max_mem_size = 2621440 allmax_connect_counts = 10 connect_mem_size = 0 max_videostreams_counts = 5
+
+[INFO] [20261230_120045.706452] [ws.c:ws_socket_openserver:1050] server port: 000.000.000.000:9101
+
+[INFO] [Server] [2026-12-30 12:00:45] (hsn_server_start:689) hsns build version May 12 2025, 11:15:42
+
+[INFO] [20261230_120045.707101] [udpservice.c:udp_service_checkclose_thread:807] udp_service_checkclose_thread in
+
+[INFO] [20261230_120045.707403] [udpservice.c:streamkcp_recv_thread:698] streamkcp_recv_thread in
+
+[INFO] [20261230_120045.707565] [udpservice.c:streamkcp_send_thread:749] streamkcp_send_thread in
+
+[INFO] [20261230_120045.707746] [streams_service_app.c:handshake_thread:2134] handshake_thread in
+
+[01-01 18:12:15 TUYA D][simplekv.c:1012] both file exist
+[INFO] [20261230_120045.708386] [message_deal_threadpool.c:threadpool_message_thread:125] threadpool_message_thread in
+
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:252] tuya_ipc_sdk_mqtt_online_proc thread start success
+
+[INFO] [20261230_120045.708700] [message_deal_threadpool.c:threadpool_message_thread:125] threadpool_message_thread in
+
+[01-01 18:12:15 TUYA D][simplekv.c:310] size in: 0 and final: 28700 And mag_rec_max: 512
+[01-01 18:12:15 TUYA D][simplekv.c:325] create data hd success
+[01-01 18:12:15 TUYA D][simplekv.c:1055] read from normal file
+[INFO] [20261230_120045.709381] [message_deal_threadpool.c:threadpool_message_thread:125] threadpool_message_thread in
+
+[INFO] [20261230_120045.709533] [message_deal_threadpool.c:threadpool_message_thread:125] threadpool_message_thread in
+
+[INFO] [20261230_120045.709663] [message_deal_threadpool.c:threadpool_message_thread:125] threadpool_message_thread in
+
+[01-01 18:12:15 TUYA D][simplekv.c:765] curr db is V2. No need to upgrade
+[01-01 18:12:15 TUYA D][simplekv.c:555] head check success
+[01-01 18:12:15 TUYA D][simplekv.c:658] read and check head success
+[01-01 18:12:15 TUYA D][simplekv.c:1075] read from normal file success
+[01-01 18:12:15 TUYA I][uni_thread.c:228] thread_create name:sys_timer,stackDepth:4096,totalstackDepth:4096,priority:5
+[01-01 18:12:15 TUYA D][simplekv.c:1111] init from normal file success.
+[01-01 18:12:15 TUYA I][mqc_app.c:350] mqc app init ...
+[01-01 18:12:15 TUYA I][uni_thread.c:228] thread_create name:cmmod,stackDepth:4096,totalstackDepth:8192,priority:4
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:5 cnt:1
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:31 cnt:2
+[01-01 18:12:15 TUYA D][svc_online_log.c:295] svc online log init success
+[01-01 18:12:15 TUYA D][log_seq.c:894] read m:0 f:0 l:0
+[01-01 18:12:15 TUYA I][uni_thread.c:228] thread_create name:wk_th-0,stackDepth:5120,totalstackDepth:13312,priority:3
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:gw_bi isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:0 gw_bi
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:gw_bi find value.Len:256
+[01-01 18:12:15 TUYA D][ws_db_gw.c:208] gw base read finish:0
+[01-01 18:12:15 TUYA D][tuya_bt_sdk.c:92] ty bt cmmod regist ok:1
+uuid: 20
+[REDACTED]
+devid_tmp: 16
+[REDACTED]
+devid_tmp2: 20
+[REDACTED]
+[01-01 18:12:15 TUYA D][tuya_ble_api.c:315] upd adv para, send conn_req beacon.
+dev id key: 16
+[REDACTED]
+[01-01 18:12:15 TUYA I][bt_ext_porting.c:117] [TUYA-BTUART]tuya ext bt port init
+[01-01 18:12:15 TUYA N][tuya_ble_api.c:650] ble sdk re_inited
+[01-01 18:12:15 TUYA D][tuya_ble_active.c:523] bt active init
+[01-01 18:12:15 TUYA N][tuya_bt_sdk.c:141] ty bt sdk init success finish
+create ring buffer para is NULL
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:0 Enable:1
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:98] video_bitrate 2048, video_fps 20
+[01-01 18:12:15 TUYA D][tuya_ring_buffer.c:536] Init Ring Buffer. ch0st0tr0 bitrate:2048 fps:20
+[01-01 18:12:15 TUYA D][tuya_ring_buffer.c:568] Ring buffer malloc 2621440 bytes for ch0st0tr0, max frame size 393216
+[01-01 18:12:15 TUYA D][uni_thread.c:250] Thread:cmmod Exec Start. Set to Running Stat
+[01-01 18:12:15 TUYA D][uni_thread.c:250] Thread:wk_th-0 Exec Start. Set to Running Stat
+[01-01 18:12:15 TUYA D][uni_thread.c:250] Thread:sys_timer Exec Start. Set to Running Stat
+[01-01 18:12:15 TUYA I][tuya_ring_buffer.c:588] Init Ring Buffer success: ch0st0tr0 size:2621440 nodes:200
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:106] init ring buffer success. channel:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:1 Enable:1
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:98] video_bitrate 768, video_fps 20
+[01-01 18:12:15 TUYA D][tuya_ring_buffer.c:536] Init Ring Buffer. ch0st0tr1 bitrate:768 fps:20
+[01-01 18:12:15 TUYA D][tuya_ring_buffer.c:568] Ring buffer malloc 983040 bytes for ch0st0tr1, max frame size 147456
+[INFO] [SADP] [2026-12-30 12:00:45] (_sniffer_new:418) sniffer start ok (sniffer=0x8863f8(1), iface=eth0)
+
+[INFO] [HSN_SADP] [2026-12-30 12:00:45] (hsn_sniffer_start:159) sniffer 1 on eth0 started
+
+[INFO] [BC] [2026-12-30 12:00:45] (hsn_broadcast_start:297) service on eth0 started (32)
+
+[INFO] [HNPS] [2026-12-30 12:00:45] (m_transmit_init:737) hsns init ok
+
+[main, 1403] ************ debug ************
+[main, 1406] ************ debug ************
+[main, 1419] ************ debug ************
+[main, 1422] ************ debug ************
+[main, 1425] ************ debug ************
+watchdog enabled, timeout=30
+<DEBUG> [     WDT] [  15] open watch dog 0
+[main, 1429] ************ debug ************
+[01-01 18:12:15 TUYA I][tuya_ring_buffer.c:588] Init Ring Buffer success: ch0st0tr1 size:983040 nodes:200
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:106] init ring buffer success. channel:1
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:2 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:3 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:4 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:5 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:6 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:7 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:8 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:9 Enable:1
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:88] audio_sample 8000, audio_databits 16, audio_fps 25
+[01-01 18:12:15 TUYA D][tuya_ring_buffer.c:536] Init Ring Buffer. ch0st0tr9 bitrate:125 fps:25
+[01-01 18:12:15 TUYA D][tuya_ring_buffer.c:568] Ring buffer malloc 160000 bytes for ch0st0tr9, max frame size 23936
+[01-01 18:12:15 TUYA I][tuya_ring_buffer.c:588] Init Ring Buffer success: ch0st0tr9 size:160000 nodes:250
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:106] init ring buffer success. channel:9
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:10 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:11 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:12 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:13 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:14 Enable:0
+[01-01 18:12:15 TUYA D][tuya_ipc_sdk_simple_start.c:79] init ring buffer Channel:15 Enable:0
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:gw_bi isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:0 gw_bi
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:gw_bi find value.Len:256
+[01-01 18:12:15 TUYA D][ws_db_gw.c:208] gw base read finish:0
+[01-01 18:12:15 TUYA D][tuya_svc_upgrade.c:796] tuya svc upgrade init success!
+[01-01 18:12:15 TUYA N][tuya_devos_entry.c:1758] Last reset reason: 255
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:gw_bi isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:0 gw_bi
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:gw_bi find value.Len:256
+[01-01 18:12:15 TUYA D][ws_db_gw.c:208] gw base read finish:0
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:tls_ca_cnt isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:9 tls_ca_cnt
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:tls_ca_cnt find value.Len:16
+[01-01 18:12:15 TUYA D][tuya_tls.c:319] tls_ca_cnt:1 and parse:1
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:tls_ca0 isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:8 tls_ca0
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:tls_ca0 find value.Len:2688
+[01-01 18:12:15 TUYA D][tuya_tls.c:349] Parse DER tls_ca0:2002 success
+[tuya_adapter_wifi_get_mac:640] wf=0
+WIFI Get MAC [MAC REDACTED]
+[01-01 18:12:15 TUYA N][tuya_devos_entry.c:1122] serial_no:[REDACTED]
+Set Country Code:(null) 
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:gw_wsm isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:1 gw_wsm
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:gw_wsm find value.Len:160
+[01-01 18:12:15 TUYA D][ws_db_gw.c:344] gw_wsm read success
+[01-01 18:12:15 TUYA N][tuya_devos_entry.c:1153] gw_cntl.gw_wsm.stat:2
+[01-01 18:12:15 TUYA N][tuya_devos_netcfg.c:1345] gw_cntl->gw_wsm.nc_tp:9
+[01-01 18:12:15 TUYA N][tuya_devos_netcfg.c:1346] gw_cntl->gw_wsm.md:0
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:gw_di isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:2 gw_di
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:gw_di find value.Len:416
+[01-01 18:12:15 TUYA D][ws_db_gw.c:515] gw_di read success
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:is_stride isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:10 is_stride
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:is_stride find value.Len:16
+[01-01 18:12:15 TUYA D][tuya_devos_entry.c:770] stride from flash: 0.
+[01-01 18:12:15 TUYA D][tuya_devos_entry.c:798] ver no change.
+[01-01 18:12:15 TUYA N][tuya_devos_entry.c:1212] gw_cntl.gw_if.abi:0 input:0
+[01-01 18:12:15 TUYA N][tuya_devos_entry.c:1213] gw_cntl.gw_if.product_key:[PRODUCT KEY REDACTED], input:[PRODUCT KEY REDACTED]
+[01-01 18:12:15 TUYA N][tuya_devos_entry.c:1214] gw_cntl.gw_if.tp:0, input:0
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:gw_ai isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:12 gw_ai
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:gw_ai find value.Len:592
+[01-01 18:12:15 TUYA D][ws_db_gw.c:640] gw_ai read success
+[01-01 18:12:15 TUYA D][uni_network.c:417] set_dns_region:2
+[01-01 18:12:15 TUYA D][uni_network.c:268] cache dns [http://a.tuyaeu.com/d.json]<->[35.159.150.3]
+[01-01 18:12:15 TUYA D][uni_network.c:268] cache dns [https://a2.tuyaeu.com/d.json]<->[18.156.66.203]
+[01-01 18:12:15 TUYA D][uni_network.c:268] cache dns [m2.tuyaeu.com:1883]<->[18.184.31.90]
+[01-01 18:12:15 TUYA D][uni_network.c:268] cache dns [m2.tuyaeu.com:8883]<->[18.184.31.90]
+[01-01 18:12:15 TUYA D][uni_network.c:268] cache dns [baal.tuyaeu.com:443]<->[3.124.173.10]
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:e1nxxng0 isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1251] find key:11 e1nxxng0
+[01-01 18:12:15 TUYA D][simplekv.c:1280] key:e1nxxng0 find value.Len:3056
+[01-01 18:12:15 TUYA D][ws_db_gw.c:699] schema e1nxxng0 read success
+[01-01 18:12:15 TUYA D][tuya_devos_utils.c:872] create dev_cntl Success 
+[01-01 18:12:15 TUYA D][tuya_devos_entry.c:1780] enter success_proc
+[01-01 18:12:15 TUYA D][tuya_devos_health.c:37] init watchdog, interval: 60
+[01-01 18:12:15 TUYA D][tuya_devos_health.c:318] watch_dog_interval:60, monitor_detect_interval:600
+[01-01 18:12:15 TUYA I][uni_thread.c:228] thread_create name:health_monitor,stackDepth:1536,totalstackDepth:14848,priority:5
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:300 cnt:3
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:302 cnt:4
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:304 cnt:5
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:307 cnt:6
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:308 cnt:7
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:312 cnt:8
+[01-01 18:12:15 TUYA D][tuya_ipc_mqtt_subscribe.c:293] iot_register_extra_mqt_cb done
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:11 cnt:9
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:41 cnt:10
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:100 cnt:11
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:27 cnt:12
+[01-01 18:12:15 TUYA N][tuya_bt_sdk.c:162] ty bt upd product:[PRODUCT KEY REDACTED] 0
+uuid: 20
+[REDACTED]
+dev_id_tmp: 16
+[REDACTED]
+dev_id_tmp2: 20
+[REDACTED]
+[01-01 18:12:15 TUYA D][tuya_devos_netcfg.c:1064] nc_tp:9, md:0
+[01-01 18:12:15 TUYA D][tuya_devos_netlink.c:206] dev_nw_cfg_active_stage:3
+[01-01 18:12:15 TUYA I][uni_thread.c:228] thread_create name:lpc_task,stackDepth:3072,totalstackDepth:17920,priority:3
+[01-01 18:12:15 TUYA D][tuya_devos_netlink.c:102] gw_wsm stat:2
+[01-01 18:12:15 TUYA D][tuya_devos_entry.c:542] dev_nw_cfg_active_stage:6
+[01-01 18:12:15 TUYA N][tuya_bt_sdk.c:171] ty bt upd localkey
+[01-01 18:12:15 TUYA N][tuya_ble_api.c:425] upd login key len:6
+[01-01 18:12:15 TUYA I][mqc_app.c:387] mqc app start ...
+[01-01 18:12:15 TUYA D][mqc_app.c:459] MQTT Protocol URL:m2.tuyaeu.com:8883 Port:8883
+[01-01 18:12:15 TUYA D][mqc_app.c:473] TLS disable
+[01-01 18:12:15 TUYA D][mqc_app.c:308] TLS Mode:4
+[01-01 18:12:15 TUYA D][mqtt_client.c:291] subcribe_topic:smart/device/in/[DEVICE ID REDACTED], client_id:[DEVICE ID REDACTED], user_name:[DEVICE ID REDACTED], passwd:[REDACTED]
+[01-01 18:12:15 TUYA D][mqtt_client.c:322] domain<0> m2.tuyaeu.com:8883 HAVE PORT
+[01-01 18:12:15 TUYA D][mqtt_client.c:325] PARSE m2.tuyaeu.com:8883
+[01-01 18:12:15 TUYA D][mqtt_client.c:353] wakeup_domain_tbl<0> m2.tuyaeu.com:1883 HAVE PORT
+[01-01 18:12:15 TUYA D][mqtt_client.c:356] PARSE m2.tuyaeu.com:1883
+[01-01 18:12:15 TUYA D][mqc_app.c:520] mqtt send topic:smart/device/out/[DEVICE ID REDACTED]
+[01-01 18:12:15 TUYA D][mqc_app.c:522] mqtt-media send topic:d/m/o/[DEVICE ID REDACTED]
+[01-01 18:12:15 TUYA I][uni_thread.c:228] thread_create name:mq_cntl_task,stackDepth:4096,totalstackDepth:22016,priority:4
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:64 cnt:13
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:22 cnt:14
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:55 cnt:15
+[01-01 18:12:15 TUYA D][simplekv.c:1211] read key:timer_arr isFuzzy:0 skipCnt:0
+[01-01 18:12:15 TUYA D][simplekv.c:1247] no key find
+[01-01 18:12:15 TUYA D][simplekv.c:1294] __read_kv_raw fail. -3
+[01-01 18:12:15 TUYA D][simplekv.c:1336] __read_kv_with_decode fail. -3
+[01-01 18:12:15 TUYA D][tuya_svc_timer_task.c:146] no timer
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:13 cnt:16
+[01-01 18:12:15 TUYA D][mqc_app.c:144] mq_pro:15 cnt:17
+[01-01 18:12:15 TUYA D][tuya_svc_upgrade.c:826] upgrade active success
+[01-01 18:12:15 TUYA D][svc_online_log.c:217] mqtt log topic init log/realtime/[DEVICE ID REDACTED]
+[01-01 18:12:15 TUYA D][svc_online_log.c:219] mqtt log topic init log/runstat/[DEVICE ID REDACTED]
+[01-01 18:12:15 TUYA D][svc_online_log.c:317] svc online log active success
+[01-01 02:00:00 TUYA E][tuya_devos_netcfg.c:330] all netcfg stop fail:-1
+[01-01 02:00:00 TUYA N][tuya_devos_netcfg.c:342] stop smt cfg mthd:0, ret:-1
+[01-01 02:00:00 TUYA D][tuya_ble_api.c:315] upd adv para, send conn_req beacon.
+dev id key: 16
+[REDACTED]
+[01-01 02:00:00 TUYA I][bt_ext_porting.c:178] [TUYA-BTUART]reset adv: 
+[REDACTED]
+[01-01 02:00:00 TUYA I][bt_ext_porting.c:180] [TUYA-BTUART]resp: 
+[REDACTED]
+@@@@@ ble_gap_adv_set_data:28,data:[REDACTED]
+lib_ble_main_init
+smt set device name, szname:TY
+[01-01 02:00:00 TUYA D][uni_thread.c:250] Thread:mq_cntl_task Exec Start. Set to Running Stat
+[01-01 02:00:00 TUYA D][simplekv.c:1211] read key:p2p_pwd isFuzzy:0 skipCnt:0
+[01-01 02:00:00 TUYA D][simplekv.c:1251] find key:6 p2p_pwd
+[01-01 02:00:00 TUYA D][simplekv.c:1280] key:p2p_pwd find value.Len:16
+[01-01 02:00:00 TUYA D][tuya_ipc_p2p_common.c:550] get p2p passwd = [REDACTED]
+[01-01 02:00:00 TUYA D][uni_network.c:314] unw_gethostbyname m2.tuyaeu.com, prio 2
+
+[01-01 02:00:00 TUYA D][uni_network.c:353] use dynamic dns ip:18.184.31.90 for domain:m2.tuyaeu.com
+[01-01 02:00:00 TUYA D][mqtt_client.c:1406] select mqtt host:m2.tuyaeu.com
+[01-01 02:00:00 TUYA N][mqtt_client.c:1427] mqtt get serve ip success
+[01-01 02:00:00 TUYA D][mqtt_client.c:932] serverIP 314056538 port:8883
+[01-01 02:00:00 TUYA D][uni_thread.c:250] Thread:lpc_task Exec Start. Set to Running Stat
+[01-01 02:00:00 TUYA D][app_agent.c:1358] Setup TCP Server On Port:6668
+[01-01 02:00:00 TUYA D][tuya_iot_wired_wifi_api.c:608] register wifi network monitor. interval:1
+[01-01 02:00:00 TUYA D][tuya_ipc_sdk_simple_start.c:707] tuya ipc sdk start is complete
+
+======>>atbm_ble_start>>>
+nimble_port_init++
+ble_npl_eventq_main
+msys block_count:20
+acl block_count:40
+[01-01 02:00:00 TUYA D][uni_thread.c:250] Thread:health_monitor Exec Start. Set to Running Stat

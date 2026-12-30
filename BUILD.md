@@ -121,6 +121,9 @@ custom/tools/build_aacenc.sh        # AAC for the microphone
 custom/tools/build_static.sh        # busybox, dropbear
 custom/tools/build_jsonfilter.sh    # needed by the HTTP API
 custom/tools/build_mdnsd.sh         # http://<camera name>.local
+custom/tools/build_https.sh         # HTTPS: lighttpd
+custom/tools/build_onvif.sh         # ONVIF, after build_webrtc.sh
+custom/tools/build_mqtt.sh          # MQTT clients
 
 # vendor files from dump/appfs
 custom/tools/get_drivers.sh         # kernel modules, ARC firmware, Wi-Fi
@@ -295,7 +298,7 @@ on the card:
 
 | File in `custom/` on the card | What is specific |
 |---|---|
-| `etc/net.conf` | `MAC`, `HOSTNAME`, Wi-Fi |
+| `etc/net.conf` | `MAC`, `HOSTNAME`, Wi-Fi; `HTTPS_PORT=443`, `ONVIF=1`, `MQTT=1` turn on the services. Give ONVIF a password: without it the pan-tilt and reboot are open to the whole network |
 | `etc/authorized_keys` | login key |
 | `app/vrec.conf` | motor travel, `rotate`, RTSP password |
 

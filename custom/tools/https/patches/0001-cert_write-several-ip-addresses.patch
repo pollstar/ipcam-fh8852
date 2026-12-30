@@ -1,0 +1,19 @@
+cert_write: several IP: entries in san= all got the address of the last one.
+
+--- a/programs/x509/cert_write.c
++++ b/programs/x509/cert_write.c
+@@ -590,7 +590,13 @@
+                                        subtype_value);
+                         goto exit;
+                     }
+-                    cur->node.san.unstructured_name.p = (unsigned char *) ip;
++                    /* a copy for every address: with the shared buffer all of them became the last one */
++                    cur->node.san.unstructured_name.p = mbedtls_calloc(1, sizeof(ip));
++                    if (cur->node.san.unstructured_name.p == NULL) {
++                        mbedtls_printf("Not enough memory for subjectAltName list\n");
++                        goto usage;
++                    }
++                    memcpy(cur->node.san.unstructured_name.p, ip, sizeof(ip));
+                     cur->node.san.unstructured_name.len = sizeof(ip);
+                 } else if (strcmp(q, "DN") == 0) {
+                     cur->node.type = MBEDTLS_X509_SAN_DIRECTORY_NAME;

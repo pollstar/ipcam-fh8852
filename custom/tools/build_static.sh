@@ -57,6 +57,10 @@ mkdir -p "$BUILD" "$DEST"
 # ---------- busybox ----------
 tar -xjf "$BB_TAR" -C "$BUILD"
 BB=$BUILD/busybox-1.36.1
+# httpd runs /onvif/<name>_service as CGI: ONVIF clients expect exactly this path (svc/onvif.sh)
+for p in "$PROJ"/custom/tools/busybox-patches/*.patch; do
+    patch -d "$BB" -p1 --no-backup-if-mismatch < "$p" > /dev/null
+done
 cp "$PROJ/custom/tools/busybox.config" "$BB/.config"
 
 # Enable an option (or change a value) in the busybox .config.

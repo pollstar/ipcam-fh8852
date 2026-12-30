@@ -121,6 +121,9 @@ custom/tools/build_aacenc.sh        # AAC для микрофона
 custom/tools/build_static.sh        # busybox, dropbear
 custom/tools/build_jsonfilter.sh    # нужен HTTP API
 custom/tools/build_mdnsd.sh         # http://<имя камеры>.local
+custom/tools/build_https.sh         # HTTPS: lighttpd
+custom/tools/build_onvif.sh         # ONVIF, после build_webrtc.sh
+custom/tools/build_mqtt.sh          # клиенты MQTT
 
 # файлы вендора из dump/appfs
 custom/tools/get_drivers.sh         # модули ядра, прошивка ARC, Wi-Fi
@@ -295,7 +298,7 @@ custom/tools/deploy.sh admin@st426                             # всё
 
 | Файл в `custom/` на карте | Что своё |
 |---|---|
-| `etc/net.conf` | `MAC`, `HOSTNAME`, Wi-Fi |
+| `etc/net.conf` | `MAC`, `HOSTNAME`, Wi-Fi; `HTTPS_PORT=443`, `ONVIF=1`, `MQTT=1` включают службы. Задайте пароль ONVIF: без него поворот и перезагрузка открыты всей сети |
 | `etc/authorized_keys` | ключ для входа |
 | `app/vrec.conf` | ход моторов, `rotate`, пароль RTSP |
 

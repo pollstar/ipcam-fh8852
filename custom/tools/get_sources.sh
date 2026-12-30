@@ -27,5 +27,8 @@ ba9c06eecb95aac050140719635073bd997d10d9c111df12f1e787b2940419dd libubox-a396f38
 b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314 busybox-1.36.1.tar.bz2 https://busybox.net/downloads/busybox-1.36.1.tar.bz2
 3a038d2bbc02bf28bbdd20c012091f741a3ec5cbe460691811d714876aad75d1 dropbear-2022.82.tar.bz2 https://matt.ucc.asn.au/dropbear/releases/dropbear-2022.82.tar.bz2
 8f65b60c4e050f251db069bdde63c2eebcad7303f7a4638ef1a7cb423b8fb4c8 mdnsd-1.2.tar.gz https://github.com/troglobit/mdnsd/releases/download/v1.2/mdnsd-1.2.tar.gz
+18de51b393bac4a6827879e1a7ff377c169e414bae92cd245091d80fc2601d13 lighttpd-1.4.85.tar.xz https://download.lighttpd.net/lighttpd/releases-1.4.x/lighttpd-1.4.85.tar.xz
+37b3fade6b8d8b7ecd13ee133c979ad69cb6fe3e0bf0340e75484db038f76799 onvif_simple_server-7a2e335.tar.gz https://github.com/roleoroleo/onvif_simple_server/archive/7a2e335cac788e32bb42a1fab7e4ac6147680019.tar.gz
+ebd07d89d2a446a7f74100ad51272e4a8bf300b61634a7812e19f068f2759de8 mosquitto-2.0.20.tar.gz https://mosquitto.org/files/source/mosquitto-2.0.20.tar.gz
 LIST
 echo "done: $DL"

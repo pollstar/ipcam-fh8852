@@ -1,0 +1,105 @@
+diff --git a/conf.c b/conf.c
+index 4ce1fbc..8db65ea 100644
+--- a/conf.c
++++ b/conf.c
+@@ -26,7 +26,9 @@
+ #include <errno.h>
+ #include <net/if.h>
+ 
++#ifdef HAVE_JSON
+ #include <json-c/json.h>
++#endif
+ #include "conf.h"
+ #include "utils.h"
+ #include "log.h"
+@@ -814,6 +816,7 @@ int process_conf_file(char *file)
+     return 0;
+ }
+ 
++#ifdef HAVE_JSON
+ // Remember to free the string
+ int get_string_from_json(char** var, json_object* j, char* name)
+ {
+@@ -1539,6 +1542,13 @@ oom:
+     free(buffer);
+     return -2;
+ }
++#else
++int process_json_conf_file(char *file)
++{
++    (void) file;
++    return -2;   /* built without json-c: only the key=value configuration file */
++}
++#endif
+ 
+ void free_conf_file()
+ {
+diff --git a/onvif_notify_server.c b/onvif_notify_server.c
+index a89bcbb..0b9caaf 100644
+--- a/onvif_notify_server.c
++++ b/onvif_notify_server.c
+@@ -40,12 +40,12 @@
+ #include "log.h"
+ #include "onvif_simple_server.h"
+ 
+-#define DEFAULT_CONF_FILE "/etc/onvif_simple_server.conf"
++#define DEFAULT_CONF_FILE "/tmp/onvif/onvif.conf"
+ #define DEFAULT_JSON_CONF_FILE "/etc/onvif_simple_server.json"
+-#define DEFAULT_LOG_FILE "/var/log/onvif_notify_server.log"
+-#define DEFAULT_PID_FILE "/var/run/onvif_notify_server.pid"
+-#define DEFAULT_TEMPLATE_DIR "/etc/onvif_notify_server"
+-#define INOTIFY_DIR "/tmp/onvif_notify_server"
++#define DEFAULT_LOG_FILE "/tmp/onvif/notify.log"
++#define DEFAULT_PID_FILE "/tmp/onvif/notify.pid"
++#define DEFAULT_TEMPLATE_DIR "/mnt/sdcard/custom/onvif/notify_files"
++#define INOTIFY_DIR "/tmp/onvif/events"
+ 
+ #define ALARM_OFF 0
+ #define ALARM_ON  1
+diff --git a/onvif_simple_server.c b/onvif_simple_server.c
+index aa957b2..50fd6ce 100644
+--- a/onvif_simple_server.c
++++ b/onvif_simple_server.c
+@@ -39,10 +39,10 @@
+ #include "utils.h"
+ #include "log.h"
+ 
+-#define DEFAULT_CONF_FILE "/etc/onvif_simple_server.conf"
++#define DEFAULT_CONF_FILE "/tmp/onvif/onvif.conf"
+ #define DEFAULT_JSON_CONF_FILE "/etc/onvif_simple_server.json"
+-#define DEFAULT_LOG_FILE "/var/log/onvif_simple_server.log"
+-#define DEBUG_FILE "/tmp/onvif_simple_server.debug"
++#define DEFAULT_LOG_FILE "/tmp/onvif/cgi.log"
++#define DEBUG_FILE "/tmp/onvif/debug"
+ 
+ #define ROTATION_LOG_LENGTH 3
+ 
+diff --git a/utils.c b/utils.c
+index 3afda41..0ab3476 100644
+--- a/utils.c
++++ b/utils.c
+@@ -52,7 +52,9 @@
+ #endif
+ #endif
+ 
++#ifdef USE_ZLIB
+ #include <zlib.h>
++#endif
+ 
+ #include "utils.h"
+ #include "onvif_simple_server.h"
+diff --git a/wsd_simple_server.c b/wsd_simple_server.c
+index 9edd126..d62e686 100644
+--- a/wsd_simple_server.c
++++ b/wsd_simple_server.c
+@@ -42,8 +42,8 @@
+ #define PORT 3702
+ #define TYPE "NetworkVideoTransmitter"
+ 
+-#define DEFAULT_LOG_FILE     "/var/log/wsd_simple_server.log"
+-#define DEFAULT_TEMPLATE_DIR "/etc/wsd_simple_server"
++#define DEFAULT_LOG_FILE     "/tmp/onvif/wsd.log"
++#define DEFAULT_TEMPLATE_DIR "/mnt/sdcard/custom/onvif/wsd_files"
+ 
+ #define RECV_BUFFER_LEN 4096
+ 

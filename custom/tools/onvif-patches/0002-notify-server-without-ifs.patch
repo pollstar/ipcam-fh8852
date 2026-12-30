@@ -1,0 +1,19 @@
+diff --git a/conf.c b/conf.c
+index 8db65ea..842b921 100644
+--- a/conf.c
++++ b/conf.c
+@@ -783,8 +783,12 @@ int process_conf_file(char *file)
+         const char *remote = getenv("REMOTE_ADDR");
+         if (!remote || detect_local_address(remote, service_ctx.address,
+                                             sizeof(service_ctx.address)) != 0) {
+-            log_fatal("Cannot determine local address: REMOTE_ADDR not available.");
+-            exit(EXIT_FAILURE);
++            if (getenv("REQUEST_METHOD") != NULL) {
++                log_fatal("Cannot determine local address: REMOTE_ADDR not available.");
++                exit(EXIT_FAILURE);
++            }
++            /* Not a CGI request (onvif_notify_server): the daemon does not use the address */
++            snprintf(service_ctx.address, sizeof(service_ctx.address), "127.0.0.1");
+         }
+         char auto_ifs[IFNAMSIZ];
+         if (get_ifname_by_addr(service_ctx.address, auto_ifs, sizeof(auto_ifs)) == 0) {

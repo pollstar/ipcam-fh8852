@@ -434,7 +434,21 @@ What was already known at the start of the stage (found out during 3.2 on a live
       SSH. Verified with direct queries to the camera: after a reboot the name resolves, on `eth0` and `wlan0` to the respective address.
 - [x] `http://st426.local` opens on the home network (2026-12-27). The name cannot be found from the development PC: it is a VM behind NAT,
       mDNS multicast queries from it do not get out.
-- [ ] HTTPS, ONVIF, MQTT — httpd and the streams are already there (4.7), work can start.
+- [x] **HTTPS** (2026-12-30, `HTTPS_PORT=443`): `svc/https.sh`, lighttpd with mbedTLS in front of httpd, about 0.6 MB of memory.
+      Self-signed ECDSA certificate in `etc/https` on the card. It is reissued only when it lacks a current address, old
+      addresses are kept. `cert_write` of mbedTLS put the last address in place of all the others — patched.
+      Verified: the page, API and snapshot through HTTPS, TLS in about 0.1 s.
+- [x] **ONVIF** (2026-12-30, `ONVIF=1`): `svc/onvif.sh`, `onvif_simple_server` on port 8899. Verified with test requests:
+      password check, profile and stream address, snapshot, PTZ (relative, absolute, continuous move, stop), presets,
+      event subscription (the motion flag set by hand), WS-Discovery answer to a direct query.
+      A reboot revealed that WS-Discovery exits without an address, and Wi-Fi gets one only by second 40. Now
+      `onvif.sh watch` starts it when the network appears and restarts it when the address changes or it dies.
+- [x] HTTPS and ONVIF start by themselves after a reboot (2026-12-30, over Wi-Fi), the certificate stays the same.
+- [x] **MQTT** (2026-12-30, `MQTT=1`): `svc/mqtt.sh`, mosquitto clients. Verified with a broker on the camera itself: state,
+      light and photo commands, zone events (from a substituted file), Home Assistant discovery messages and their removal,
+      reconnection after a broker restart.
+- [ ] MQTT start at boot; WS-Discovery when switching between cable and Wi-Fi; the microphone in a browser over HTTPS, a real
+      recorder and Home Assistant, WS-Discovery over multicast, a real zone event in ONVIF and MQTT.
 
 ## Stage 4 — Our own application (video) ◑
 

@@ -27,6 +27,9 @@ custom/
     build_aacenc.sh       vo-aacenc, AAC encoder for the microphone: once, before build.sh
     build_static.sh       static busybox and dropbear
     build_jsonfilter.sh   jsonfilter (needed by the HTTP API)
+    build_https.sh        lighttpd for svc/https.sh
+    build_onvif.sh        ONVIF server for svc/onvif.sh
+    build_mqtt.sh         mosquitto_pub and mosquitto_sub for svc/mqtt.sh
     get_drivers.sh        stock .ko files and ARC firmware from dump/appfs → to the card, into driver/
     deploy.sh             deployment to the card: over SSH, or --local to a removed card
   sensor/               cv2003 sensor registers

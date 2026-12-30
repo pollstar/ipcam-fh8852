@@ -1,0 +1,16 @@
+--- a/networking/httpd.c	2026-11-19 16:32:40.682790411 +0000
++++ b/networking/httpd.c	2026-11-19 16:32:40.702800412 +0000
+@@ -2406,6 +2406,13 @@
+ 		}
+ 		cgi_type = CGI_NORMAL;
+ 	}
++	else if (is_prefixed_with(tptr, "onvif/")) {
++		/* ONVIF services (onvif_simple_server) are CGI programs at /onvif/<name>_service */
++		if (tptr[6] == '\0') {
++			send_headers_and_exit(HTTP_FORBIDDEN);
++		}
++		cgi_type = CGI_NORMAL;
++	}
+ #endif
+ 
+ 	if (urlp[-1] == '/') {

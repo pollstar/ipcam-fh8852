@@ -27,6 +27,9 @@ custom/
     build_aacenc.sh       vo-aacenc, кодер AAC для микрофона: один раз, до build.sh
     build_static.sh       статические busybox и dropbear
     build_jsonfilter.sh   jsonfilter (нужен HTTP API)
+    build_https.sh        lighttpd для svc/https.sh
+    build_onvif.sh        сервер ONVIF для svc/onvif.sh
+    build_mqtt.sh         mosquitto_pub и mosquitto_sub для svc/mqtt.sh
     get_drivers.sh        стоковые .ko и прошивка ARC из dump/appfs → на карту, в driver/
     deploy.sh             заливка на карту: по SSH или --local на вынутую карту
   sensor/               регистры сенсора cv2003

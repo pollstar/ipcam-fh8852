@@ -35,9 +35,9 @@ actually inside: [doc/cameras](doc/cameras/README.md).
 | Pan-tilt | arrows on the page, presets |
 | Light | IR, white light, IR-cut; automatic switching by the sensor in the dark is not verified |
 | Audio | microphone and speaker |
-| Network | Ethernet, Wi-Fi, first-time setup through the camera's access point, SSH, mDNS |
+| Network | Ethernet, Wi-Fi, first-time setup through the camera's access point, SSH, mDNS; HTTPS, ONVIF and MQTT with Home Assistant discovery (off by default, not yet checked with a real recorder or Home Assistant) |
 
-What is missing: a second stream, privacy masks, HTTPS, ONVIF and MQTT. The camera has been tested running continuously only in
+What is missing: a second stream and privacy masks. The camera has been tested running continuously only in
 short runs, not for days. The detailed list is in [ROADMAP.md](ROADMAP.md).
 
 > **Without the card the factory firmware boots, and vendor access is open in it:** the `system_wapper` service
